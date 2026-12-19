@@ -64,6 +64,7 @@ fun FloatingSettings(
     val context = LocalContext.current
     var overlayGranted by remember { mutableStateOf(OverlayPermission.canDraw(context)) }
     var showEducation by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
     val serviceRunning by FloatingAssistantService.runningFlow.collectAsState()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -81,11 +82,12 @@ fun FloatingSettings(
         ActivityResultContracts.RequestPermission(),
     ) { }
 
+    // Start when enabled+granted. Never stop from here: pill Stop hides
+    // the pill but keeps the bring-back notification; the explicit
+    // "Stop pill & agent" button below is the full stop.
     LaunchedEffect(settings.floatingEnabled, overlayGranted) {
         if (settings.floatingEnabled && overlayGranted) {
             FloatingAssistantService.start(context)
-        } else if (!settings.floatingEnabled) {
-            FloatingAssistantService.stop(context)
         }
     }
 
@@ -164,7 +166,7 @@ fun FloatingSettings(
         }
     }
 
-    GlassSectionTitle("Cursor & demos")
+    GlassSectionTitle("Cursor")
     GlassCard(Modifier.fillMaxWidth()) {
         SwitchRow(
             title = "Show action cursor",
@@ -172,6 +174,12 @@ fun FloatingSettings(
             checked = settings.cursorEnabled,
             onCheckedChange = onCursorEnabled,
         )
+        Spacer(Modifier.height(6.dp))
+        GlassButton(
+            text = if (showAdvanced) "Hide advanced" else "Advanced",
+            onClick = { showAdvanced = !showAdvanced },
+        )
+        if (showAdvanced) {
         val demoReady = settings.floatingEnabled && overlayGranted &&
             settings.cursorEnabled
         Spacer(Modifier.height(6.dp))
@@ -206,6 +214,7 @@ fun FloatingSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
+        }
         }
     }
 

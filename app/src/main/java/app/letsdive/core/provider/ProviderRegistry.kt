@@ -1,44 +1,79 @@
 package app.letsdive.core.provider
 
-import app.letsdive.core.zerospend.Decision
 import app.letsdive.core.zerospend.PricingState
 import app.letsdive.core.zerospend.Route
-import app.letsdive.core.zerospend.ZeroSpendFirewall
 
 /**
- * Typed provider/model registry + routing policy (spec §8.1, §8.4, Phase 5).
- * Pure Kotlin: no Android, no network. Every route must still pass
- * [ZeroSpendFirewall.evaluate] immediately before a request is sent; the
- * router only *selects*, it never authorises spending.
+ * Typed provider catalogue (51 entries) + routing policy.
+ * Roadmap v6 §9 / Ultra Master Prompt §8, with the owner's later
+ * directives applied: saving a key is the owner's consent to use that
+ * provider, any keyed provider with an adapter is usable (Gemini
+ * included), free models are preferred, a provider is never called
+ * without a key, and a local daily limit pauses or falls back instead
+ * of ever surprising the owner. The mechanism is invisible in the UI;
+ * details state cost in plain words. See docs/PROVIDER_REGISTRY.md and
+ * docs/ZERO_SPEND_FIREWALL.md (internal name only).
  *
- * Registry entries are data verified against official sources on the date in
- * [ProviderProfile.lastVerifiedDate]. See docs/PROVIDER_REGISTRY.md for the
- * source table. Anything not verified free is [PricingState.UNKNOWN] and
- * therefore blocked by the firewall in both modes.
+ * Every entry was checked against official docs/pricing on
+ * [ProviderRegistry.LAST_CHECKED]. Endpoints/models are recorded only
+ * where verified; anything unverified is null/UNKNOWN, never guessed.
+ * Pure Kotlin: no Android, no network.
  */
 
 enum class Capability {
     TEXT, REASONING, VISION, TOOL_CALLING, STRUCTURED_OUTPUT, STREAMING,
-    EMBEDDINGS, TRANSCRIPTION, TTS,
+    EMBEDDINGS, RERANK, TRANSCRIPTION, TTS, REALTIME_VOICE, OCR,
+    VAD, WAKE_WORD, SEARCH,
 }
 
-/** How much trust a route's data handling has earned (§8.4, §13). */
+/** How much trust a route's data handling has earned. */
 enum class PrivacyClass {
     /** Provider states prompts are not used to improve/train models. */
     NO_TRAINING,
-    /** Free/unpaid tier: content may be used to improve products, human review possible. */
+    /** Free/unpaid tier: content may be used to improve products. */
     MAY_TRAIN,
-    /** Data handling varies by underlying provider or is not verified. */
+    /** Varies by underlying provider, on-device, or not verified. */
     UNKNOWN,
 }
 
 enum class DataSensitivity { PUBLIC, PERSONAL, SENSITIVE }
+
+enum class ProviderCategory(val label: String) {
+    GENERAL_AI("General AI"),
+    SPEECH("Speech"),
+    EMBEDDINGS_SEARCH("Embeddings & search"),
+    OCR_DOCUMENTS("OCR & documents"),
+    LOCAL_OFFLINE("On this phone"),
+}
+
+/** Cost truth, in the words the UI shows. */
+enum class FreeStatus(val plainWords: String) {
+    VERIFIED_FREE("Free"),
+    FREE_LIMITED("Free with limits"),
+    TRIAL("Free trial credit"),
+    PAID("Paid"),
+    UNKNOWN("Cost not confirmed yet"),
+}
+
+enum class IntegrationStatus(val plainWords: String) {
+    /** Chat adapter implemented; usable with a saved key. */
+    CHAT_ADAPTER("Ready — add your key"),
+    /** Simple REST adapter implemented (speech/embeddings/OCR). */
+    REST_ADAPTER("Ready — add your key"),
+    /** Works on-device, no key (sibling wires the voice surface). */
+    LOCAL_WORKING("Works on this phone"),
+    /** Catalogued honestly; no adapter in this build. */
+    REGISTRY_ONLY("Not connected in this version yet"),
+    /** Local engine evaluated; binary/model not bundled. */
+    NOT_BUNDLED("Not included in this version yet"),
+}
 
 data class ModelProfile(
     val modelId: String,
     val displayName: String,
     val capabilities: Set<Capability>,
     val pricingState: PricingState,
+    val freeStatus: FreeStatus = FreeStatus.UNKNOWN,
     /** Officially published free requests/day; null = not reliably published. */
     val publishedFreeRpd: Int? = null,
     val publishedFreeRpm: Int? = null,
@@ -50,21 +85,36 @@ data class ModelProfile(
 data class ProviderProfile(
     val providerId: String,
     val displayName: String,
-    /** Official HTTPS host; the adapter refuses any other host. */
+    /** Official HTTPS host; adapters refuse any other host. "" = local. */
     val apiHost: String,
     val docsUrl: String,
     val pricingUrl: String,
     val consoleUrl: String,
     val privacyClass: PrivacyClass,
     val privacySummary: String,
-    /** True only when an official source says no card/payment is needed for the free route. */
+    /** True only when an official source says a card is needed for free use. */
     val cardRequiredForFree: Boolean?,
     val regionNote: String,
     val lastVerifiedDate: String,
     val models: List<ModelProfile>,
-    /** Whether a real adapter is implemented for this provider in this build. */
+    /** Whether a real chat adapter is implemented in this build. */
     val adapterImplemented: Boolean,
-)
+    val category: ProviderCategory = ProviderCategory.GENERAL_AI,
+    val freeStatus: FreeStatus = FreeStatus.UNKNOWN,
+    val integration: IntegrationStatus = IntegrationStatus.REGISTRY_ONLY,
+    /** Verified endpoint URL; null when not verified / not applicable. */
+    val endpoint: String? = null,
+    /** SecureKeyStore id holding this entry's key (shared for families). */
+    val keyProviderId: String = providerId,
+    val needsKey: Boolean = true,
+    /** One plain-words line for the card/details. */
+    val plainNote: String = "",
+    val authNote: String = "API key in Authorization header",
+) {
+    val defaultModel: ModelProfile? get() = models.firstOrNull()
+    val isChatUsable: Boolean
+        get() = adapterImplemented && integration == IntegrationStatus.CHAT_ADAPTER
+}
 
 data class ProviderHealth(
     val providerId: String,
@@ -75,137 +125,35 @@ data class ProviderHealth(
     /** Epoch millis until which the route is cooling down after a 429. */
     val cooldownUntilMillis: Long = 0,
     val lastErrorKind: String? = null,
-)
-
-object ProviderRegistry {
-    const val VERIFIED_DATE = "2026-12-19"
-
-    val OPENROUTER = ProviderProfile(
-        providerId = "openrouter",
-        displayName = "OpenRouter (free routes)",
-        apiHost = "openrouter.ai",
-        docsUrl = "https://openrouter.ai/docs/guides/routing/routers/free-router",
-        pricingUrl = "https://openrouter.ai/collections/free-models",
-        consoleUrl = "https://openrouter.ai/keys",
-        privacyClass = PrivacyClass.UNKNOWN,
-        privacySummary = "Prompts are forwarded to the underlying model provider; " +
-            "data handling varies by provider and is not verified per-route. " +
-            "Treat as non-sensitive content only.",
-        cardRequiredForFree = false,
-        regionNote = "No India-specific restriction found in official docs checked; " +
-            "account eligibility is confirmed only at signup.",
-        lastVerifiedDate = VERIFIED_DATE,
-        models = listOf(
-            ModelProfile(
-                modelId = "openrouter/free",
-                displayName = "Free Models Router",
-                capabilities = setOf(Capability.TEXT, Capability.REASONING),
-                pricingState = PricingState.VERIFIED_FREE,
-                publishedFreeRpd = 50,
-                publishedFreeRpm = 20,
-                note = "Routes each request to a currently-available free model; " +
-                    "response names the actual model. :free variants are capped " +
-                    "at 20 RPM / 50 RPD without a credit purchase (official " +
-                    "free-models page). Failed attempts count toward the cap.",
-            ),
-        ),
-        adapterImplemented = true,
-    )
-
-    val GEMINI = ProviderProfile(
-        providerId = "gemini",
-        displayName = "Google Gemini API",
-        apiHost = "generativelanguage.googleapis.com",
-        docsUrl = "https://aistudio.google.com/docs/pricing",
-        pricingUrl = "https://aistudio.google.com/docs/pricing",
-        consoleUrl = "https://aistudio.google.com/api-keys",
-        privacyClass = PrivacyClass.MAY_TRAIN,
-        privacySummary = "Free (unpaid) tier: Google states content is used to " +
-            "improve products and human reviewers may read input/output. " +
-            "Official terms: do not submit sensitive/confidential/personal " +
-            "information to unpaid services.",
-        cardRequiredForFree = false,
-        regionNote = "Free tier exists for new AI Studio projects; some projects " +
-            "may need verification. Exact per-project limits are shown only " +
-            "inside AI Studio, not published as a public table.",
-        lastVerifiedDate = VERIFIED_DATE,
-        models = listOf(
-            ModelProfile(
-                modelId = "gemini-3.5-flash-lite",
-                displayName = "Gemini 3.5 Flash-Lite",
-                capabilities = setOf(Capability.TEXT, Capability.VISION, Capability.REASONING),
-                // Free input/output verified on the official pricing page, but
-                // the exact free RPM/RPD is not published there (per-project in
-                // AI Studio). Until the owner confirms their project's limits,
-                // the route stays UNKNOWN = blocked, never guessed.
-                pricingState = PricingState.UNKNOWN,
-                note = "Free-tier input/output verified 2026-12-19; exact free " +
-                    "quota unpublished, so disabled in Zero-Spend until verified " +
-                    "from the owner's AI Studio rate-limit page.",
-            ),
-        ),
-        adapterImplemented = false,
-    )
-
-    val GROQ = ProviderProfile(
-        providerId = "groq",
-        displayName = "Groq",
-        apiHost = "api.groq.com",
-        docsUrl = "https://console.groq.com/docs/rate-limits",
-        pricingUrl = "https://console.groq.com/docs/billing-faqs",
-        consoleUrl = "https://console.groq.com/keys",
-        privacyClass = PrivacyClass.UNKNOWN,
-        privacySummary = "Data-retention/training terms for the free tier were " +
-            "not verified from an official source in this pass.",
-        cardRequiredForFree = false,
-        regionNote = "Official billing FAQ confirms a Free tier exists and a " +
-            "payment method is needed only to upgrade to Developer; India " +
-            "billing thresholds are documented for the paid tier.",
-        lastVerifiedDate = VERIFIED_DATE,
-        models = listOf(
-            ModelProfile(
-                modelId = "openai/gpt-oss-20b",
-                displayName = "GPT-OSS 20B (Groq)",
-                capabilities = setOf(Capability.TEXT, Capability.REASONING, Capability.TOOL_CALLING),
-                // The official rate-limits page fetched 2026-12-19 labels its
-                // table as Developer-plan base limits; free-tier per-model
-                // limits could not be confirmed from that page. UNKNOWN =
-                // blocked until verified from the owner's console limits page.
-                pricingState = PricingState.UNKNOWN,
-                contextTokens = 131_072,
-                note = "Free tier exists (official billing FAQ); exact free " +
-                    "per-model quota unverified, so disabled in Zero-Spend.",
-            ),
-        ),
-        adapterImplemented = true,
-    )
-
-    val ALL: List<ProviderProfile> = listOf(OPENROUTER, GEMINI, GROQ)
-
-    fun provider(id: String): ProviderProfile? = ALL.firstOrNull { it.providerId == id }
-
-    fun model(providerId: String, modelId: String): ModelProfile? =
-        provider(providerId)?.models?.firstOrNull { it.modelId == modelId }
+) {
+    /** Auth failure marks the provider; skipped until the key is re-saved. */
+    val authFailed: Boolean get() = lastErrorKind == ProviderErrorKind.AUTH.name
 }
 
-/** Local usage snapshot the router/firewall reason about. */
+/** Local usage snapshot the router/fallback reason about. */
 data class RouteUsage(
     /** Requests recorded locally today (local estimate, labelled as such). */
     val requestsToday: Int,
     /** Owner-configured conservative local daily cap. */
     val localDailyCap: Int,
-    /** Requests held back for essential operations (§8.3 reserve). */
+    /** Requests held back for essential operations. */
     val reserveRequests: Int = 0,
 ) {
     /**
-     * Effective ceiling for the firewall: the smaller of the published free
-     * RPD (when known) and the local cap, minus the reserve. Null when
-     * neither bound is known — the firewall then blocks (QUOTA_UNKNOWN).
+     * Effective daily ceiling: the smaller of the published free RPD
+     * (when known) and the local cap, minus the reserve. Null when
+     * neither bound is known (no local cap set and no published quota):
+     * the owner's saved key is then the consent boundary.
      */
     fun effectiveLimit(publishedFreeRpd: Int?): Int? {
         val bounds = listOfNotNull(publishedFreeRpd, localDailyCap.takeIf { it > 0 })
         if (bounds.isEmpty()) return null
         return (bounds.min() - reserveRequests).coerceAtLeast(0)
+    }
+
+    fun exhausted(publishedFreeRpd: Int?): Boolean {
+        val limit = effectiveLimit(publishedFreeRpd) ?: return false
+        return requestsToday >= limit
     }
 }
 
@@ -232,16 +180,22 @@ sealed interface RoutingDecision {
         val reasons: List<String>,
     ) : RoutingDecision
 
-    /** No route may be used. The task pauses; there is no paid fallback. */
+    /** No route may be used right now; the task pauses honestly. */
     data class Paused(val reasons: List<String>) : RoutingDecision
 }
 
 object ProviderRouter {
 
     /**
-     * Select a route by: capability → adapter present → privacy class vs
-     * sensitivity → Zero-Spend firewall (pricing + quota) → cooldown →
-     * health/latency → owner preference. Deterministic and unit-tested.
+     * First choice of the fallback chain. A provider is eligible only
+     * when it has a chat adapter, a saved key ([keyedProviderIds]),
+     * the required capabilities, privacy allows the sensitivity, it is
+     * not auth-failed, not cooling down, and not past its daily limit.
+     * Owner-selected first; then free models before trial/unknown,
+     * healthier and faster first. [zeroSpendEnabled] is retained for
+     * source compatibility; the protective mechanism is now key-consent
+     * + free preference + local daily limit (see docs), so the flag no
+     * longer blocks a provider the owner deliberately keyed.
      */
     fun route(
         request: RoutingRequest,
@@ -250,80 +204,60 @@ object ProviderRouter {
         healthByProvider: Map<String, ProviderHealth>,
         zeroSpendEnabled: Boolean,
         nowMillis: Long,
+        keyedProviderIds: Set<String> = emptySet(),
+        testPassedIds: Set<String> = emptySet(),
+        trialEnabledIds: Set<String> = emptySet(),
+        accountIdPresent: Boolean = false,
+        manualOrder: List<String> = emptyList(),
     ): RoutingDecision {
-        val rejections = mutableListOf<String>()
-        data class Candidate(
-            val provider: ProviderProfile,
-            val model: ModelProfile,
-            val score: Long,
+        val chain = FallbackChain.order(
+            candidates = providers.map { provider ->
+                ChainCandidate(
+                    provider = provider,
+                    model = provider.defaultModel,
+                    hasKey = provider.keyProviderId in keyedProviderIds ||
+                        provider.providerId in keyedProviderIds,
+                    usage = usageByProvider[provider.providerId]
+                        ?: RouteUsage(requestsToday = 0, localDailyCap = 0),
+                    health = healthByProvider[provider.providerId],
+                    testPassed = provider.providerId in testPassedIds,
+                    trialEnabled = provider.providerId in trialEnabledIds,
+                    accountIdPresent = accountIdPresent,
+                    manualRank = manualOrder.indexOf(provider.providerId)
+                        .takeIf { it >= 0 },
+                )
+            },
+            preferredProviderId = request.preferredProviderId,
+            requiredCapabilities = request.requiredCapabilities,
+            sensitivity = request.sensitivity,
+            nowMillis = nowMillis,
         )
-        val candidates = mutableListOf<Candidate>()
-
-        for (provider in providers) {
-            for (model in provider.models) {
-                val label = "${provider.providerId}/${model.modelId}"
-                if (!provider.adapterImplemented) {
-                    rejections += "$label: no adapter in this build."
-                    continue
-                }
-                if (!model.capabilities.containsAll(request.requiredCapabilities)) {
-                    rejections += "$label: missing capability " +
-                        (request.requiredCapabilities - model.capabilities).joinToString()
-                    continue
-                }
-                if (!privacyAllows(provider.privacyClass, request.sensitivity)) {
-                    rejections += "$label: privacy class ${provider.privacyClass} " +
-                        "does not allow ${request.sensitivity} content."
-                    continue
-                }
-                val usage = usageByProvider[provider.providerId]
-                    ?: RouteUsage(requestsToday = 0, localDailyCap = 0)
-                when (val d = ZeroSpendFirewall.evaluate(
-                    model.toRoute(provider.providerId, usage), zeroSpendEnabled, nowMillis,
-                )) {
-                    is Decision.Block -> {
-                        rejections += "$label: blocked (${d.reason})."
-                        continue
-                    }
-                    Decision.Allow -> Unit
-                }
-                val health = healthByProvider[provider.providerId]
-                if (health != null && health.cooldownUntilMillis > nowMillis) {
-                    rejections += "$label: cooling down after rate limit."
-                    continue
-                }
-                var score = 0L
-                if (provider.providerId == request.preferredProviderId) score -= 1_000_000L
-                score += (health?.consecutiveFailures ?: 0) * 10_000L
-                score += (health?.lastLatencyMs ?: 5_000L).coerceIn(0, 60_000)
-                candidates += Candidate(provider, model, score)
-            }
-        }
-
-        val best = candidates.minByOrNull { it.score }
+        val first = chain.firstOrNull()
             ?: return RoutingDecision.Paused(
-                listOf("No verified-free route is currently usable. The task " +
-                    "pauses safely; LETSDIVE never falls back to a paid route.") +
-                    rejections,
+                listOf(
+                    "No connected AI is ready right now. Add a key in " +
+                        "Providers, or wait for a daily limit to reset.",
+                ),
             )
         return RoutingDecision.Selected(
-            provider = best.provider,
-            model = best.model,
+            provider = first.provider,
+            model = first.model!!,
             reasons = listOf(
                 "Capabilities ${request.requiredCapabilities} satisfied.",
-                "Pricing ${best.model.pricingState}; local quota check passed.",
-                "Privacy class ${best.provider.privacyClass} allows ${request.sensitivity}.",
-            ) + rejections.map { "Not selected — $it" },
+                "Cost: ${first.model.freeStatus.plainWords.lowercase()}; " +
+                    "key saved by owner; daily limit not reached.",
+                "Privacy class ${first.provider.privacyClass} allows " +
+                    "${request.sensitivity}.",
+            ),
         )
     }
 
     fun privacyAllows(privacy: PrivacyClass, sensitivity: DataSensitivity): Boolean =
         when (sensitivity) {
             DataSensitivity.PUBLIC -> true
-            // Personal content may go to a known may-train free tier only with
-            // the owner's explicit route choice; the router default allows it
-            // but the UI must disclose it. Sensitive content never leaves to
-            // anything short of a verified no-training route.
+            // Personal content may go to a provider the owner keyed; the
+            // details disclose may-train terms. Sensitive content only
+            // to a verified no-training route.
             DataSensitivity.PERSONAL -> true
             DataSensitivity.SENSITIVE -> privacy == PrivacyClass.NO_TRAINING
         }

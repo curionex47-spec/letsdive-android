@@ -49,6 +49,13 @@ import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.SettingsRepository
 import app.letsdive.data.TaskRepository
 import app.letsdive.domain.AttachmentRef
+import app.letsdive.core.ui.PillStopEffects
+import app.letsdive.voice.VoiceController
+import app.letsdive.core.ui.AssistantMode
+import app.letsdive.core.ui.ConversationalDispatch
+import app.letsdive.core.ui.ModeMachine
+import app.letsdive.voice.ModeState
+import app.letsdive.voice.Speaker
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,9 +92,15 @@ class FloatingAssistantService : Service() {
     private var statusDot: View? = null
     private var pauseIcon: PillIconView? = null
     private var micIcon: PillIconView? = null
+    private var modeIcon: PillIconView? = null
+    private var listening: Boolean = false
     private var composerView: LinearLayout? = null
+    private var scrimView: View? = null
+    private var pillVisible: Boolean = false
+    private var voice: VoiceController? = null
     private var composerInput: EditText? = null
     private var attachLabel: TextView? = null
+    private var composerTalkChip: TextView? = null
     private var pendingAttachments: List<AttachmentRef> = emptyList()
     private var reviewView: LinearLayout? = null
     private var windowsAdded = false
@@ -107,6 +120,14 @@ class FloatingAssistantService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ModeState.onQuietKill = {
+            handler.post {
+                voice?.stopListening()
+                listening = false
+                Speaker.stopNow()
+                updatePillUi()
+            }
+        }
         windowManager = getSystemService(WindowManager::class.java)
         settingsRepository = SettingsRepository(applicationContext)
         createNotificationChannel()
@@ -122,8 +143,10 @@ class FloatingAssistantService : Service() {
         startForegroundWithNotification()
         when (intent?.action) {
             ACTION_STOP -> {
-                stopFloating()
-                return START_NOT_STICKY
+                ensureWindows()
+                stopTask()
+                updateNotification()
+                return START_STICKY
             }
             ACTION_PAUSE -> pauseAgent()
             ACTION_RESUME -> resumeAgent()
@@ -179,10 +202,12 @@ class FloatingAssistantService : Service() {
         scope.launch {
             settingsRepository.settings.collectLatest { updated ->
                 settings = updated
-                if (!updated.floatingEnabled && windowsAdded) {
-                    AgentRunner.stop()
-                    stopSelf()
-                    return@collectLatest
+                applyMode(AssistantMode.fromName(updated.voiceMode))
+                if (!updated.floatingEnabled && windowsAdded && pillVisible) {
+                    // Pill off (incl. pill Stop): hide pill, keep the
+                    // bring-back notification. Explicit service stop is
+                    // FloatingAssistantService.stop() from Settings.
+                    hidePill()
                 }
                 if (windowsAdded) updateNotification()
             }
@@ -224,7 +249,10 @@ class FloatingAssistantService : Service() {
 
     private fun removeWindows() {
         if (!windowsAdded) return
+        voice?.shutdown(); voice = null
         runCatching { windowManager.removeView(cursorView) }
+        scrimView?.let { runCatching { windowManager.removeView(it) } }
+        scrimView = null
         pillView?.let { runCatching { windowManager.removeView(it) } }
         composerView?.let { runCatching { windowManager.removeView(it) } }
         reviewView?.let { runCatching { windowManager.removeView(it) } }
@@ -265,18 +293,14 @@ class FloatingAssistantService : Service() {
             setOnClickListener { toggleComposer() }
         }
         micIcon = PillIconView(this, PillIconView.Kind.MIC).apply {
-            contentDescription = "Microphone (optional, voice coming later)"
-            setOnClickListener {
-                pillState = pillState.toggleMic()
-                cursorView?.setCaption(
-                    if (pillState.micOptedIn) {
-                        "Voice is coming later — typing works fully, silently."
-                    } else {
-                        "Mic off. Silent mode."
-                    },
-                )
-                updatePillUi()
-            }
+            contentDescription = "Talk to LETSDIVE"
+            setOnClickListener { toggleVoice() }
+            // Long-press mic also switches mode (owner-clear shortcut).
+            setOnLongClickListener { cycleMode(); true }
+        }
+        modeIcon = PillIconView(this, PillIconView.Kind.MODE).apply {
+            contentDescription = "Mode: tap to switch Quiet, Talk with me, Tell me as you work"
+            setOnClickListener { cycleMode() }
         }
         pauseIcon = PillIconView(this, PillIconView.Kind.PAUSE).apply {
             contentDescription = "Pause or resume"
@@ -302,6 +326,7 @@ class FloatingAssistantService : Service() {
             )
             addView(askButton, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(micIcon, LinearLayout.LayoutParams(dp(40), dp(44)))
+            addView(modeIcon, LinearLayout.LayoutParams(dp(36), dp(44)))
             addView(pauseIcon, LinearLayout.LayoutParams(dp(40), dp(44)))
             addView(stopButton, LinearLayout.LayoutParams(dp(40), dp(44)))
             visibility = View.GONE
@@ -322,7 +347,7 @@ class FloatingAssistantService : Service() {
     private fun placePill() {
         val params = pillParams ?: return
         val (screenW, screenH) = screenSize()
-        val pillW = dp(196)
+        val pillW = dp(232)
         val pillH = dp(56)
         params.x = ((screenW - pillW) * settings.pillXFraction).toInt()
             .coerceIn(dp(8), (screenW - pillW - dp(8)).coerceAtLeast(dp(8)))
@@ -343,21 +368,173 @@ class FloatingAssistantService : Service() {
             if (runState == PillRunState.PAUSED) PillIconView.Kind.PLAY
             else PillIconView.Kind.PAUSE
         pauseIcon?.invalidate()
-        micIcon?.active = pillState.micOptedIn
+        micIcon?.active = listening
+        micIcon?.visibility = if (ModeState.current.micVisible) View.VISIBLE else View.GONE
+        modeIcon?.active = ModeState.current != AssistantMode.SILENT
+        modeIcon?.invalidate()
         micIcon?.invalidate()
     }
 
     private fun showPill() {
         ensureWindows()
         pillState = pillState.show()
+        pillVisible = true
         pillView?.visibility = View.VISIBLE
+        scope.launch { settingsRepository.setFloatingEnabled(true) }
         updatePillUi()
+        updateNotification()
     }
 
     private fun hidePill() {
         pillState = pillState.hide()
+        pillVisible = false
         pillView?.visibility = View.GONE
         hideComposer()
+        updateNotification()
+    }
+
+    /** Apply a mode live: Quiet hides mic + kills speech/mic instantly. */
+    private fun applyMode(mode: AssistantMode) {
+        val effects = ModeState.set(mode)
+        if (effects.stopMicNow) {
+            voice?.stopListening()
+            listening = false
+        }
+        if (effects.stopSpeechNow) Speaker.stopNow()
+        updatePillUi()
+    }
+
+    /** Mode button / long-press mic: cycle Quiet -> Talk -> Narrator. */
+    private fun cycleMode() {
+        val next = ModeState.current.next()
+        scope.launch { settingsRepository.setVoiceMode(next.name) }
+        applyMode(next)
+        cursorView?.setCaption("${next.label} — ${next.detail}")
+        handler.postDelayed({ cursorView?.setCaption(null) }, 2600)
+    }
+
+    /**
+     * Talk AND do: dispatch execution immediately while the natural
+     * reply is shown/spoken in parallel. Stop halts; corrections amend
+     * the running task visibly; smalltalk/chat never invents a task.
+     */
+    private fun dispatchConversational(text: String, attachments: List<AttachmentRef> = emptyList()) {
+        val plan = ConversationalDispatch.plan(
+            text, ModeState.current, AgentRunner.isRunning,
+        )
+        when {
+            plan.stopRequested -> {
+                Speaker.stopNow()
+                stopTask()
+            }
+            plan.amendment != null -> {
+                AgentRunner.amend(plan.amendment)
+                speakIfAllowed(plan.reply)
+            }
+            plan.dispatchTask != null -> {
+                // Reply first/concurrently, execution dispatched now —
+                // neither waits for the other.
+                cursorView?.setCaption(plan.reply)
+                speakIfAllowed(plan.reply)
+                scope.launch {
+                    val taskId = runCatching {
+                        TaskRepository(
+                            LetsdiveDatabase.get(applicationContext).taskDao(),
+                        ).createTask(
+                            title = plan.dispatchTask.take(80),
+                            objective = plan.dispatchTask,
+                            attachments = attachments,
+                        )
+                    }.getOrNull()
+                    AgentRunner.start(
+                        applicationContext, plan.dispatchTask, taskId, attachments,
+                    )
+                }
+            }
+            plan.reply.isNotBlank() -> {
+                cursorView?.setCaption(plan.reply)
+                speakIfAllowed(plan.reply)
+                handler.postDelayed({ cursorView?.setCaption(null) }, 4200)
+            }
+            else -> {
+                // General question: provider chat, natural short reply.
+                cursorView?.setCaption("Thinking…")
+                scope.launch {
+                    val reply = AgentRunner.chatReply(applicationContext, text)
+                    handler.post {
+                        cursorView?.setCaption(reply)
+                        speakIfAllowed(reply)
+                        handler.postDelayed({ cursorView?.setCaption(null) }, 6000)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun speakIfAllowed(text: String) {
+        if (ModeState.current.spokenRepliesAllowed(settings.speakReplies)) {
+            Speaker.speak(applicationContext, text)
+        }
+    }
+
+    /** Mic: speak a task. Partial words show in the bubble/composer. */
+    private fun toggleVoice() {
+        if (ModeState.current == AssistantMode.SILENT) {
+            cursorView?.setCaption("Quiet mode — tap the mode button to talk")
+            return
+        }
+        // Barge-in: interrupt speech/listening immediately.
+        when (ModeMachine.bargeIn(ModeState.current, Speaker.isSpeaking(), listening)) {
+            ModeMachine.BargeIn.STOP_LISTENING -> {
+                voice?.stopListening(); listening = false
+                micIcon?.active = false; micIcon?.invalidate()
+                cursorView?.setCaption(null)
+                return
+            }
+            ModeMachine.BargeIn.STOP_SPEAKING_AND_LISTEN -> Speaker.stopNow()
+            else -> Unit
+        }
+        val controller = voice ?: VoiceController(applicationContext).also { voice = it }
+        if (!controller.hasMicPermission) {
+            cursorView?.setCaption("Tap the mic on Home first to allow the microphone")
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        }
+        listening = true
+        micIcon?.active = true; micIcon?.invalidate()
+        cursorView?.setCaption("Listening… speak now")
+        controller.startListening(
+            onPartial = { partial ->
+                handler.post {
+                    cursorView?.setCaption(
+                        app.letsdive.core.ui.VoiceStateMachine.listeningLabel(partial),
+                    )
+                    if (composerView?.visibility == View.VISIBLE && partial.isNotBlank()) {
+                        composerInput?.setText(partial)
+                        composerInput?.setSelection(partial.length)
+                    }
+                }
+            },
+            onFinal = { text ->
+                handler.post {
+                    listening = false
+                    micIcon?.active = false; micIcon?.invalidate()
+                    // Talk AND do: dispatch + reply concurrently.
+                    dispatchConversational(text)
+                }
+            },
+            onProblem = { problem ->
+                handler.post {
+                    listening = false
+                    micIcon?.active = false; micIcon?.invalidate()
+                    cursorView?.setCaption(problem)
+                    handler.postDelayed({ cursorView?.setCaption(null) }, 3600)
+                }
+            },
+        )
     }
 
     private fun togglePill() {
@@ -422,6 +599,8 @@ class FloatingAssistantService : Service() {
     // ---- agent control -------------------------------------------------------
 
     private fun pauseAgent() {
+        // Pause keeps the pill on screen (PillStopEffects.onPause).
+        if (!pillVisible) showPill()
         AgentRunner.pause()
         runState = PillStopMachine.onPause(runState)
         scope.launch { settingsRepository.setFloatingPaused(true) }
@@ -435,16 +614,30 @@ class FloatingAssistantService : Service() {
         updatePillUi()
     }
 
-    /** Stop task: always lands, idle or running (Phase 10 bug 3). */
+    /**
+     * Stop (Phase 11): agent stops, pill is REMOVED, screen-watching
+     * stops, bubble/composer close. Bring it back from Home, the
+     * notification ("Show pill"), or Settings. Pause keeps the pill.
+     */
     private fun stopTask() {
+        val effects = PillStopEffects.onStop()
         runState = PillStopMachine.onStop(runState)
-        AgentRunner.stop()
+        if (effects.stopAgent) AgentRunner.stop()
         runState = PillStopMachine.onStopped(runState)
-        cursorView?.stop()
-        hideComposer()
+        voice?.stopListening()
+        listening = false
+        Speaker.stopNow()
+        if (effects.stopScreenWatching) {
+            runCatching {
+                app.letsdive.capture.ScreenCaptureController.stop(applicationContext)
+            }
+        }
+        if (effects.clearBubble) cursorView?.stop()
+        if (effects.closeComposer) hideComposer()
+        scope.launch { settingsRepository.setFloatingEnabled(false) }
+        if (effects.removePill) hidePill()
         updatePillUi()
-        cursorView?.setCaption("Stopped.")
-        handler.postDelayed({ cursorView?.setCaption(null) }, 1400)
+        updateNotification()
     }
 
     // ---- composer --------------------------------------------------------------
@@ -456,12 +649,30 @@ class FloatingAssistantService : Service() {
     private fun showComposer() {
         ensureWindows()
         if (composerView == null) buildComposer()
+        scrimView?.visibility = View.VISIBLE
+        composerTalkChip?.visibility =
+            if (ModeState.current.micVisible) View.VISIBLE else View.GONE
         composerView?.visibility = View.VISIBLE
         composerInput?.requestFocus()
+        // Ask Android to show the keyboard for the composer.
+        composerInput?.post {
+            val imm = getSystemService(
+                android.view.inputmethod.InputMethodManager::class.java,
+            )
+            imm?.showSoftInput(
+                composerInput,
+                android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT,
+            )
+        }
     }
 
     private fun hideComposer() {
         composerView?.visibility = View.GONE
+        scrimView?.visibility = View.GONE
+        val imm = getSystemService(
+            android.view.inputmethod.InputMethodManager::class.java,
+        )
+        composerInput?.windowToken?.let { imm?.hideSoftInputFromWindow(it, 0) }
     }
 
     private fun buildComposer() {
@@ -507,16 +718,61 @@ class FloatingAssistantService : Service() {
                 setPadding(dp(18), dp(10), dp(18), dp(10))
                 setOnClickListener { onClick() }
             }
+        // Scrim: tap outside closes the composer and eats the tap
+        // (never passes through to the app underneath).
+        scrimView = View(this).apply {
+            setBackgroundColor(Color.argb(70, 0, 0, 0))
+            visibility = View.GONE
+            contentDescription = "Close composer"
+            setOnClickListener { hideComposer() }
+        }
+        windowManager.addView(
+            scrimView,
+            WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT,
+            ).apply { gravity = Gravity.TOP or Gravity.START },
+        )
+        val closeButton = TextView(this).apply {
+            text = "✕"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            contentDescription = "Close"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(70, 255, 255, 255))
+            }
+            setOnClickListener { hideComposer() }
+        }
         composerView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = glassBg(24, alpha = 242)
             setPadding(dp(16), dp(12), dp(16), dp(14))
             elevation = dp(14).toFloat()
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(context).apply {
+                    text = "Ask LETSDIVE"
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    typeface = Typeface.DEFAULT_BOLD
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(closeButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+            })
             addView(composerInput)
             addView(attachLabel)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                composerTalkChip = chip("🎤 Talk", gradient = false) { toggleVoice() }
+                addView(composerTalkChip)
+                addView(View(context), LinearLayout.LayoutParams(dp(10), 1))
                 addView(chip("Attach", gradient = false) { pickAttachments() })
                 addView(View(context), LinearLayout.LayoutParams(dp(10), 1))
                 addView(chip("Send", gradient = true) { sendComposer() })
@@ -527,8 +783,9 @@ class FloatingAssistantService : Service() {
         val params = WindowManager.LayoutParams(
             screenW - dp(28), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            // No FLAG_LAYOUT_IN_SCREEN: the window must respect the
+            // keyboard (IME) inset so it rises above it.
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -537,6 +794,17 @@ class FloatingAssistantService : Service() {
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
         }
         windowManager.addView(composerView, params)
+        // Rise above the keyboard as it opens/closes.
+        composerView?.setOnApplyWindowInsetsListener { view, insets ->
+            val imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+            } else {
+                @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+            }
+            params.y = if (imeBottom > 0) imeBottom + dp(14) else dp(84)
+            runCatching { windowManager.updateViewLayout(view, params) }
+            insets
+        }
     }
 
     private fun pickAttachments() {
@@ -567,37 +835,24 @@ class FloatingAssistantService : Service() {
         composerInput?.text = null
         hideComposer()
         showPill()
-        // Conversational fast path: a greeting gets a talking-bubble reply.
-        if (attachments.isEmpty() && isGreeting(text)) {
-            cursorView?.setCaption("Hi there! What should I do for you?")
-            handler.postDelayed({ cursorView?.setCaption(null) }, 4200)
-            return
+        val objective = text.ifEmpty { "Work with the attached files." }
+        if (attachments.isEmpty()) {
+            // Talk AND do (or smalltalk/chat/stop/correction).
+            dispatchConversational(objective)
+        } else {
+            cursorView?.setCaption("On it…")
+            scope.launch {
+                val taskId = runCatching {
+                    TaskRepository(LetsdiveDatabase.get(applicationContext).taskDao())
+                        .createTask(
+                            title = objective.lineSequence().first().take(80),
+                            objective = objective,
+                            attachments = attachments,
+                        )
+                }.getOrNull()
+                AgentRunner.start(applicationContext, objective, taskId, attachments)
+            }
         }
-        val objective = if (attachments.isEmpty()) text else {
-            text.ifEmpty { "Work with the attached files." } +
-                "\n\nAttachments: " + attachments.joinToString(", ") { it.displayName }
-        }
-        cursorView?.setCaption("On it…")
-        scope.launch {
-            val taskId = runCatching {
-                TaskRepository(LetsdiveDatabase.get(applicationContext).taskDao())
-                    .createTask(
-                        title = objective.lineSequence().first().take(80),
-                        objective = objective,
-                        attachments = attachments,
-                    )
-            }.getOrNull()
-            AgentRunner.start(applicationContext, objective, taskId)
-        }
-    }
-
-    private fun isGreeting(text: String): Boolean {
-        val t = text.lowercase().trim().trimEnd('.', '!', '?')
-        return t in setOf(
-            "hey", "hi", "hello", "hii", "heyy", "yo", "namaste",
-            "hey there", "hi there", "hello there", "good morning",
-            "good afternoon", "good evening",
-        )
     }
 
     // ---- hooks / demo ------------------------------------------------------------
@@ -613,7 +868,13 @@ class FloatingAssistantService : Service() {
             handler.post { if (windowsAdded) cursorView?.setCaption(text) }
         }
         AgentRunner.pillHook = { show ->
-            handler.post { if (show) showPill() else if (!AgentRunner.isRunning) hideComposer() }
+            handler.post {
+                when {
+                    show -> showPill()
+                    AgentRunner.status.value.state == AgentState.STOPPED -> hidePill()
+                    !AgentRunner.isRunning -> hideComposer()
+                }
+            }
         }
         AgentRunner.reviewHook = { summary, deferred ->
             handler.post { showReviewCard(summary, deferred) }
@@ -750,14 +1011,29 @@ class FloatingAssistantService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val paused = runState == PillRunState.PAUSED
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(if (paused) "LETSDIVE paused" else "LETSDIVE is with you")
-            .setContentText(latestTaskText)
+            .setContentTitle(
+                when {
+                    !pillVisible -> "LETSDIVE stopped"
+                    paused -> "LETSDIVE paused"
+                    else -> "LETSDIVE is with you"
+                },
+            )
+            .setContentText(
+                if (!pillVisible) "Tap Show pill to bring LETSDIVE back."
+                else latestTaskText,
+            )
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+        if (!pillVisible) {
+            return builder
+                .addAction(0, "Show pill", servicePendingIntent(ACTION_SHOW, 13))
+                .build()
+        }
+        return builder
             .addAction(
                 0, if (paused) "Resume" else "Pause",
                 servicePendingIntent(if (paused) ACTION_RESUME else ACTION_PAUSE, 11),
@@ -788,7 +1064,7 @@ class FloatingAssistantService : Service() {
 
     /** Compact drawn icon button: gradient Ask, mic, pause/play, stop. */
     class PillIconView(context: Context, initialKind: Kind) : View(context) {
-        enum class Kind { ASK, MIC, PAUSE, PLAY, STOP }
+        enum class Kind { ASK, MIC, PAUSE, PLAY, STOP, MODE }
 
         var kind: Kind = initialKind
         var active: Boolean = false
@@ -865,6 +1141,20 @@ class FloatingAssistantService : Service() {
                     path.close()
                     canvas.drawPath(path, paint)
                 }
+                Kind.MODE -> {
+                    paint.style = Paint.Style.FILL
+                    paint.color = if (active) Color.argb(90, 0x14, 0xB8, 0xA6)
+                    else Color.argb(46, 255, 255, 255)
+                    canvas.drawCircle(cx, cy, r, paint)
+                    paint.color = Color.WHITE
+                    // Three level bars = the three modes.
+                    val bw = 3.2f * density
+                    listOf(6f, 11f, 16f).forEachIndexed { i, h ->
+                        val x = cx + (i - 1) * 6.5f * density
+                        rect.set(x - bw / 2, cy - h * density / 2, x + bw / 2, cy + h * density / 2)
+                        canvas.drawRoundRect(rect, bw / 2, bw / 2, paint)
+                    }
+                }
                 Kind.MIC -> {
                     paint.style = Paint.Style.FILL
                     paint.color = if (active) Color.argb(90, 0x93, 0x33, 0xEA)
@@ -895,7 +1185,7 @@ class FloatingAssistantService : Service() {
     companion object {
         private const val CHANNEL_ID = "floating_assistant"
         private const val NOTIFICATION_ID = 2001
-        private const val PERMISSION_CHECK_MS = 3_000L
+        private const val PERMISSION_CHECK_MS = 10_000L
 
         const val ACTION_SHOW = "app.letsdive.action.SHOW_FLOATING"
         const val ACTION_PAUSE = "app.letsdive.action.PAUSE_FLOATING"

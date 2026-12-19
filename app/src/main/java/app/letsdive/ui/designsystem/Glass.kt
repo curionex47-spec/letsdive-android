@@ -1,6 +1,10 @@
 package app.letsdive.ui.designsystem
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,9 +38,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.sin
 
 /**
  * Phase 10 signature look (owner directive): ONE aurora gradient —
@@ -61,13 +68,50 @@ object DiveGradient {
 
 val LocalIsDark = staticCompositionLocalOf { true }
 
-/** Static aurora backdrop: base wash + three soft colour orbs. Drawn once
- *  per frame by Canvas; no animation loop, so scrolling stays cheap. */
+/**
+ * Aurora mesh backdrop (Phase 11). ROOT CAUSE of the Phase 10
+ * "rectangle inside a rectangle" glitch: GlassCard/GradientButton/nav
+ * stacked Modifier.shadow(elevation, clip=false) UNDER a near-transparent
+ * fill (alpha 0.07). The elevation shadow is a dark rounded-rect drawn
+ * behind the surface; through the translucent fill you could see its
+ * inset shape as a second, inner rectangle. Fix: glass surfaces carry
+ * NO elevation shadow at all (border + slightly deeper fill give the
+ * edge), and the only shadow left is under the fully opaque gradient
+ * button. Nested glass-in-glass and opaque M3 Card surfaces were the
+ * second source and are flattened at call sites.
+ *
+ * Cheap motion: the mesh is drawn once into a Canvas scaled 1.18x and
+ * drifted with a graphicsLayer translation (compositor transform, read
+ * in the draw phase) — no per-frame recomposition, no blur, no redraw
+ * of the gradient. A static grain of faint dots adds texture.
+ */
 @Composable
 fun GradientBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val dark = LocalIsDark.current
+    val reduced = LocalMotionTokens.current.standardMillis == 0
+    val drift = if (reduced) null else rememberInfiniteTransition(label = "mesh")
+        .animateFloat(
+            initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 36_000),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "meshDrift",
+        )
+    // Grain positions are fixed once (seeded), never regenerated per frame.
+    val grain = remember {
+        val rnd = kotlin.random.Random(11)
+        List(90) { rnd.nextFloat() to rnd.nextFloat() }
+    }
     Box(modifier = modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = 1.18f; scaleY = 1.18f
+                val phase = drift?.value ?: 0f
+                translationX = sin(phase.toDouble()).toFloat() * 26f
+                translationY = sin(phase.toDouble() * 0.7 + 1.3).toFloat() * 20f
+            },
+        ) {
             drawRect(
                 brush = Brush.verticalGradient(
                     if (dark) listOf(Color(0xFF0A0F2A), Color(0xFF070B1E), Color(0xFF04141C))
@@ -87,13 +131,19 @@ fun GradientBackground(modifier: Modifier = Modifier, content: @Composable () ->
             orb(Offset(size.width * 0.08f, size.height * 0.04f), size.width * 0.85f, DiveGradient.Indigo)
             orb(Offset(size.width * 0.96f, size.height * 0.30f), size.width * 0.75f, DiveGradient.Violet)
             orb(Offset(size.width * 0.25f, size.height * 0.96f), size.width * 0.80f, DiveGradient.Teal)
+            orb(Offset(size.width * 0.70f, size.height * 0.62f), size.width * 0.55f, DiveGradient.Cyan)
+            val grainColor = if (dark) Color.White.copy(alpha = 0.05f)
+                else Color(0xFF312E81).copy(alpha = 0.05f)
+            grain.forEach { (fx, fy) ->
+                drawCircle(grainColor, radius = 1.4f, center = Offset(size.width * fx, size.height * fy))
+            }
         }
         content()
     }
 }
 
 fun glassFill(dark: Boolean): Color =
-    if (dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.58f)
+    if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.62f)
 
 fun glassBorder(dark: Boolean): Color =
     if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.75f)
@@ -101,7 +151,8 @@ fun glassBorder(dark: Boolean): Color =
 val GlassShape = RoundedCornerShape(24.dp)
 val GlassShapeSmall = RoundedCornerShape(18.dp)
 
-/** Frosted glass card. Optional click with ripple-free scale feedback. */
+/** Frosted glass card. No elevation shadow (see GradientBackground note):
+ *  border + fill only, so nothing shows through as an inner rectangle. */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
@@ -111,16 +162,8 @@ fun GlassCard(
     content: @Composable () -> Unit,
 ) {
     val dark = LocalIsDark.current
-    var pressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = tween(LocalMotionTokens.current.fastMillis),
-        label = "glassPress",
-    )
     Box(
         modifier = modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .shadow(elevation = if (dark) 10.dp else 6.dp, shape = shape, clip = false)
             .clip(shape)
             .background(glassFill(dark), shape)
             .border(1.dp, glassBorder(dark), shape)
@@ -145,7 +188,7 @@ fun GradientButton(
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
-            .shadow(if (enabled) 8.dp else 0.dp, shape, clip = false)
+            .shadow(if (enabled) 6.dp else 0.dp, shape, clip = false)
             .clip(shape)
             .background(
                 if (enabled) DiveGradient.signature
@@ -274,5 +317,36 @@ fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Mo
                 modifier = Modifier.padding(top = 3.dp),
             )
         }
+    }
+}
+
+/**
+ * Big, easy-to-hit back control for sub-screens (Phase 11): 56dp glass
+ * circle + label, pinned by the caller outside the scrolling area so it
+ * never scrolls away or clips under the status bar.
+ */
+@Composable
+fun BackChip(label: String = "Back", onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val dark = LocalIsDark.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(glassFill(dark), RoundedCornerShape(50))
+            .border(1.dp, glassBorder(dark), RoundedCornerShape(50))
+            .clickable(role = Role.Button) { onBack() }
+            .padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp)
+            .semantics { contentDescription = "Back" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .background(DiveGradient.signature, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("←", color = Color.White, style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold)
+        }
+        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -90,12 +90,11 @@ fun AutomationSettings(
     val latest by AccessibilityBridge.latestSnapshot.collectAsState()
     val latestExternal by AccessibilityBridge.latestExternalSnapshot.collectAsState()
 
-    SectionTitle("Full Autopilot readiness")
+    SectionTitle("Can I control other apps?")
     Text(
-        "Full Autopilot is a guided configuration, not a magic switch: each " +
-            "capability below is granted by you in Android, checked live, and " +
-            "revocable there at any time. Authentication, MFA, CAPTCHAs and " +
-            "high-risk actions will always stop for you. Last verified " +
+        "Each permission below is given by you in Android and can be " +
+            "taken back there any time. Passwords, codes and risky " +
+            "actions always stop for you. Checked " +
             formatTime(lastVerifiedAt) + ".",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -103,19 +102,17 @@ fun AutomationSettings(
     StateRow(
         dotColor = if (accessibilityEnabled && connected) DiveColors.Green else DiveColors.Amber,
         label = when {
-            accessibilityEnabled && connected -> "Accessibility automation — on"
-            accessibilityEnabled -> "Accessibility enabled in Android — connecting…"
-            else -> "Accessibility automation — off"
+            accessibilityEnabled && connected -> "Controlling other apps — on"
+            accessibilityEnabled -> "Allowed in Android — connecting…"
+            else -> "Controlling other apps — off"
         },
-        detail = "Reads supported app screens semantically and performs " +
-            "policy-approved taps, swipes, scrolls and text entry. Password " +
-            "fields are never read or acted on. Cross-app control is not yet " +
-            "device-proven; validate with the self-test below first.",
+        detail = "Reads screen labels and taps, scrolls and types for you. " +
+            "Password fields are never read or touched. Try the check below first.",
     )
     StateRow(
         dotColor = if (overlayGranted) DiveColors.Green else DiveColors.Amber,
-        label = if (overlayGranted) "Display over other apps — granted"
-        else "Display over other apps — not granted",
+        label = if (overlayGranted) "Showing over other apps — allowed"
+        else "Showing over other apps — not allowed",
         detail = "Control pill and cursor over other apps.",
     )
     StateRow(
@@ -123,17 +120,6 @@ fun AutomationSettings(
         label = if (notificationsGranted) "Notifications — allowed"
         else "Notifications — not allowed",
         detail = "Pause/stop notification while the pill runs.",
-    )
-    StateRow(
-        dotColor = if (settings.zeroSpendEnabled) DiveColors.Green else DiveColors.Amber,
-        label = if (settings.zeroSpendEnabled) "Zero-Spend Firewall — on"
-        else "Zero-Spend Firewall — off",
-        detail = "Free routes only — never a surprise bill.",
-    )
-    StateRow(
-        dotColor = DiveColors.Green,
-        label = if (settings.silentMode) "Silent mode — on (default)" else "Silent mode — off",
-        detail = "Talking bubble only, no speech.",
     )
 
     if (!accessibilityEnabled) {
@@ -148,15 +134,14 @@ fun AutomationSettings(
         ) { Text("Manage in Android Settings") }
     }
 
-    SectionTitle("Automation checks")
+    SectionTitle("Checks")
     Button(
         onClick = onOpenSelfTest,
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Run self-test") }
+    ) { Text("Check it works") }
     Text(
-        "Controlled workflow inside LETSDIVE's own screen: automation taps a " +
-            "button and types into a field, then verifies the change on a " +
-            "re-observed screen. No third-party app is touched.",
+        "A safe practice run on this app's own screen: I tap a button, " +
+            "type in a box, and check it worked. No other app is touched.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = DiveSpacing.sm),
@@ -168,11 +153,11 @@ fun AutomationSettings(
                 showInspect = !showInspect
             },
             modifier = Modifier.weight(1f).padding(end = DiveSpacing.sm),
-        ) { Text(if (showInspect) "Hide screen inspect" else "Inspect current screen") }
+        ) { Text(if (showInspect) "Hide screen check" else "See current screen") }
         OutlinedButton(
             onClick = { showJournal = !showJournal },
             modifier = Modifier.weight(1f),
-        ) { Text(if (showJournal) "Hide action journal" else "Action journal") }
+        ) { Text(if (showJournal) "Hide what I did" else "What I did") }
     }
 
     if (showInspect) {
@@ -205,7 +190,7 @@ fun AutomationSettings(
     if (showEducation) {
         AlertDialog(
             onDismissRequest = { showEducation = false },
-            title = { Text("Accessibility automation disclosure") },
+            title = { Text("Controlling other apps") },
             text = {
                 Text(
                     "Android will show LETSDIVE in Accessibility settings. " +
@@ -218,7 +203,7 @@ fun AutomationSettings(
                         "tap or type into password fields, bypass biometrics, " +
                         "MFA or CAPTCHAs, or send screen content anywhere — " +
                         "this build has no internet permission.\n\n" +
-                        "Every action is journalled on this phone with its " +
+                        "Everything I do is saved on this phone with its " +
                         "risk level and verification result. Medium-risk " +
                         "actions ask first; high-risk actions are manual-only " +
                         "by default. If you decline or later revoke access, " +
@@ -252,18 +237,17 @@ private fun InspectPanel(
     truncated: Boolean,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = DiveSpacing.md)) {
-        Text("Screen inspect (read-only)", style = MaterialTheme.typography.titleSmall)
+        Text("Current screen (just looking)", style = MaterialTheme.typography.titleSmall)
         if (!connected) {
             Text(
-                "Accessibility service is not connected, so there is nothing to " +
-                    "inspect. Enable it above; LETSDIVE will not pretend to see a screen it cannot read.",
+                "I am not connected yet, so there is nothing to see. Turn it on above.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             return@Column
         }
         Text(
-            "Foreground: ${latestPackage ?: "unknown"} · $latestNodes semantic nodes · " +
+            "App in front: ${latestPackage ?: "unknown"} · $latestNodes things on screen · " +
                 "capability ${latestCapability?.name ?: "UNKNOWN"}" +
                 (if (keyboardVisible) " · keyboard visible" else "") +
                 (if (truncated) " · tree truncated at cap" else "") +
@@ -277,8 +261,7 @@ private fun InspectPanel(
         Spacer(Modifier.height(DiveSpacing.sm))
         if (latestLabels.isEmpty()) {
             Text(
-                "No labelled interactive nodes in the latest snapshot. This screen " +
-                    "may be protected or custom-rendered; it is reported honestly, not guessed.",
+                "Nothing labelled to tap on this screen. It may be protected; I will say so, not guess.",
                 style = MaterialTheme.typography.bodySmall,
             )
         } else {
@@ -307,13 +290,13 @@ private fun JournalPanel() {
     }
     val entries by repository.observeRecent(30).collectAsState(initial = null)
     Column(Modifier.fillMaxWidth().padding(top = DiveSpacing.md)) {
-        Text("Action journal (on-device, redacted)", style = MaterialTheme.typography.titleSmall)
+        Text("What I did (on this phone)", style = MaterialTheme.typography.titleSmall)
         val list = entries
         when {
             list == null -> Text("Loading…", style = MaterialTheme.typography.bodySmall)
             list.isEmpty() -> Text(
-                "No automation actions yet. Run the self-test; every attempt — " +
-                    "including refusals — is recorded here and survives restart.",
+                "Nothing yet. Run the check above; everything I try — " +
+                    "including refusals — is saved here and survives restart.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

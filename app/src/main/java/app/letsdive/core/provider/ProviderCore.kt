@@ -48,8 +48,10 @@ enum class ProviderErrorKind {
     TRANSIENT,
     /** Response could not be parsed. Permanent for this request shape. */
     MALFORMED_RESPONSE,
-    /** Blocked locally before any network call (firewall/quota/no key). */
+    /** Blocked locally before any network call (quota/no key). */
     BLOCKED_LOCALLY,
+    /** Provider safety refusal. NEVER bypassed by switching providers. */
+    SAFETY_REFUSAL,
 }
 
 data class ProviderFailure(
@@ -104,13 +106,13 @@ object ErrorClassifier {
             401, 403 -> ProviderFailure(
                 ProviderErrorKind.AUTH,
                 "Provider rejected the API key or model access (HTTP $status). " +
-                    "Check the key in Provider Center; nothing was charged.",
+                    "Check the key in Providers and try again.",
                 status,
             )
             429 -> ProviderFailure(
                 ProviderErrorKind.RATE_LIMITED,
-                "Free-tier rate limit or quota reached (HTTP 429). The route " +
-                    "cools down and the task pauses — no paid fallback.",
+                "Rate limit or daily limit reached (HTTP 429). " +
+                    "LETSDIVE will try another connected AI if you have one.",
                 status, retryAfterMs,
             )
             400, 404, 422 -> ProviderFailure(
@@ -161,6 +163,8 @@ object Redactor {
         Regex("""(?i)(api[_-]?key|authorization|bearer)\s*[:=]?\s*[A-Za-z0-9_\-\.]{8,}"""),
         Regex("""AIza[A-Za-z0-9_\-]{10,}"""),
         Regex("""gsk_[A-Za-z0-9]{10,}"""),
+        Regex("""nvapi-[A-Za-z0-9_\-]{10,}"""),
+        Regex("""jina_[A-Za-z0-9]{10,}"""),
     )
 
     fun scrub(text: String): String =
@@ -189,18 +193,16 @@ object QuotaMath {
     )
 
     /**
-     * Pre-flight decision mirroring the firewall inputs: returns null when a
-     * request may proceed, or the pause explanation when it must not.
+     * Daily-limit check: null when a request may proceed. With no local
+     * cap and no published quota there is no numeric bound; the owner's
+     * saved key is the consent boundary, so this also returns null.
      */
     fun pauseReason(usage: RouteUsage, publishedFreeRpd: Int?): String? {
-        val limit = usage.effectiveLimit(publishedFreeRpd)
-            ?: return "No reliable free-quota bound is known for this route, " +
-                "so LETSDIVE will not send requests it cannot keep inside a limit."
+        val limit = usage.effectiveLimit(publishedFreeRpd) ?: return null
         if (usage.requestsToday >= limit) {
-            return "Local daily cap reached (${usage.requestsToday}/$limit " +
-                "requests recorded today, local estimate). Work pauses until " +
-                "the next UTC day or until you raise the local cap — it never " +
-                "falls back to a paid route."
+            return "Daily limit reached (${usage.requestsToday}/$limit " +
+                "requests counted on this phone today). Work pauses or " +
+                "switches to another connected AI until tomorrow."
         }
         return null
     }

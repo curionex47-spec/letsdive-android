@@ -273,17 +273,16 @@ class CursorOverlayView(context: Context) : View(context) {
         when (current) {
             CursorPrimitive.TAP_PULSE -> if (actionT > 0f) {
                 pressScale = CursorTravel.pressScale((actionT / 0.45f).coerceIn(0f, 1f))
-                for (ring in 0..1) {
-                    val rt = ((actionT - ring * 0.18f) / 0.7f).coerceIn(0f, 1f)
-                    if (rt > 0f) {
-                        strokePaint.alpha = (alpha * (1f - rt)).toInt()
-                        strokePaint.strokeWidth = 3f * density
-                        canvas.drawCircle(
-                            cx, cy,
-                            unit * (0.015f + 0.055f * Easing.easeOutCubic(rt)),
-                            strokePaint,
-                        )
-                    }
+                // Tiny single ripple (Phase 11): quiet confirmation only.
+                val rt = (actionT / 0.7f).coerceIn(0f, 1f)
+                if (rt > 0f) {
+                    strokePaint.alpha = (alpha * (1f - rt)).toInt()
+                    strokePaint.strokeWidth = 2.5f * density
+                    canvas.drawCircle(
+                        cx, cy,
+                        unit * (0.010f + 0.030f * Easing.easeOutCubic(rt)),
+                        strokePaint,
+                    )
                 }
                 fillPaint.alpha = alpha
                 fillPaint.color = tealBright
@@ -458,7 +457,7 @@ class CursorOverlayView(context: Context) : View(context) {
     }
 
     /**
-     * Speech bubble ATTACHED TO THE CURSOR (Phase 10, reference video):
+     * Speech bubble BELOW the cursor (Phase 11; flips above only with no room):
      * moves with the pointer, flips side near edges, tail points at the
      * cursor tip. Wrapped text, dark glass fill, violet edge.
      */

@@ -50,9 +50,17 @@ AndroidX libraries; it grants nothing to other apps.
 
 ## Deliberately NOT declared yet
 
-- Microphone — voice is optional and later; silent mode is the default.
+- (Phase 11: microphone is declared — see below.)
 - Broad storage — the Storage Access Framework document picker grants
   access only to files the owner chooses.
+
+## Microphone (Phase 11)
+
+`RECORD_AUDIO` is declared for voice-in. Education is shown before
+Android asks; listening happens only while the owner taps the mic and
+speaks (pill or Home), partial words show live, no audio is stored,
+and Quiet mode is the default. Revoke any time in Android Settings;
+typing keeps working fully.
 
 ## Owner controls (all real, all immediate)
 
@@ -60,10 +68,10 @@ AndroidX libraries; it grants nothing to other apps.
   size (40-64 dp), opacity (35-100%), cursor on/off, global stop.
 - Floating panel: Pause/Resume, Open app, Collapse, Demo sequence,
   Freehand draw, Control pill, Test cursor (demo), Stop.
-- Control pill: mic opt-in toggle (voice not in this build), task text
-  input, Pause/Resume, red Stop; draggable by its handle.
-- Settings → Provider Center: save/delete API key, connection test,
-  local quota cap/reserve; Settings → Agent: step limit, captions.
+- Control pill: mic (speak a task), Ask composer, Pause/Resume, red
+  Stop (removes the pill; bring back via notification/Home/Settings).
+- Settings → AI providers: save/delete keys; Settings → Voice: mode +
+  Speak replies; Settings → Advanced: checks, timings, what I did.
 - Ongoing notification: Pause/Resume, Stop.
 - Android Settings → Apps → LETSDIVE → "Display over other apps": revoke
   at any time; LETSDIVE detects the loss and stops the overlay service.

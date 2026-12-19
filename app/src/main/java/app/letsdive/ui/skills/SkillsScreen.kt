@@ -124,11 +124,10 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                         }
                     }
                 }
-            }) { Text("Export to LETSDIVE_HOME/04_SKILLS") }
+            }) { Text("Save skills to my folder") }
         }
         items(skills, key = { it.id }) { skill ->
-            Card(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
-                Column(Modifier.padding(DiveSpacing.md)) {
+            app.letsdive.ui.designsystem.GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
                     Text("${skill.name}  ·  v${skill.version}", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "${skill.trust} · risk ${skill.risk} · ${skill.provenance}",
@@ -167,22 +166,19 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                             scope.launch { repo.delete(skill.id) }
                         }) { Text("Delete") }
                     }
-                }
             }
         }
         item {
-            SectionTitle("App adapters")
+            SectionTitle("Apps I know")
             if (adapters.isEmpty()) {
                 Text(
-                    "No adapters yet — they are recorded automatically as the agent " +
-                        "acts in apps, with selector hit/miss drift tracking.",
+                    "Nothing yet — I learn each app as I work in it.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
         items(adapters, key = { it.packageName }) { adapter ->
-            Card(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
-                Column(Modifier.padding(DiveSpacing.md)) {
+            app.letsdive.ui.designsystem.GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
                     Text(adapter.label, style = MaterialTheme.typography.titleMedium)
                     Text(
                         "${adapter.packageName} · hits ${adapter.selectorHits} · " +
@@ -196,12 +192,10 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                         Button(onClick = {
                             scope.launch {
                                 repo.revalidateAdapter(adapter)
-                                message = "Adapter revalidated; counters reset. " +
-                                    "Re-approve any stale skills above."
+                                message = "Checked again. Please re-approve any old skills above."
                             }
-                        }) { Text("Revalidate") }
+                        }) { Text("Check again") }
                     }
-                }
             }
         }
     }

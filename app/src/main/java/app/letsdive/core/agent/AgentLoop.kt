@@ -9,11 +9,12 @@ import app.letsdive.core.provider.Redactor
  * visualise -> execute -> re-observe/verify -> next step. Pure
  * orchestration over injected ports; JVM-tested with fakes.
  *
- * Bounds that always hold: configurable step limit, loop detection
- * (same action signature repeated), stall handling (screen unchanged
- * after actions), pause/resume/stop honoured between and within steps,
- * invalid model output gets exactly one repair attempt then a safe stop,
- * external effects wait for the review card. Never guess-taps.
+ * Phase 11 (owner directive): NO step limit — work until done, truly
+ * blocked, or stopped. Loop/stall detection switches strategy/skill
+ * and explains in the bubble instead of giving up; only after the
+ * whole recovery ladder fails does it stop honestly. Deterministic
+ * fast paths (open/search/play) run locally first. Every action is
+ * verified on a re-observed screen. Never random unlabelled taps.
  */
 
 enum class AgentState {
@@ -27,7 +28,13 @@ data class AgentStepRecord(
     val actionSignature: String,
     val outcome: String,
     val atMillis: Long,
+    /** Real measured timings (0 = not applicable / not measured). */
+    val modelMillis: Long = 0,
+    val executeMillis: Long = 0,
 )
+
+/** Skill chosen for the current screen; auto-switches mid-task. */
+data class SkillContext(val id: String, val name: String, val block: String)
 
 data class AgentRunResult(
     val finalState: AgentState,
@@ -73,9 +80,17 @@ sealed interface ReviewDecision {
 class AgentControls {
     @Volatile var pauseRequested: Boolean = false
     @Volatile var stopRequested: Boolean = false
+    /** Barge-in corrections from the owner, applied next step. */
+    private val amendments = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    fun amend(correction: String) {
+        if (correction.isNotBlank()) amendments += correction.trim()
+    }
+    fun drainAmendments(): List<String> =
+        generateSequence { amendments.poll() }.toList()
     fun reset() {
         pauseRequested = false
         stopRequested = false
+        amendments.clear()
     }
 }
 
@@ -84,15 +99,21 @@ class AgentLoop(
     private val device: AgentDevice,
     private val reviewGate: ReviewGate,
     private val controls: AgentControls = AgentControls(),
-    private val stepLimit: Int = DEFAULT_STEP_LIMIT,
+    /** Legacy: Phase 11 removed the step limit; value is ignored. */
+    @Suppress("unused") private val stepLimit: Int = 0,
     private val clock: () -> Long = System::currentTimeMillis,
     private val sleeper: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     private val onState: (AgentState, String) -> Unit = { _, _ -> },
     private val journal: suspend (AgentStepRecord) -> Unit = {},
-    /** Phase 6: bounded, redacted memory context injected into prompts. */
+    /** Bounded, redacted memory context injected into prompts. */
     private val memoryContext: String = "",
-    /** Phase 8: matched workflow guide (usable skills only). */
+    /** Static skill guide fallback when no [skillProvider] is wired. */
     private val skillContext: String = "",
+    /** Phase 11: auto-select/switch skill by task + current screen. */
+    private val skillProvider: ((String, ScreenSnapshot) -> SkillContext?)? = null,
+    /** Phase 11: summaries of attached files, already read locally. */
+    private val attachmentContext: String = "",
+    private val fastPathEnabled: Boolean = true,
 ) {
     suspend fun run(
         task: String,
@@ -100,19 +121,28 @@ class AgentLoop(
     ): AgentRunResult {
         val steps = mutableListOf<AgentStepRecord>()
         val history = initialHistory.takeLast(16).toMutableList()
+        var step = 0
         var lastSignature: String? = null
         var repeatCount = 0
+        var recoveryLevel = 0
         var lastScreenFingerprint: String? = null
         var unchangedCount = 0
+        var stallRecoveries = 0
         var repairsUsed = 0
+        var activeSkillId: String? = null
 
-        suspend fun record(step: Int, action: AgentAction?, outcome: String) {
+        suspend fun record(
+            action: AgentAction?, outcome: String,
+            modelMillis: Long = 0, executeMillis: Long = 0,
+        ) {
             val rec = AgentStepRecord(
                 step = step,
                 caption = Redactor.scrub(action?.caption ?: outcome).take(160),
                 actionSignature = action?.signature ?: "-",
                 outcome = Redactor.scrub(outcome).take(240),
                 atMillis = clock(),
+                modelMillis = modelMillis,
+                executeMillis = executeMillis,
             )
             steps += rec
             history += "Step $step: ${rec.caption} -> ${rec.outcome}"
@@ -123,61 +153,101 @@ class AgentLoop(
             device.caption(summary)
             return AgentRunResult(state, summary, steps.toList())
         }
-
-        if (task.isBlank()) return finish(AgentState.FAILED, "Empty task — nothing to do.")
-        onState(AgentState.OBSERVING, "Connecting…")
-        device.caption("Connecting…")
-
-        for (step in 1..stepLimit) {
-            // Pause/stop honoured at every step boundary.
+        suspend fun waitIfPaused(): Boolean {
             while (controls.pauseRequested && !controls.stopRequested) {
                 onState(AgentState.PAUSED, "Paused")
                 device.caption("Paused — tap resume when ready")
                 sleeper(400)
             }
-            if (controls.stopRequested) {
-                return finish(AgentState.STOPPED, "Stopped by you at step $step.")
+            return controls.stopRequested
+        }
+        fun stopped() = finish(AgentState.STOPPED, "Stopped by you.")
+
+        if (task.isBlank() && attachmentContext.isBlank()) {
+            return finish(AgentState.FAILED, "Empty task — nothing to do.")
+        }
+        onState(AgentState.OBSERVING, "Connecting…")
+        device.caption("Connecting…")
+
+        // ---- deterministic fast path (open / search / play) ----
+        val plan = if (fastPathEnabled) FastPathParser.parse(task) else null
+        if (plan != null) {
+            val fast = runFastPath(plan, { ++step }, ::record, ::waitIfPaused, history)
+            when (fast) {
+                is FastOutcome.Done -> return finish(AgentState.DONE, fast.summary)
+                FastOutcome.Stopped -> return stopped()
+                is FastOutcome.HandOver -> history +=
+                    "Local fast path: ${fast.reason}. Continue from the current screen."
+            }
+        }
+
+        // ---- model loop, unlimited steps ----
+        while (true) {
+            step++
+            if (waitIfPaused()) return stopped()
+            // Barge-in corrections adapt the running task visibly.
+            controls.drainAmendments().forEach { correction ->
+                history += "OWNER CORRECTION (adapt now, keep what is " +
+                    "already done): $correction"
+                device.caption("Adjusting: $correction")
             }
 
             onState(AgentState.OBSERVING, "Looking at the screen…")
             val snapshot = device.observe()
                 ?: return finish(
                     AgentState.FAILED,
-                    "Accessibility is not connected. Enable LETSDIVE in Android " +
+                    "I can't see the screen. Turn LETSDIVE on in Android " +
                         "Accessibility settings, then try again.",
                 )
             if (snapshot.capability == ScreenCapability.UNSUPPORTED) {
                 return finish(
                     AgentState.FAILED,
-                    "This screen can't be read semantically (protected or " +
-                        "inaccessible), so I stopped instead of guessing.",
+                    "This screen can't be read, so I stopped instead of guessing.",
                 )
             }
+
+            // Auto-select / auto-switch skill for this screen.
+            val skill = skillProvider?.invoke(task, snapshot)
+            if (skill != null && skill.id != activeSkillId) {
+                if (activeSkillId != null) {
+                    device.caption("Switching approach: ${skill.name}")
+                    history += "Switched skill to ${skill.name} for this screen."
+                }
+                activeSkillId = skill.id
+            }
+            val skillBlock = skill?.block ?: skillContext
 
             onState(AgentState.THINKING, "Thinking…")
             var action: AgentAction? = null
             var repairNote: String? = null
+            var modelMillis = 0L
             while (action == null) {
                 val userPrompt = AgentProtocol.buildUserPrompt(
-                    task, snapshot, history, step, stepLimit,
-                ) + if (skillContext.isBlank()) "" else "\n\n" + skillContext +
-                    if (memoryContext.isBlank()) "" else "\n\n" + memoryContext + (repairNote?.let {
-                    "\n\nYour previous reply was invalid: $it. " +
-                        "Reply with exactly one valid JSON action object."
-                } ?: "")
-                when (val reply = model.complete(AgentProtocol.SYSTEM_PROMPT, userPrompt)) {
+                    task, snapshot, history, step,
+                ) + (if (skillBlock.isBlank()) "" else "\n\n" + skillBlock) +
+                    (if (attachmentContext.isBlank()) "" else
+                        "\n\nAttached files (already read on this phone):\n" + attachmentContext) +
+                    (if (memoryContext.isBlank()) "" else "\n\n" + memoryContext) +
+                    (repairNote?.let {
+                        "\n\nYour previous reply was invalid: $it. " +
+                            "Reply with exactly one valid JSON action object."
+                    } ?: "")
+                val started = clock()
+                val reply = model.complete(AgentProtocol.SYSTEM_PROMPT, userPrompt)
+                modelMillis = (clock() - started).coerceAtLeast(0)
+                when (reply) {
                     is ModelReply.Unavailable -> return finish(
                         AgentState.FAILED, reply.explanation,
                     )
                     is ModelReply.Text -> when (val parsed = AgentProtocol.parseAction(reply.text)) {
                         is ActionParseResult.Parsed -> action = parsed.action
                         is ActionParseResult.Invalid -> {
-                            if (repairsUsed >= 1) {
-                                record(step, null, "invalid model action: ${parsed.problem}")
+                            if (repairsUsed >= 2) {
+                                record(null, "invalid model action: ${parsed.problem}", modelMillis)
                                 return finish(
                                     AgentState.FAILED,
-                                    "The model returned an invalid action twice " +
-                                        "(${parsed.problem}). Stopped safely — nothing was tapped.",
+                                    "The AI kept sending actions I couldn't use " +
+                                        "(${parsed.problem}) — nothing was tapped.",
                                 )
                             }
                             repairsUsed++
@@ -186,24 +256,64 @@ class AgentLoop(
                         }
                     }
                 }
-                if (controls.stopRequested) {
-                    return finish(AgentState.STOPPED, "Stopped by you at step $step.")
-                }
+                if (controls.stopRequested) return stopped()
             }
             val act = action
 
-            // Loop detection: same action repeatedly = stuck, stop honestly.
+            // Loop detection -> switch strategy, explain, keep going.
             if (act.signature == lastSignature &&
-                act.type != AgentActionType.WAIT && act.type != AgentActionType.SCROLL
+                act.type != AgentActionType.WAIT && act.type != AgentActionType.SCROLL &&
+                act.type != AgentActionType.DONE && act.type != AgentActionType.FAIL
             ) {
                 repeatCount++
                 if (repeatCount >= MAX_REPEATS) {
-                    record(step, act, "loop detected")
-                    return finish(
-                        AgentState.LOOP_DETECTED,
-                        "I kept trying the same action (${act.caption}) without " +
-                            "progress, so I stopped. The screen may need a different approach.",
-                    )
+                    recoveryLevel++
+                    repeatCount = 0
+                    lastSignature = null
+                    when {
+                        recoveryLevel == 1 -> {
+                            device.caption("That didn't work — trying another way")
+                            history += "RECOVERY: repeating '${act.caption}' is not working. " +
+                                "Choose a different element or approach (back, scroll, " +
+                                "re-find by label, alternative selector). Do not repeat it."
+                            record(act, "loop: switching strategy", modelMillis)
+                            continue
+                        }
+                        recoveryLevel == 2 -> {
+                            device.caption("Still stuck — going back to retry")
+                            history += "RECOVERY: going back one screen, then re-find the control by its label."
+                            record(act, "loop: recovery back", modelMillis)
+                            device.execute(
+                                AgentAction(AgentActionType.BACK, caption = "Going back…"),
+                                snapshot,
+                            )
+                            sleeper(SETTLE_MILLIS)
+                            continue
+                        }
+                        recoveryLevel == 3 -> {
+                            device.caption("Trying a scroll to find it")
+                            history += "RECOVERY: scrolled to reveal other controls; pick a labelled one."
+                            record(act, "loop: recovery scroll", modelMillis)
+                            device.execute(
+                                AgentAction(
+                                    AgentActionType.SCROLL, direction = "down",
+                                    caption = "Scrolling…",
+                                ),
+                                snapshot,
+                            )
+                            sleeper(SETTLE_MILLIS)
+                            continue
+                        }
+                        else -> {
+                            record(act, "loop: recovery ladder exhausted", modelMillis)
+                            return finish(
+                                AgentState.LOOP_DETECTED,
+                                "I tried several different ways and this screen " +
+                                    "still isn't responding. Check the app, then " +
+                                    "ask me again — I won't tap randomly.",
+                            )
+                        }
+                    }
                 }
             } else {
                 repeatCount = 0
@@ -212,50 +322,60 @@ class AgentLoop(
 
             when (act.type) {
                 AgentActionType.DONE -> {
-                    record(step, act, "done")
+                    record(act, "done", modelMillis)
                     return finish(AgentState.DONE, act.caption)
                 }
                 AgentActionType.FAIL -> {
-                    record(step, act, "model reported blocked")
+                    record(act, "model reported blocked", modelMillis)
                     return finish(AgentState.FAILED, act.caption)
                 }
                 AgentActionType.WAIT -> {
                     device.caption(act.caption)
-                    record(step, act, "waited")
+                    record(act, "waited", modelMillis)
                     sleeper(((act.waitSeconds ?: 2).coerceIn(1, 15)) * 1_000L)
                     continue
                 }
                 else -> Unit
             }
 
-            // Target validation against the observed screen.
             val targetNode = act.elementIndex?.let { idx ->
                 snapshot.nodes.firstOrNull { it.index == idx }
             }
             if (act.elementIndex != null && targetNode == null) {
-                record(step, act, "element ${act.elementIndex} not on screen")
-                history += "Element ${act.elementIndex} does not exist; choose a listed index."
+                record(act, "element ${act.elementIndex} not on screen", modelMillis)
+                history += "Element ${act.elementIndex} does not exist; " +
+                    "re-find the control by its label from the listed ids."
                 continue
             }
             if (targetNode?.password == true) {
-                record(step, act, "refused password field")
+                record(act, "refused password field", modelMillis)
                 return finish(
                     AgentState.FAILED,
-                    "That is a password field. LETSDIVE never reads or types " +
-                        "credentials — please enter it yourself, then resume the task.",
+                    "That is a password field. I never read or type " +
+                        "passwords — please enter it yourself, then ask me to continue.",
                 )
             }
             if (act.type == AgentActionType.SET_TEXT && targetNode?.editable != true) {
-                record(step, act, "set_text target not editable")
-                history += "Element ${act.elementIndex} is not editable; pick an editable field."
+                record(act, "set_text target not editable", modelMillis)
+                history += "Element ${act.elementIndex} is not a text field; " +
+                    "tap the labelled search/text field first, then set_text."
+                continue
+            }
+            // Never random unlabelled taps while labelled controls exist.
+            if ((act.type == AgentActionType.TAP || act.type == AgentActionType.LONG_PRESS) &&
+                targetNode != null &&
+                ElementFinder.unlabelledTapRefused(snapshot, targetNode)
+            ) {
+                record(act, "refused unlabelled tap", modelMillis)
+                history += "That element has no label. Choose a labelled control " +
+                    "(search icon, button text) instead of tapping blindly."
                 continue
             }
 
-            // Confirmation gate: external effects only.
             var effectiveAction = act
             if (ConfirmationPolicy.requiresReview(act, targetNode?.label)) {
-                onState(AgentState.WAITING_REVIEW, "Review before sending")
-                device.caption("Review before this goes out")
+                onState(AgentState.WAITING_REVIEW, "Check before sending")
+                device.caption("Check this before it goes out")
                 when (val decision = reviewGate.review(
                     act, ConfirmationPolicy.reviewSummary(act, targetNode?.label),
                 )) {
@@ -263,54 +383,280 @@ class AgentLoop(
                     is ReviewDecision.Edited ->
                         effectiveAction = act.copy(text = decision.newText)
                     ReviewDecision.Stopped -> {
-                        record(step, act, "review declined by owner")
+                        record(act, "review declined by owner", modelMillis)
                         return finish(
                             AgentState.STOPPED,
-                            "Stopped at your review — nothing was sent.",
+                            "Stopped at your check — nothing was sent.",
                         )
                     }
                 }
             }
-
-            if (controls.stopRequested) {
-                return finish(AgentState.STOPPED, "Stopped by you at step $step.")
-            }
+            if (controls.stopRequested) return stopped()
 
             onState(AgentState.ACTING, effectiveAction.caption)
             device.caption(effectiveAction.caption)
             device.visualise(effectiveAction, snapshot)
+            val execStarted = clock()
             val outcome = device.execute(effectiveAction, snapshot)
-            record(step, effectiveAction, outcome.detail)
+            val executeMillis = (clock() - execStarted).coerceAtLeast(0)
+            record(effectiveAction, outcome.detail, modelMillis, executeMillis)
             if (!outcome.success) {
-                history += "That action failed: ${outcome.detail}. Try another approach."
+                history += "That action failed: ${outcome.detail}. " +
+                    "Re-find the control by label or try another approach."
             }
-            // Settle, then re-observe next iteration verifies the effect.
             sleeper(SETTLE_MILLIS)
 
-            // Stall detection: screen fingerprint unchanged across actions.
+            // Verify on a fresh observation.
             val after = device.observe()
-            val fingerprint = after?.let { fingerprint(it) }
-            if (fingerprint != null && fingerprint == lastScreenFingerprint &&
-                effectiveAction.type != AgentActionType.SCROLL
-            ) {
-                unchangedCount++
-                if (unchangedCount >= MAX_UNCHANGED) {
-                    return finish(
-                        AgentState.STALLED,
-                        "The screen stopped changing despite my actions, so I " +
-                            "paused instead of tapping blindly. Check the app and retry.",
-                    )
+            if (after != null) {
+                if (effectiveAction.type == AgentActionType.SET_TEXT &&
+                    !effectiveAction.text.isNullOrBlank() &&
+                    after.nodes.none {
+                        it.text?.contains(effectiveAction.text, ignoreCase = true) == true
+                    }
+                ) {
+                    history += "Typed text is not visible yet; the field may " +
+                        "not be focused. Tap the field, then set_text again."
                 }
-            } else {
-                unchangedCount = 0
+                val fingerprint = fingerprint(after)
+                val changed = fingerprint != lastScreenFingerprint
+                if (!changed && effectiveAction.type != AgentActionType.SCROLL &&
+                    effectiveAction.type != AgentActionType.SWIPE
+                ) {
+                    unchangedCount++
+                    history += "Screen did not change after '${effectiveAction.caption}'."
+                    if (unchangedCount >= MAX_UNCHANGED) {
+                        stallRecoveries++
+                        unchangedCount = 0
+                        when (stallRecoveries) {
+                            1 -> {
+                                device.caption("Screen isn't changing — scrolling to look")
+                                device.execute(
+                                    AgentAction(
+                                        AgentActionType.SCROLL, direction = "down",
+                                        caption = "Scrolling…",
+                                    ),
+                                    after,
+                                )
+                                sleeper(SETTLE_MILLIS)
+                            }
+                            2 -> {
+                                device.caption("Going back and trying again")
+                                device.execute(
+                                    AgentAction(AgentActionType.BACK, caption = "Going back…"),
+                                    after,
+                                )
+                                sleeper(SETTLE_MILLIS)
+                            }
+                            else -> return finish(
+                                AgentState.STALLED,
+                                "This screen stopped responding to every " +
+                                    "approach I tried, so I paused instead of " +
+                                    "tapping blindly. Check the app and ask again.",
+                            )
+                        }
+                    }
+                } else {
+                    unchangedCount = 0
+                    if (changed) recoveryLevel = 0
+                }
+                lastScreenFingerprint = fingerprint
             }
-            lastScreenFingerprint = fingerprint
         }
-        return finish(
-            AgentState.STEP_LIMIT,
-            "Reached the $stepLimit-step limit. Work so far is journalled; " +
-                "give me a follow-up to continue.",
+    }
+
+    private sealed interface FastOutcome {
+        data class Done(val summary: String) : FastOutcome
+        data class HandOver(val reason: String) : FastOutcome
+        data object Stopped : FastOutcome
+    }
+
+    /**
+     * Verified local plan. Each stage re-observes; any stage that cannot
+     * verify hands over to the model with history instead of guessing.
+     */
+    private suspend fun runFastPath(
+        plan: FastPathPlan,
+        nextStep: () -> Int,
+        record: suspend (AgentAction?, String, Long, Long) -> Unit,
+        waitIfPaused: suspend () -> Boolean,
+        history: MutableList<String>,
+    ): FastOutcome {
+        suspend fun act(action: AgentAction, snapshot: ScreenSnapshot): ExecuteOutcome {
+            nextStep()
+            onState(AgentState.ACTING, action.caption)
+            device.caption(action.caption)
+            device.visualise(action, snapshot)
+            val started = clock()
+            val outcome = device.execute(action, snapshot)
+            record(action, outcome.detail, 0, (clock() - started).coerceAtLeast(0))
+            sleeper(SETTLE_MILLIS)
+            return outcome
+        }
+        device.caption(plan.caption)
+        var snapshot = device.observe()
+            ?: return FastOutcome.HandOver("screen not readable yet")
+
+        // Open the app unless it is already in front.
+        val inApp = plan.appPackage != null && snapshot.packageName == plan.appPackage
+        if (!inApp) {
+            if (waitIfPaused()) return FastOutcome.Stopped
+            val outcome = act(
+                AgentAction(
+                    AgentActionType.OPEN_APP,
+                    appPackage = plan.appPackage, appLabel = plan.appLabel,
+                    caption = "Opening ${plan.appLabel}…",
+                ),
+                snapshot,
+            )
+            if (!outcome.success) {
+                return FastOutcome.HandOver("could not open ${plan.appLabel}: ${outcome.detail}")
+            }
+            sleeper(900)
+            val beforePackage = snapshot.packageName
+            snapshot = device.observe() ?: return FastOutcome.HandOver("screen lost after opening app")
+            val opened = if (plan.appPackage != null) {
+                snapshot.packageName == plan.appPackage
+            } else {
+                snapshot.packageName != null && snapshot.packageName != beforePackage
+            }
+            if (!opened) {
+                return FastOutcome.HandOver(
+                    "opening ${plan.appLabel} did not verify on screen",
+                )
+            }
+            if (plan.query == null) {
+                return FastOutcome.Done("Opened ${plan.appLabel}.")
+            }
+        } else if (plan.query == null) {
+            return FastOutcome.Done("${plan.appLabel} is already open.")
+        }
+        val query = plan.query ?: return FastOutcome.Done("Opened ${plan.appLabel}.")
+
+        // Find the search field: tap labelled Search, or type if already there.
+        var field = ElementFinder.queryField(snapshot)
+        if (field == null || !field.focused) {
+            val search = ElementFinder.searchAffordance(snapshot)
+            if (search != null) {
+                if (waitIfPaused()) return FastOutcome.Stopped
+                act(
+                    AgentAction(
+                        AgentActionType.TAP, elementIndex = search.index,
+                        caption = "Opening search…",
+                    ),
+                    snapshot,
+                )
+                snapshot = device.observe()
+                    ?: return FastOutcome.HandOver("screen lost after tapping Search")
+                field = ElementFinder.queryField(snapshot)
+            }
+        }
+        if (field == null) {
+            // One scroll to reveal a hidden header, then look again.
+            act(
+                AgentAction(
+                    AgentActionType.SCROLL, direction = "up", caption = "Looking for search…",
+                ),
+                snapshot,
+            )
+            snapshot = device.observe()
+                ?: return FastOutcome.HandOver("screen lost while looking for search")
+            ElementFinder.searchAffordance(snapshot)?.let { search ->
+                act(
+                    AgentAction(
+                        AgentActionType.TAP, elementIndex = search.index,
+                        caption = "Opening search…",
+                    ),
+                    snapshot,
+                )
+                snapshot = device.observe()
+                    ?: return FastOutcome.HandOver("screen lost after tapping Search")
+            }
+            field = ElementFinder.queryField(snapshot)
+        }
+        val targetField = field
+            ?: return FastOutcome.HandOver("no search box found in ${plan.appLabel}")
+
+        // Type the exact query and verify it landed.
+        if (waitIfPaused()) return FastOutcome.Stopped
+        act(
+            AgentAction(
+                AgentActionType.SET_TEXT, elementIndex = targetField.index,
+                text = query, caption = "Typing \"$query\"…",
+            ),
+            snapshot,
         )
+        snapshot = device.observe() ?: return FastOutcome.HandOver("screen lost after typing")
+        if (snapshot.nodes.none { it.text?.contains(query, ignoreCase = true) == true }) {
+            // Tap the field to focus, type once more.
+            ElementFinder.queryField(snapshot)?.let { f ->
+                act(
+                    AgentAction(
+                        AgentActionType.TAP, elementIndex = f.index,
+                        caption = "Tapping the search box…",
+                    ),
+                    snapshot,
+                )
+                snapshot = device.observe()
+                    ?: return FastOutcome.HandOver("screen lost focusing search box")
+                ElementFinder.queryField(snapshot)?.let { f2 ->
+                    act(
+                        AgentAction(
+                            AgentActionType.SET_TEXT, elementIndex = f2.index,
+                            text = query, caption = "Typing \"$query\"…",
+                        ),
+                        snapshot,
+                    )
+                    snapshot = device.observe()
+                        ?: return FastOutcome.HandOver("screen lost after retyping")
+                }
+            }
+        }
+
+        // Submit via keyboard search key; fall back to a labelled button.
+        if (waitIfPaused()) return FastOutcome.Stopped
+        val submitOutcome = act(
+            AgentAction(AgentActionType.SUBMIT, caption = "Searching…"),
+            snapshot,
+        )
+        sleeper(900)
+        snapshot = device.observe() ?: return FastOutcome.HandOver("screen lost after submit")
+        if (!ElementFinder.resultsVisible(snapshot, query)) {
+            ElementFinder.submitButton(snapshot)?.let { button ->
+                act(
+                    AgentAction(
+                        AgentActionType.TAP, elementIndex = button.index,
+                        caption = "Searching…",
+                    ),
+                    snapshot,
+                )
+                sleeper(900)
+                snapshot = device.observe()
+                    ?: return FastOutcome.HandOver("screen lost after search button")
+            }
+        }
+        if (!submitOutcome.success && !ElementFinder.resultsVisible(snapshot, query)) {
+            return FastOutcome.HandOver("search submit did not verify for \"$query\"")
+        }
+        history += "Fast path searched ${plan.appLabel} for \"$query\"; results verified."
+
+        if (!plan.playFirstMatch) {
+            return FastOutcome.Done(
+                "Searched ${plan.appLabel} for \"$query\". Results are on screen.",
+            )
+        }
+        val result = ElementFinder.resultMatch(snapshot, query)
+            ?: return FastOutcome.HandOver("no result clearly matching \"$query\" to play")
+        if (waitIfPaused()) return FastOutcome.Stopped
+        act(
+            AgentAction(
+                AgentActionType.TAP, elementIndex = result.index,
+                caption = "Playing \"${result.label.take(60)}\"…",
+            ),
+            snapshot,
+        )
+        sleeper(900)
+        return FastOutcome.Done("Playing \"${result.label.take(80)}\" on ${plan.appLabel}.")
     }
 
     private fun fingerprint(snapshot: ScreenSnapshot): String =
@@ -320,9 +666,10 @@ class AgentLoop(
             .hashCode().toString()
 
     companion object {
-        const val DEFAULT_STEP_LIMIT = 30
-        const val MAX_REPEATS = 3
-        const val MAX_UNCHANGED = 4
-        const val SETTLE_MILLIS = 700L
+        /** Legacy name kept for compatibility; there is no step limit. */
+        const val DEFAULT_STEP_LIMIT = 0
+        const val MAX_REPEATS = 2
+        const val MAX_UNCHANGED = 3
+        const val SETTLE_MILLIS = 550L
     }
 }

@@ -7,6 +7,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.letsdive.core.local.InstallRecord
+import app.letsdive.core.local.InstallRecordCodec
+import app.letsdive.core.local.LocalPrefs
+import app.letsdive.core.local.LocalPrefsCodec
 import app.letsdive.domain.AttachmentRef
 import app.letsdive.domain.TaskItem
 import app.letsdive.domain.TaskStatus
@@ -83,8 +87,12 @@ data class AppSettings(
     val themeChoice: ThemeChoice = ThemeChoice.SYSTEM,
     /** Spec §8.3: Zero-Spend defaults ON. */
     val zeroSpendEnabled: Boolean = true,
-    /** Spec §9.1: Silent mode is the default. Voice is not implemented yet. */
+    /** Legacy mirror of voiceMode == SILENT (kept for update-in-place). */
     val silentMode: Boolean = true,
+    /** Phase 11 modes: SILENT Quiet (default) / CONVERSATIONAL / LIVE_NARRATOR. */
+    val voiceMode: String = "SILENT",
+    /** Phase 11: read replies aloud. Off unless owner turns it on. */
+    val speakReplies: Boolean = false,
     /** Spec §3: reduced motion replaces non-essential animation. */
     val reducedMotion: Boolean = false,
     /** Phase 2 floating assistant. Default OFF: overlay only after the
@@ -106,7 +114,7 @@ data class AppSettings(
     val providerDailyCap: Int = 20,
     /** Requests held back for essential operations (§8.3 reserve). */
     val providerReserveRequests: Int = 2,
-    /** Agent loop step budget (owner-configurable). */
+    /** Legacy only (Phase 11: no step limit; value kept, never used). */
     val agentStepLimit: Int = 30,
     /** Caption/narration bubble on/off (visual only, silent default). */
     val captionEnabled: Boolean = true,
@@ -116,6 +124,14 @@ data class AppSettings(
     val autoResumeEnabled: Boolean = true,
     /** Tasks interrupted longer than this are stale, never auto-resumed. */
     val autoResumeWindowHours: Int = 24,
+    /**
+     * Phase 11 optional local intelligence. Fresh installs and updates
+     * decode to cloud-powered with every optional engine off; nothing
+     * here is ever enabled silently (see core/local).
+     */
+    val localPrefs: LocalPrefs = LocalPrefs.fresh(),
+    /** Per-engine install/test records for optional local engines. */
+    val localEngineRecords: Map<String, InstallRecord> = emptyMap(),
 )
 
 private val Context.dataStore by preferencesDataStore(name = "letsdive_settings")
@@ -127,6 +143,8 @@ class SettingsRepository(private val context: Context) {
         val themeChoice = stringPreferencesKey("theme_choice")
         val zeroSpend = booleanPreferencesKey("zero_spend_enabled")
         val silentMode = booleanPreferencesKey("silent_mode")
+        val voiceMode = stringPreferencesKey("voice_mode")
+        val speakReplies = booleanPreferencesKey("speak_replies")
         val reducedMotion = booleanPreferencesKey("reduced_motion")
         val floatingEnabled = booleanPreferencesKey("floating_enabled")
         val floatingPaused = booleanPreferencesKey("floating_paused")
@@ -146,6 +164,9 @@ class SettingsRepository(private val context: Context) {
         val workspaceUri = stringPreferencesKey("workspace_uri")
         val autoResumeEnabled = booleanPreferencesKey("auto_resume_enabled")
         val autoResumeWindowHours = intPreferencesKey("auto_resume_window_hours")
+        // Additive Phase 11 keys; absent on older installs = defaults.
+        val localIntelligence = stringPreferencesKey("local_intelligence_v1")
+        val localEngineRecords = stringPreferencesKey("local_engine_records_v1")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -155,7 +176,13 @@ class SettingsRepository(private val context: Context) {
                 ThemeChoice.valueOf(prefs[Keys.themeChoice] ?: ThemeChoice.SYSTEM.name)
             }.getOrDefault(ThemeChoice.SYSTEM),
             zeroSpendEnabled = prefs[Keys.zeroSpend] ?: true,
-            silentMode = prefs[Keys.silentMode] ?: true,
+            silentMode = app.letsdive.core.ui.AssistantMode.fromName(
+                prefs[Keys.voiceMode], prefs[Keys.silentMode] ?: true,
+            ) == app.letsdive.core.ui.AssistantMode.SILENT,
+            voiceMode = app.letsdive.core.ui.AssistantMode.fromName(
+                prefs[Keys.voiceMode], prefs[Keys.silentMode] ?: true,
+            ).name,
+            speakReplies = prefs[Keys.speakReplies] ?: false,
             reducedMotion = prefs[Keys.reducedMotion] ?: false,
             floatingEnabled = prefs[Keys.floatingEnabled] ?: false,
             floatingPaused = prefs[Keys.floatingPaused] ?: false,
@@ -175,6 +202,9 @@ class SettingsRepository(private val context: Context) {
             workspaceUri = prefs[Keys.workspaceUri],
             autoResumeEnabled = prefs[Keys.autoResumeEnabled] ?: true,
             autoResumeWindowHours = prefs[Keys.autoResumeWindowHours] ?: 24,
+            localPrefs = LocalPrefs.afterUpdate(prefs[Keys.localIntelligence]),
+            localEngineRecords =
+                InstallRecordCodec.decode(prefs[Keys.localEngineRecords]),
         )
     }
 
@@ -187,8 +217,30 @@ class SettingsRepository(private val context: Context) {
     suspend fun setZeroSpend(value: Boolean) =
         context.dataStore.edit { it[Keys.zeroSpend] = value }
 
-    suspend fun setSilentMode(value: Boolean) =
-        context.dataStore.edit { it[Keys.silentMode] = value }
+    suspend fun setSilentMode(value: Boolean) = setVoiceMode(
+        if (value) "SILENT" else "CONVERSATIONAL",
+    )
+
+    suspend fun setVoiceMode(mode: String) =
+        context.dataStore.edit {
+            val normalized =
+                app.letsdive.core.ui.AssistantMode.fromName(mode).name
+            it[Keys.voiceMode] = normalized
+            it[Keys.silentMode] = normalized == "SILENT"
+        }
+
+    suspend fun setSpeakReplies(value: Boolean) =
+        context.dataStore.edit {
+            it[Keys.speakReplies] = value
+            if (value &&
+                app.letsdive.core.ui.AssistantMode.fromName(it[Keys.voiceMode]) ==
+                app.letsdive.core.ui.AssistantMode.SILENT
+            ) {
+                // Speaking replies needs a talking mode.
+                it[Keys.voiceMode] = "CONVERSATIONAL"
+                it[Keys.silentMode] = false
+            }
+        }
 
     suspend fun setReducedMotion(value: Boolean) =
         context.dataStore.edit { it[Keys.reducedMotion] = value }
@@ -242,6 +294,27 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAutoResumeWindowHours(value: Int) =
         context.dataStore.edit { it[Keys.autoResumeWindowHours] = value.coerceIn(1, 168) }
+
+    suspend fun setLocalPrefs(prefs: LocalPrefs) =
+        context.dataStore.edit {
+            it[Keys.localIntelligence] = LocalPrefsCodec.encode(prefs)
+        }
+
+    suspend fun setLocalEngineRecords(records: Map<String, InstallRecord>) =
+        context.dataStore.edit {
+            it[Keys.localEngineRecords] = InstallRecordCodec.encode(records)
+        }
+
+    /**
+     * Independent reset of local intelligence only: back to
+     * cloud-powered, everything optional off, test records cleared.
+     * Tasks, memory, keys and other settings are untouched.
+     */
+    suspend fun resetLocalIntelligence() =
+        context.dataStore.edit {
+            it.remove(Keys.localIntelligence)
+            it.remove(Keys.localEngineRecords)
+        }
 
     /** Privacy wipe: reset every setting incl. workspace pointer. */
     suspend fun clearAll() = context.dataStore.edit { it.clear() }

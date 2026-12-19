@@ -96,9 +96,10 @@ data class BubblePlacement(
 )
 
 /**
- * Place the talking bubble next to the cursor, flipping sides near
- * screen edges so it never clips. The tail points back at the cursor
- * tip; [BubbleSide] tells the renderer which corner the tail sits on.
+ * Place the talking bubble BELOW the cursor (Phase 11 owner feedback:
+ * it used to sit above and cover what the cursor was pointing at).
+ * It flips above only when there is no room below, and left only when
+ * there is no room on the right. Never clips off screen.
  */
 fun placeBubble(
     cursorX: Float,
@@ -107,16 +108,16 @@ fun placeBubble(
     bubbleHeight: Float,
     screenWidth: Float,
     screenHeight: Float,
-    gap: Float = 18f,
+    gap: Float = 26f,
     margin: Float = 12f,
 ): BubblePlacement {
     val fitsRight = cursorX + gap + bubbleWidth <= screenWidth - margin
-    val fitsAbove = cursorY - gap - bubbleHeight >= margin
+    val fitsBelow = cursorY + gap + bubbleHeight <= screenHeight - margin
     val side = when {
-        fitsAbove && fitsRight -> BubbleSide.ABOVE_RIGHT
-        fitsAbove -> BubbleSide.ABOVE_LEFT
-        fitsRight -> BubbleSide.BELOW_RIGHT
-        else -> BubbleSide.BELOW_LEFT
+        fitsBelow && fitsRight -> BubbleSide.BELOW_RIGHT
+        fitsBelow -> BubbleSide.BELOW_LEFT
+        fitsRight -> BubbleSide.ABOVE_RIGHT
+        else -> BubbleSide.ABOVE_LEFT
     }
     val rawX = when (side) {
         BubbleSide.ABOVE_RIGHT, BubbleSide.BELOW_RIGHT -> cursorX + gap

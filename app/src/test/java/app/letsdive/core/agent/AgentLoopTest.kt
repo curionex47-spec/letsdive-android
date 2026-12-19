@@ -105,7 +105,7 @@ class AgentLoopTest {
                 """{"action":"done","caption":"Done"}""",
             ),
             device,
-        ).run("open search")
+        ).run("use the search control")
         assertEquals(AgentState.DONE, result.finalState)
         assertEquals(1, device.executed.size)
     }
@@ -143,26 +143,34 @@ class AgentLoopTest {
         assertTrue(device.executed.isEmpty())
     }
 
-    @Test fun stepLimitStops() = runBlocking {
-        val screens = (0..10).map { snapshot("Item $it", "Next") }.toMutableList()
+    @Test fun noStepLimitRunsUntilDone() = runBlocking {
+        // Phase 11: max-steps removed. Even with a legacy limit passed,
+        // the loop keeps going until the task is done.
+        val screens = (0..12).map { snapshot("Item $it", "Next") }.toMutableList()
         val device = FakeDevice(screens)
-        val replies = (0..10).map {
+        val replies = (0..7).map {
             """{"action":"scroll","direction":"up","caption":"Scrolling $it"}"""
-        }
-        val result = loop(replies, device, stepLimit = 5).run("scroll forever")
-        assertEquals(AgentState.STEP_LIMIT, result.finalState)
-        assertEquals(5, device.executed.size)
+        } + """{"action":"done","caption":"Finished reading"}"""
+        val result = loop(replies, device, stepLimit = 5).run("read everything")
+        assertEquals(AgentState.DONE, result.finalState)
+        assertEquals(8, device.executed.size)
     }
 
-    @Test fun loopDetectionStopsRepeatedAction() = runBlocking {
+    @Test fun loopDetectionSwitchesStrategyInsteadOfGivingUp() = runBlocking {
         val device = FakeDevice(
-            (0..6).map { snapshot("Search", "Home") }.toMutableList(),
+            (0..8).map { snapshot("Search", "Home") }.toMutableList(),
         )
         val result = loop(
-            listOf("""{"action":"tap","element":0,"caption":"Tapping Search"}"""),
+            listOf(
+                """{"action":"tap","element":0,"caption":"Tapping Search"}""",
+                """{"action":"tap","element":0,"caption":"Tapping Search"}""",
+                """{"action":"tap","element":0,"caption":"Tapping Search"}""",
+                """{"action":"done","caption":"Found another way"}""",
+            ),
             device,
         ).run("open search")
-        assertEquals(AgentState.LOOP_DETECTED, result.finalState)
+        assertEquals(AgentState.DONE, result.finalState)
+        assertTrue(device.captions.any { it?.contains("another way") == true })
     }
 
     @Test fun stopControlHaltsBeforeActing() = runBlocking {

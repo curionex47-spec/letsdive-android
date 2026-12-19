@@ -52,6 +52,17 @@ import app.letsdive.ui.designsystem.GradientButton
 import app.letsdive.ui.designsystem.GradientText
 import app.letsdive.ui.designsystem.StatusChip
 import app.letsdive.ui.designsystem.TaskCard
+import android.app.Activity
+import android.media.projection.MediaProjectionManager
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import app.letsdive.overlay.FloatingAssistantService
+import app.letsdive.overlay.OverlayPermission
+import app.letsdive.voice.VoiceController
+import app.letsdive.core.ui.AssistantMode
+import app.letsdive.core.ui.ConversationalDispatch
+import app.letsdive.voice.ModeState
+import app.letsdive.voice.Speaker
 
 /**
  * Home (Phase 10): gradient hero, one clear ask composer, live status
@@ -60,8 +71,9 @@ import app.letsdive.ui.designsystem.TaskCard
 @Composable
 fun HomeScreen(
     tasks: List<TaskItem>,
-    zeroSpendEnabled: Boolean,
-    silentMode: Boolean,
+    voiceMode: String = "SILENT",
+    speakReplies: Boolean = false,
+    onVoiceMode: (String) -> Unit = {},
     hasApiKey: Boolean,
     onCreateTask: (title: String, objective: String, attachments: List<AttachmentRef>) -> Unit,
     onOpenTask: (Long) -> Unit,
@@ -78,6 +90,111 @@ fun HomeScreen(
     val context = LocalContext.current
     val agentStatus by app.letsdive.agent.AgentRunner.status
         .collectAsState(initial = app.letsdive.agent.AgentRunner.Status())
+    val pillRunning by FloatingAssistantService.runningFlow.collectAsState()
+    var listening by remember { mutableStateOf(false) }
+    var voiceNote by remember { mutableStateOf<String?>(null) }
+    var showMicEducation by remember { mutableStateOf(false) }
+    val voice = remember { VoiceController(context.applicationContext) }
+
+fun submit(run: Boolean) {
+        val text = objective.trim()
+        if (text.isEmpty() && attachments.isEmpty()) {
+            formError = "Tell me what to do — one sentence is enough."
+            return
+        }
+        val title = text.lineSequence().firstOrNull()?.take(80)
+            ?.ifBlank { "Attached files" } ?: "Attached files"
+        if (run) onRunAgent(title, text, attachments)
+        else onCreateTask(title, text, attachments)
+        objective = ""
+        attachments = emptyList()
+        formError = null
+    }
+
+    fun startListening() {
+        listening = true
+        voiceNote = "Listening… speak now"
+        voice.startListening(
+            onPartial = { partial ->
+                if (partial.isNotBlank()) {
+                    objective = partial
+                    voiceNote = partial
+                }
+            },
+            onFinal = { text ->
+                listening = false
+                objective = text
+                // Talk AND do: reply shown/spoken while the task
+                // dispatches immediately; stop/correction adapt it.
+                val plan = ConversationalDispatch.plan(
+                    text, AssistantMode.fromName(voiceMode),
+                    app.letsdive.agent.AgentRunner.isRunning,
+                )
+                when {
+                    plan.stopRequested -> {
+                        Speaker.stopNow()
+                        app.letsdive.agent.AgentRunner.stop()
+                        voiceNote = plan.reply
+                    }
+                    plan.amendment != null -> {
+                        app.letsdive.agent.AgentRunner.amend(plan.amendment)
+                        voiceNote = plan.reply
+                    }
+                    plan.dispatchTask != null -> {
+                        voiceNote = plan.reply
+                        if (AssistantMode.fromName(voiceMode)
+                                .spokenRepliesAllowed(speakReplies)
+                        ) {
+                            Speaker.speak(context, plan.reply)
+                        }
+                        submit(run = true)
+                    }
+                    plan.reply.isNotBlank() -> {
+                        voiceNote = plan.reply
+                        if (AssistantMode.fromName(voiceMode)
+                                .spokenRepliesAllowed(speakReplies)
+                        ) {
+                            Speaker.speak(context, plan.reply)
+                        }
+                    }
+                    else -> voiceNote = "Ask me to do something, or tap Run."
+                }
+            },
+            onProblem = { problem ->
+                listening = false
+                voiceNote = problem
+            },
+        )
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) startListening()
+        else voiceNote = "Microphone is off. Typing works fully."
+    }
+    // Start autopilot: screen-share OK -> pill+cursor -> phone home.
+    val captureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            app.letsdive.capture.ScreenCaptureService.start(
+                context, result.resultCode, data,
+            )
+        }
+        if (OverlayPermission.canDraw(context)) {
+            FloatingAssistantService.start(context)
+        }
+        (context as? Activity)?.moveTaskToBack(true)
+    }
+    fun startAutopilot() {
+        if (!OverlayPermission.canDraw(context)) {
+            voiceNote = "First allow LETSDIVE to show over other apps (Settings)."
+            return
+        }
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        captureLauncher.launch(manager.createScreenCaptureIntent())
+    }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
@@ -112,20 +229,6 @@ fun HomeScreen(
         attachments = (attachments + picked).distinctBy { it.uri }
     }
 
-    fun submit(run: Boolean) {
-        val text = objective.trim()
-        if (text.isEmpty() && attachments.isEmpty()) {
-            formError = "Tell me what to do — one sentence is enough."
-            return
-        }
-        val title = text.lineSequence().firstOrNull()?.take(80)
-            ?.ifBlank { "Attached files" } ?: "Attached files"
-        if (run) onRunAgent(title, text, attachments)
-        else onCreateTask(title, text, attachments)
-        objective = ""
-        attachments = emptyList()
-        formError = null
-    }
 
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -162,6 +265,34 @@ fun HomeScreen(
             }
         }
         Spacer(Modifier.height(18.dp))
+        Entrance(2) {
+            Column {
+                GradientButton(
+                    text = when {
+                        agentStatus.running -> "Autopilot is working…"
+                        pillRunning -> "Start autopilot again"
+                        else -> "▶  Start autopilot"
+                    },
+                    onClick = { startAutopilot() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "One tap: allow screen sharing, then LETSDIVE goes to " +
+                        "your home screen with its pill and cursor ready.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                voiceNote?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
 
         Entrance(2) {
             GlassCard(Modifier.fillMaxWidth()) {
@@ -214,6 +345,19 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (AssistantMode.fromName(voiceMode).micVisible) GlassButton(
+                        text = if (listening) "● Listening" else "🎤 Talk",
+                        onClick = {
+                            if (listening) {
+                                voice.stopListening(); listening = false
+                                voiceNote = null
+                            } else if (voice.hasMicPermission) {
+                                startListening()
+                            } else {
+                                showMicEducation = true
+                            }
+                        },
+                    )
                     GlassButton(
                         text = "Attach",
                         onClick = { picker.launch(arrayOf("*/*")) },
@@ -228,13 +372,16 @@ fun HomeScreen(
         Spacer(Modifier.height(16.dp))
         Entrance(3) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusChip(
-                    if (zeroSpendEnabled) "Zero-Spend on" else "Zero-Spend off",
-                    if (zeroSpendEnabled) Color(0xFF34D399) else Color(0xFFF59E0B),
-                )
-                StatusChip(
-                    if (silentMode) "Silent" else "Voice",
-                    Color(0xFF818CF8),
+                // Mode chip: tap to switch Quiet / Talk with me /
+                // Tell me as you work (mid-task safe).
+                GlassButton(
+                    text = "Mode: ${AssistantMode.fromName(voiceMode).label} ›",
+                    onClick = {
+                        val next = AssistantMode.fromName(voiceMode).next()
+                        ModeState.set(next)
+                        onVoiceMode(next.name)
+                        voiceNote = "${next.label} — ${next.detail}"
+                    },
                 )
                 StatusChip(
                     when {
@@ -261,7 +408,7 @@ fun HomeScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "2 minutes, no card. Tap to open Providers.",
+                        "2 minutes, no card. Tap to add it.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -330,6 +477,26 @@ fun HomeScreen(
             }
         }
         Spacer(Modifier.height(110.dp))
+    }
+    if (showMicEducation) {
+        AlertDialog(
+            onDismissRequest = { showMicEducation = false },
+            title = { Text("Talk to LETSDIVE") },
+            text = { Text(VoiceController.MIC_EDUCATION) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMicEducation = false
+                    micPermissionLauncher.launch(
+                        android.Manifest.permission.RECORD_AUDIO,
+                    )
+                }) { Text("Allow microphone") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMicEducation = false }) {
+                    Text("Not now")
+                }
+            },
+        )
     }
 }
 

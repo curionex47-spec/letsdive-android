@@ -34,6 +34,8 @@ import app.letsdive.core.memory.BackupArchive
 import app.letsdive.core.memory.MemoryEntry
 import app.letsdive.core.memory.MemoryKind
 import app.letsdive.core.memory.MemorySearch
+import app.letsdive.core.learning.LEARNED_PROVENANCE
+import app.letsdive.core.learning.LearnedFeed
 import app.letsdive.core.memory.ResumePolicy
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.MemoryRepository
@@ -123,7 +125,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                             it.write(bytes)
                         } ?: error("could not open export file")
                     }
-                    "Backup exported (${bytes.size} bytes, checksums in manifest.json). No secrets included."
+                    "Backup saved. No keys or passwords included."
                 }.getOrElse { "Export failed: ${it.message}" }
             }
         }
@@ -152,8 +154,22 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
         }
     }
 
+    // "Learned from your work" feed: lessons distilled after every
+    // finished task. Shown once here (not duplicated below); every
+    // item can be corrected or deleted. Draft skills from lessons
+    // wait in Skills for approval, then apply automatically.
+    val learned = remember(query, entries) {
+        val feed = LearnedFeed.feed(entries.map { it.toDomain() })
+        if (query.isBlank()) feed
+        else MemorySearch.search(query, feed, limit = 30)
+    }
     val visible = remember(query, entries) {
-        MemorySearch.search(query, entries.map { it.toDomain() }, limit = 100)
+        MemorySearch.search(
+            query,
+            entries.map { it.toDomain() }
+                .filter { it.provenance != LEARNED_PROVENANCE },
+            limit = 100,
+        )
     }
     val latestCheckpoint = checkpoints.firstOrNull()?.toDomain()
 
@@ -216,7 +232,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                         Text(
                             "Stopped at step ${latestCheckpoint.step} " +
                                 "(${latestCheckpoint.status.lowercase()}). " +
-                                "Checkpoint survived; resume re-checks the screen first.",
+                                "Your place was saved; resuming checks the screen first.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Row(Modifier.padding(top = DiveSpacing.sm)) {
@@ -228,7 +244,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                                 onClick = {
                                     scope.launch {
                                         repo.deleteCheckpoint(latestCheckpoint.runId)
-                                        message = "Checkpoint discarded."
+                                        message = "Saved place discarded."
                                     }
                                 },
                                 modifier = Modifier.padding(start = DiveSpacing.sm),
@@ -259,7 +275,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                             )
                         }
                     }
-                }) { Text("Backup to LETSDIVE_HOME") }
+                }) { Text("Back up to my folder") }
             }
 
             GlassSectionTitle("⇄  Switch provider")
@@ -282,7 +298,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                     }
                 },
                 modifier = Modifier.padding(vertical = DiveSpacing.sm),
-            ) { Text("Create handoff") }
+            ) { Text("Save a summary for later") }
             handoffText?.let {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Text(
@@ -293,12 +309,66 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             }
             if (handoffs.isNotEmpty()) {
                 Text(
-                    "${handoffs.size} handoff(s) saved · latest " +
+                    "${handoffs.size} saved summar${if (handoffs.size == 1) "y" else "ies"} · latest " +
                         DateFormat.getDateTimeInstance()
                             .format(Date(handoffs.first().createdAtMillis)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            GlassSectionTitle("✦  Learned from your work (${learned.size})")
+            Text(
+                "After every task — finished or not — I note what " +
+                    "worked, which app patterns held, and what went " +
+                    "wrong. Secrets are never kept. Draft skills " +
+                    "from lessons wait in Skills for your approval; " +
+                    "once approved I use them automatically.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (learned.isEmpty()) {
+                Text(
+                    "Nothing learned yet. Run a task and the first " +
+                        "lesson will appear here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = DiveSpacing.sm),
+                )
+            }
+            learned.forEach { entry ->
+                GlassCard(
+                    Modifier.fillMaxWidth()
+                        .padding(vertical = DiveSpacing.xs),
+                ) {
+                    Column {
+                        Text(
+                            entry.title,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            entry.body,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            "✦ learned from your work · " +
+                                app.letsdive.core.ui.humanTime(
+                                    entry.updatedAtMillis,
+                                    System.currentTimeMillis(),
+                                ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                        Row {
+                            TextButton(onClick = { editing = entry }) {
+                                Text("Correct")
+                            }
+                            TextButton(
+                                onClick = { deleteTarget = entry },
+                            ) { Text("Delete") }
+                        }
+                    }
+                }
             }
 
             GlassSectionTitle("✦  What I remember (${entries.size})")

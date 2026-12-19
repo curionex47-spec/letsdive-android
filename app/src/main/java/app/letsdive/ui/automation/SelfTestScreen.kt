@@ -1,5 +1,6 @@
 package app.letsdive.ui.automation
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,7 +91,7 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         if (running) return
         running = true
         reports = emptyList()
-        statusLine = "Running self-test…"
+        statusLine = "Checking…"
         // Deterministic starting state, set directly (not by automation).
         counter = 0
         input = ""
@@ -152,24 +154,25 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
             statusLine = when {
                 results.all { it.outcome == ActionOutcome.COMPLETED } ->
-                    "Self-test PASS — every step verified on a re-observed screen. " +
+                    "Check passed — every step was verified on screen. " +
                         "Cross-app automation is still NOT device-proven."
                 results.any { it.outcome == ActionOutcome.SERVICE_UNAVAILABLE } ->
-                    "Self-test BLOCKED — Accessibility service is not enabled/connected."
+                    "Check blocked — controlling other apps is not turned on yet."
                 else ->
-                    "Self-test did not complete — see step results and the action journal. " +
+                    "Check did not finish — see the steps below. " +
                         "Uncertain steps were not retried automatically."
             }
             running = false
         }
     }
 
+    Box(modifier.fillMaxSize()) {
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg)
+            .padding(top = 72.dp),
     ) {
-        TextButton(onClick = onBack) { Text("‹ Back to Settings") }
-        Text("Automation self-test", style = MaterialTheme.typography.headlineSmall)
+        Text("Check it works", style = MaterialTheme.typography.headlineSmall)
         Text(
             "LETSDIVE automates only this screen: tap, type, and a medium-risk " +
                 "step that must ask for confirmation first. Each result is " +
@@ -208,7 +211,7 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = input,
             onValueChange = { input = it },
-            label = { Text("Self-test input") },
+            label = { Text("Practice box") },
             modifier = Modifier.fillMaxWidth()
                 .semantics { contentDescription = "Self-test input field" },
             singleLine = true,
@@ -235,7 +238,7 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             onClick = { runWorkflow() },
             enabled = !running,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (running) "Running…" else "Run self-test workflow") }
+        ) { Text(if (running) "Checking…" else "Run the check") }
         statusLine?.let {
             Text(
                 it,
@@ -256,7 +259,7 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
         }
         Text(
-            "Every attempt, including refusals, is in Settings → Action journal " +
+            "Everything I try is in Settings → Advanced → What I did " +
                 "and survives restart. Password fields are never read or acted on.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -292,5 +295,11 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }) { Text("Decline") }
             },
         )
+    }
+    app.letsdive.ui.designsystem.BackChip(
+        label = "Back", onBack = onBack,
+        modifier = Modifier.align(androidx.compose.ui.Alignment.TopStart)
+            .padding(16.dp),
+    )
     }
 }

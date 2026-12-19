@@ -118,18 +118,260 @@ object BuiltInSkills {
             failureRecovery = listOf("if file not found in picker, stop and report; do not substitute"),
             permissions = listOf("accessibility"),
         ),
+        // ---- Phase 11: many built-in skills, auto-selected/switched ----
+        SkillDefinition(
+            id = "builtin.youtube-search", name = "YouTube search", version = 2,
+            purpose = "Search YouTube for exactly what the owner asked",
+            triggers = listOf("youtube", "yt ", "search on youtube", "find a video"),
+            targetApp = "com.google.android.youtube",
+            steps = listOf(
+                "Open YouTube and wait for the home feed or your last screen",
+                "Tap the Search icon (magnifying glass, usually top right); never tap a random video first",
+                "When the search box is focused, type the exact query with set_text",
+                "Submit with the submit action (keyboard search key), not by tapping suggestions unless one matches exactly",
+                "Wait for results; verify the results screen or search box still shows the query",
+                "Report the top matching titles; open one only if the owner asked to play/open it",
+            ),
+            verification = listOf("results list visible", "query text matches the request"),
+            failureRecovery = listOf(
+                "if no Search icon, scroll to top and look again before anything else",
+                "if typing did not land, tap the search box once and retype; never tap videos to escape",
+                "if a sign-in or update prompt blocks search, dismiss only a clearly labelled close/skip, else report",
+            ),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.youtube-play", name = "YouTube play", version = 2,
+            purpose = "Find and play a video on YouTube",
+            triggers = listOf("play on youtube", "play a video", "watch", "play song", "play music"),
+            targetApp = "com.google.android.youtube",
+            steps = listOf(
+                "Search YouTube first (see YouTube search steps); never tap a random home-feed video",
+                "On results, pick the first result whose title clearly matches the request",
+                "Tap that result once and wait for the player",
+                "Verify the player title matches; if an ad plays, wait or tap Skip ad when it appears",
+            ),
+            verification = listOf("player open", "playing title matches request"),
+            failureRecovery = listOf("if the wrong video opened, go back once and choose the next matching result"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.whatsapp-review", name = "WhatsApp message review", version = 2,
+            purpose = "Open the right WhatsApp chat, draft, and stop for review before sending",
+            triggers = listOf("whatsapp", "message on whatsapp", "chat with"),
+            targetApp = "com.whatsapp",
+            steps = listOf(
+                "Open WhatsApp; use its search to find the exact person or group named",
+                "Verify the chat header name matches before typing anything",
+                "Type the draft in the message box; do not tap send yourself",
+                "Declare the send tap as external so the owner reviews exact text first",
+                "After approval, verify the message appears in the thread",
+            ),
+            risk = SkillRisk.HIGH,
+            verification = listOf("chat header matches recipient", "sent text visible verbatim"),
+            failureRecovery = listOf("if two chats share a name, stop and ask; never guess the recipient"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.chrome-search", name = "Chrome search", version = 2,
+            purpose = "Search the web in Chrome and read the top results",
+            triggers = listOf("chrome", "google search", "search the web", "search online", "look it up"),
+            targetApp = "com.android.chrome",
+            steps = listOf(
+                "Open Chrome; tap the address/search bar at the top",
+                "Type the exact query and submit with the keyboard search key",
+                "Wait for results; read titles and snippets from the screen",
+                "Open a result only if asked or clearly needed; verify the page title after opening",
+            ),
+            verification = listOf("results visible for the query"),
+            failureRecovery = listOf("if a tab chooser or sign-in prompt appears, choose a plain new tab or dismiss with a labelled close"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.gmail-compose-review", name = "Gmail write and review", version = 2,
+            purpose = "Write an email in Gmail and stop for review before sending",
+            triggers = listOf("gmail", "email", "mail to", "write a mail"),
+            targetApp = "com.google.android.gm",
+            steps = listOf(
+                "Open Gmail and tap Compose",
+                "Fill To, Subject and body exactly as asked; verify each field after typing",
+                "Attach only files the owner named, verifying the attachment name",
+                "Never tap Send directly: declare it external so the owner reviews first",
+            ),
+            risk = SkillRisk.HIGH,
+            verification = listOf("recipient, subject and body match the request"),
+            failureRecovery = listOf("if the recipient suggestion differs from the request, stop and ask"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.maps-directions", name = "Maps directions", version = 2,
+            purpose = "Find a place or route in Maps and report time and distance",
+            triggers = listOf("maps", "directions", "how far", "route to", "navigate"),
+            targetApp = "com.google.android.apps.maps",
+            steps = listOf(
+                "Open Maps; tap the search bar and type the place exactly",
+                "Pick the result whose name and area match; verify before tapping Directions",
+                "Read travel time and distance for the asked mode; report them plainly",
+                "Start navigation only if the owner asked to navigate",
+            ),
+            verification = listOf("place name matches", "time and distance read from screen"),
+            failureRecovery = listOf("if several same-name places appear, report the options instead of guessing"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.play-store", name = "Play Store look-up", version = 2,
+            purpose = "Find an app in the Play Store; install only with owner review",
+            triggers = listOf("play store", "install app", "download app", "find app"),
+            targetApp = "com.android.vending",
+            steps = listOf(
+                "Open Play Store; tap search and type the exact app name",
+                "Verify developer name and rating on the matching result before opening it",
+                "Report price honestly; a paid install is a payment and needs owner review",
+                "Tap Install only after approval; verify progress or Open button after",
+            ),
+            risk = SkillRisk.MEDIUM,
+            verification = listOf("app name and developer match"),
+            failureRecovery = listOf("if look-alike apps appear, report them; never install a look-alike"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.form-fill", name = "Fill a form", version = 2,
+            purpose = "Fill form fields carefully, verifying each one, submit only with review",
+            triggers = listOf("form", "fill in", "sign up form", "application form", "details form"),
+            steps = listOf(
+                "Read every field label first; fill top to bottom, one field at a time",
+                "After typing each field, re-observe and verify the value landed",
+                "Never type passwords or payment details; stop and hand those fields to the owner",
+                "Before any Submit, declare it external so the owner reviews the whole form",
+            ),
+            risk = SkillRisk.MEDIUM,
+            verification = listOf("each filled field re-read and correct"),
+            failureRecovery = listOf("if a field rejects input, read its error label and report it plainly"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.scroll-read-summarize", name = "Read and summarize", version = 2,
+            purpose = "Scroll through content, read it, and summarize in simple words",
+            triggers = listOf("summarize", "summarise", "read this", "what does it say", "tldr", "scroll and read"),
+            steps = listOf(
+                "Read the visible text first; note headings and key points",
+                "Scroll one screen at a time, reading each new screen; stop at the end or when content repeats",
+                "Never tap links while reading unless the owner asked to open them",
+                "Summarize in simple words: main point, key facts, anything needing action",
+            ),
+            verification = listOf("summary covers the whole visible content, not just the top"),
+            failureRecovery = listOf("if scrolling stops changing the screen, you are at the end; say so"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.files-find", name = "Find a file", version = 2,
+            purpose = "Find a named file in Files/Downloads without changing anything",
+            triggers = listOf("find file", "downloads", "my file", "where is the file"),
+            steps = listOf(
+                "Open Files or Downloads; use search with the exact file name when available",
+                "Verify name, type and size before opening; report matches plainly",
+                "Never delete, move or rename unless the owner explicitly asked and reviewed it",
+            ),
+            verification = listOf("file name and size reported from screen"),
+            failureRecovery = listOf("if not found, check Recent and Downloads once, then report honestly"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.calendar-event", name = "Calendar event review", version = 2,
+            purpose = "Create a calendar event and stop for review before saving",
+            triggers = listOf("calendar", "event", "remind me", "schedule", "meeting"),
+            steps = listOf(
+                "Open Calendar; start a new event on the asked date",
+                "Fill title, date, time and place exactly; re-read each field",
+                "Saving invites or notifying people is external: declare it for owner review",
+            ),
+            risk = SkillRisk.MEDIUM,
+            verification = listOf("title, date and time match the request"),
+            failureRecovery = listOf("if date or time is ambiguous, ask instead of guessing"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.translate", name = "Translate text", version = 2,
+            purpose = "Translate text the owner gave, keeping meaning and tone",
+            triggers = listOf("translate", "in hindi", "in english", "meaning of"),
+            steps = listOf(
+                "Translate only the text the owner gave; keep names and numbers unchanged",
+                "If a translation app is needed, type the exact text and read the result back",
+                "Report the translation plainly; note any word that could mean two things",
+            ),
+            verification = listOf("translation covers the full input text"),
+            failureRecovery = listOf("if the app result looks cut off, scroll or expand before reporting"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.shopping-compare", name = "Compare before buying", version = 2,
+            purpose = "Compare products and prices; buying always needs owner review",
+            triggers = listOf("buy", "price of", "compare", "shopping", "order"),
+            steps = listOf(
+                "Search the named shop or web for the exact product",
+                "Compare price, rating and delivery from what is on screen; report honestly",
+                "Add to cart or checkout is a payment path: declare it external for owner review",
+                "Never enter payment details",
+            ),
+            risk = SkillRisk.HIGH,
+            verification = listOf("prices read from screen, not guessed"),
+            failureRecovery = listOf("if prices differ between screens, report both and where each was seen"),
+            permissions = listOf("accessibility"),
+        ),
+        SkillDefinition(
+            id = "builtin.read-notifications", name = "Check notifications", version = 2,
+            purpose = "Read recent notifications and report what needs attention",
+            triggers = listOf("notifications", "any messages", "what did i miss", "alerts"),
+            steps = listOf(
+                "Open the notification shade with a swipe down from the top",
+                "Read app, sender and first line of each notification",
+                "Report the important ones first; do not dismiss or reply unless asked",
+            ),
+            verification = listOf("each reported item was visible on screen"),
+            failureRecovery = listOf("if the shade will not open, say so instead of guessing contents"),
+            permissions = listOf("accessibility"),
+        ),
     )
 }
 
 object SkillMatcher {
-    /** Intent -> best usable skill. Quarantined/draft/stale/disabled never match. */
-    fun match(task: String, skills: List<SkillDefinition>): SkillDefinition? {
+    /**
+     * Intent -> best usable skill. Quarantined/draft/stale/disabled never
+     * match. Phase 11: also weighs the foreground app and visible labels,
+     * so the loop can auto-select and auto-switch skills mid-task (e.g.
+     * generic search -> YouTube search once YouTube is in front).
+     */
+    fun match(
+        task: String,
+        skills: List<SkillDefinition>,
+        packageName: String? = null,
+        screenLabels: List<String> = emptyList(),
+    ): SkillDefinition? = ranked(task, skills, packageName, screenLabels).firstOrNull()
+
+    fun ranked(
+        task: String,
+        skills: List<SkillDefinition>,
+        packageName: String? = null,
+        screenLabels: List<String> = emptyList(),
+    ): List<SkillDefinition> {
         val t = " " + task.lowercase() + " "
+        val labels = screenLabels.joinToString(" ").lowercase()
         return skills.filter { it.usable && SkillValidator.isValid(it) }
-            .map { s -> s to s.triggers.count { trig -> trig.lowercase() in t } }
+            .map { s ->
+                var score = s.triggers.count { trig -> trig.lowercase() in t } * 2
+                if (packageName != null && s.targetApp == packageName) score += 5
+                if (s.targetApp.isNotBlank() && s.targetApp.substringAfterLast('.') in t) score += 3
+                if (labels.isNotBlank() &&
+                    s.triggers.any { it.length > 4 && it.lowercase() in labels }
+                ) score += 1
+                s to score
+            }
             .filter { it.second > 0 }
-            .maxWithOrNull(compareBy({ it.second }, { it.first.successCount }))
-            ?.first
+            .sortedWith(
+                compareByDescending<Pair<SkillDefinition, Int>> { it.second }
+                    .thenByDescending { it.first.successCount },
+            )
+            .map { it.first }
     }
 
     fun promptBlock(s: SkillDefinition): String = buildString {

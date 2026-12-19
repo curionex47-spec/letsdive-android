@@ -239,7 +239,7 @@ object WorkspaceLayout {
     val seedFiles: Map<String, String> = mapOf(
         "00_CORE/IDENTITY.md" to "# LETSDIVE\n\nProvider-independent memory home. " +
             "Durable memory belongs to LETSDIVE, not to any model provider.\n",
-        "00_CORE/SYSTEM_RULES.md" to "# System rules\n\n- Zero-Spend: free routes only.\n" +
+        "00_CORE/SYSTEM_RULES.md" to "# System rules\n\n- Free routes only, never a surprise bill.\n" +
             "- Silent by default.\n- Never store passwords, OTPs or payment details here.\n",
         "00_CORE/USER_PREFERENCES.md" to "# User preferences\n\nOwner-confirmed preferences live in the app Memory screen; export them here via backup.\n",
         "00_CORE/SAFETY_POLICY.md" to "# Safety policy\n\nExternal send/post/submit/payment/delete always needs owner review. Secrets are never written to this folder.\n",

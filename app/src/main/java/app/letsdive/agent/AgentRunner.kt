@@ -45,8 +45,25 @@ import app.letsdive.core.memory.ResumePolicy
 import app.letsdive.data.MemoryRepository
 import app.letsdive.data.SettingsRepository
 import app.letsdive.data.SkillRepository
-import app.letsdive.core.skills.SkillLearner
+import app.letsdive.core.learning.LessonDistiller
+import app.letsdive.core.learning.TaskTrace
+import app.letsdive.core.learning.TraceStep
+import app.letsdive.core.local.DispatchDecision
+import app.letsdive.core.local.EngineStateResolver
+import app.letsdive.core.local.LocalCapability
+import app.letsdive.core.local.LocalRouter
 import app.letsdive.core.skills.SkillMatcher
+import app.letsdive.core.agent.SkillContext
+import app.letsdive.core.ui.ExplainGate
+import app.letsdive.core.ui.AssistantMode
+import app.letsdive.core.ui.ChatIntent
+import app.letsdive.core.ui.Milestone
+import app.letsdive.core.ui.NarratorPolicy
+import app.letsdive.core.ui.NarratorThrottle
+import app.letsdive.voice.ModeState
+import app.letsdive.voice.Speaker
+import app.letsdive.data.AttachmentContent
+import app.letsdive.domain.AttachmentRef
 import app.letsdive.provider.ProviderService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -80,12 +97,45 @@ object AgentRunner {
         val message: String = "Idle",
         val task: String? = null,
         val running: Boolean = false,
+        /** Real measured last-step timings; 0 = not measured yet. */
+        val lastModelMillis: Long = 0,
+        val lastExecuteMillis: Long = 0,
     )
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status
 
     val controls = AgentControls()
+    private val narrator = NarratorThrottle()
+
+    /**
+     * Live Narrator: speak throttled milestones only, bubble mirrors.
+     * Conversational/Quiet never narrate taps or progress.
+     */
+    fun narrate(context: Context, milestone: Milestone, text: String) {
+        captionHook?.invoke(text)
+        if (narrator.shouldSpeak(
+                ModeState.current, milestone, text, System.currentTimeMillis(),
+            )
+        ) {
+            Speaker.speak(context, text)
+        }
+    }
+
+    /** Caption path that also feeds the narrator milestone filter. */
+    fun captionWithNarration(context: Context, text: String?) {
+        captionHook?.invoke(text)
+        if (text.isNullOrBlank()) return
+        NarratorPolicy.milestoneFor(text)?.let { milestone ->
+            if (narrator.shouldSpeak(
+                    ModeState.current, milestone, text,
+                    System.currentTimeMillis(),
+                )
+            ) {
+                Speaker.speak(context, text)
+            }
+        }
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
 
@@ -109,11 +159,73 @@ object AgentRunner {
     @Volatile var reviewHook: ((String, CompletableDeferred<ReviewDecision>) -> Unit)? = null
     @Volatile var pillHook: ((Boolean) -> Unit)? = null
 
+    fun currentTaskText(): String? = currentTask
+
+    /** Barge-in correction: queue for the loop, show in bubble now. */
+    fun amend(correction: String) {
+        controls.amend(correction)
+        captionHook?.invoke("Adjusting: $correction")
+    }
+
+    /**
+     * Conversational general chat: short natural reply from the keyed
+     * provider (same fallback chain), or an honest no-key line.
+     * Smalltalk never reaches here (ChatIntent fast path).
+     */
+    suspend fun chatReply(context: Context, text: String): String {
+        val settings = SettingsRepository(context).settings.first()
+        // Local-only / ask policies apply to chat too: no silent cloud.
+        val localDecision = LocalRouter.decide(
+            prefs = settings.localPrefs,
+            capability = LocalCapability.LOCAL_INFERENCE,
+            localReady = EngineStateResolver.usableEngine(
+                LocalCapability.LOCAL_INFERENCE,
+                settings.localPrefs,
+                settings.localEngineRecords,
+            ) != null,
+            cloudAvailable = true, // key checked below
+        )
+        if (localDecision.decision != DispatchDecision.USE_CLOUD) {
+            return if (localDecision.decision ==
+                DispatchDecision.ASK_USER
+            ) {
+                localDecision.plainMessage +
+                    " For chat, change the rule in Settings → " +
+                    "On-phone AI, or start it as a task and I'll " +
+                    "ask on screen."
+            } else {
+                localDecision.plainMessage
+            }
+        }
+        if (!hasKey(context, settings)) {
+            return "I can chat properly once you add a free key in " +
+                "Settings → AI providers. Tasks work the same way."
+        }
+        return when (val r = ProviderService(context).chatMessages(
+            settings,
+            listOf(
+                ChatMessage(
+                    "system",
+                    "You are LETSDIVE, a friendly phone assistant. Reply " +
+                        "in 1-2 short natural sentences, simple words.",
+                ),
+                ChatMessage("user", text.take(500)),
+            ),
+            sensitivity = DataSensitivity.PERSONAL,
+        )) {
+            is ChatResult.Success -> ChatIntent.shortenReply(r.response.text)
+            is ChatResult.Failure ->
+                "I couldn't reach the AI just now. Try again in a moment."
+        }
+    }
+
     fun hasKey(context: Context, settings: AppSettings): Boolean =
         SecureKeyStore(context).hasKey(settings.selectedProviderId)
 
-    fun start(context: Context, task: String, taskId: Long? = null) =
-        startInternal(context, task, null, taskId)
+    fun start(
+        context: Context, task: String, taskId: Long? = null,
+        attachments: List<AttachmentRef> = emptyList(),
+    ) = startInternal(context, task, null, taskId, attachments)
 
     /** Resume a persisted checkpoint after process death / interruption. */
     fun resumeCheckpoint(context: Context, checkpoint: AgentCheckpoint) {
@@ -132,6 +244,7 @@ object AgentRunner {
     private fun startInternal(
         context: Context, task: String, resumeFrom: AgentCheckpoint?,
         taskId: Long? = null,
+        attachments: List<AttachmentRef> = emptyList(),
     ) {
         if (job?.isActive == true) return
         val appContext = context.applicationContext
@@ -141,21 +254,81 @@ object AgentRunner {
         controls.reset()
         job = scope.launch {
             val settings = SettingsRepository(appContext).settings.first()
+            // Optional local intelligence (Phase 11): Local-only and
+            // local-only policy block cloud dispatch here with a plain
+            // bubble + saved checkpoint; Ask-each-time asks on the
+            // review card. ProviderService re-checks on every call.
+            var localAskApprovedCloud = false
+            val localDecision = LocalRouter.decide(
+                prefs = settings.localPrefs,
+                capability = LocalCapability.LOCAL_INFERENCE,
+                localReady = EngineStateResolver.usableEngine(
+                    LocalCapability.LOCAL_INFERENCE,
+                    settings.localPrefs,
+                    settings.localEngineRecords,
+                ) != null,
+                cloudAvailable = true, // key checked below
+            )
+            if (localDecision.decision == DispatchDecision.ASK_USER) {
+                val hook = reviewHook
+                val answer = if (hook == null) {
+                    null
+                } else {
+                    val deferred = CompletableDeferred<ReviewDecision>()
+                    pendingReview = deferred
+                    try {
+                        withContext(Dispatchers.Main) {
+                            hook(
+                                "Ask each time is on for on-phone AI. " +
+                                    "Use the cloud for this task? " +
+                                    "Approve = cloud this once. " +
+                                    "Stop = stay on this phone and stop.",
+                                deferred,
+                            )
+                        }
+                        withTimeoutOrNull(REVIEW_TIMEOUT_MILLIS) {
+                            deferred.await()
+                        }
+                    } finally {
+                        if (pendingReview === deferred) pendingReview = null
+                    }
+                }
+                if (answer == ReviewDecision.Approved) {
+                    localAskApprovedCloud = true
+                } else {
+                    blockForLocalPolicy(
+                        appContext, settings, task, resumeFrom,
+                        "You chose to stay on this phone, so I stopped. " +
+                            "Your place is saved; switch the rule in " +
+                            "Settings → On-phone AI to use the cloud.",
+                    )
+                    return@launch
+                }
+            } else if (
+                localDecision.decision != DispatchDecision.USE_CLOUD
+            ) {
+                blockForLocalPolicy(
+                    appContext, settings, task, resumeFrom,
+                    localDecision.plainMessage,
+                )
+                return@launch
+            }
             if (!hasKey(appContext, settings)) {
                 _status.value = Status(
                     AgentState.FAILED,
-                    "Add your free API key in Settings → Provider Center to run " +
-                        "live tasks. Demo mode still works without a key.",
+                    "Add a free key in Settings → AI providers to run live tasks.",
                     task, running = false,
                 )
-                captionHook?.invoke("Add your free key in Provider Center")
+                captionHook?.invoke("Add a free key in Settings → AI providers")
                 updateTaskRecord(
                     appContext, TaskStatus.BLOCKED,
                     "No API key yet — add your free key to run this.",
                 )
                 return@launch
             }
+            narrator.reset()
             _status.value = Status(AgentState.OBSERVING, "Connecting…", task, running = true)
+            narrate(appContext, Milestone.STARTED, "On it: ${task.take(80)}")
             updateTaskRecord(appContext, TaskStatus.RUNNING, "Working on it now")
             pillHook?.invoke(true)
             val memory = MemoryRepository(
@@ -180,7 +353,10 @@ object AgentRunner {
                 ),
             )
             val result: AgentRunResult = try {
-                buildLoop(appContext, settings, task, memory, runId, liveHistory)
+                buildLoop(
+                        appContext, settings, task, memory, runId,
+                        liveHistory, attachments, localAskApprovedCloud,
+                    )
                     .run(task, history)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Owner stop cancels the job: that is STOPPED, never FAILED,
@@ -218,21 +394,70 @@ object AgentRunner {
                     task, settings.selectedProviderId, settings.selectedProviderId,
                     liveHistory,
                 )
-                // Phase 8 learning: successful trace -> DRAFT skill proposal
-                // (never auto-activated; owner approves in Skills).
-                if (result.finalState == AgentState.DONE) {
-                    SkillLearner.draftFromTrace(
-                        task, result.steps.map { it.caption },
+                // Learning from work (Phase 11): after every finished
+                // task — success or failure — distil a redacted lesson
+                // into memory (the "Learned from your work" feed) and,
+                // when enough steps worked, a DRAFT skill. Drafts do
+                // nothing until the owner approves them in Skills;
+                // approved skills are then applied automatically.
+                // Owner-stopped/paused runs are not distilled.
+                if (result.finalState == AgentState.DONE ||
+                    result.finalState == AgentState.FAILED ||
+                    result.finalState == AgentState.STALLED ||
+                    result.finalState == AgentState.LOOP_DETECTED ||
+                    result.finalState == AgentState.STEP_LIMIT
+                ) {
+                    LessonDistiller.distil(
+                        TaskTrace(
+                            task = task,
+                            success =
+                                result.finalState == AgentState.DONE,
+                            summary = result.summary,
+                            steps = result.steps.map { step ->
+                                TraceStep(
+                                    caption = step.caption,
+                                    actionSignature = step.actionSignature,
+                                    outcome = step.outcome,
+                                )
+                            },
+                        ),
                         System.currentTimeMillis(),
-                    )?.let { draft ->
-                        SkillRepository(
-                            LetsdiveDatabase.get(appContext).skillDao(),
-                        ).save(draft)
+                    )?.let { lesson ->
+                        memory.saveEntry(lesson.memoryEntry)
+                        lesson.draftSkill?.let { draft ->
+                            SkillRepository(
+                                LetsdiveDatabase.get(appContext).skillDao(),
+                            ).save(draft)
+                        }
                     }
                 }
               }
             }
-            _status.value = Status(result.finalState, result.summary, task, running = false)
+            _status.value = Status(
+                result.finalState, result.summary, task, running = false,
+                lastModelMillis = result.steps.lastOrNull { it.modelMillis > 0 }
+                    ?.modelMillis ?: 0,
+                lastExecuteMillis = result.steps.lastOrNull { it.executeMillis > 0 }
+                    ?.executeMillis ?: 0,
+            )
+            if (result.finalState != AgentState.STOPPED &&
+                ModeState.current.spokenRepliesAllowed(settings.speakReplies)
+            ) {
+                // Conversational: natural final reply. Narrator: done/
+                // failed milestone. Quiet: Speaker itself refuses.
+                val milestone = if (result.finalState == AgentState.DONE) {
+                    Milestone.DONE
+                } else {
+                    Milestone.FAILED
+                }
+                if (ModeState.current == AssistantMode.LIVE_NARRATOR) {
+                    narrate(appContext, milestone, result.summary)
+                } else {
+                    Speaker.speak(
+                        appContext, ChatIntent.shortenReply(result.summary),
+                    )
+                }
+            }
             if (result.finalState == AgentState.STOPPED) captionHook?.invoke(null)
             updateTaskRecord(
                 appContext,
@@ -251,6 +476,41 @@ object AgentRunner {
             )
             pillHook?.invoke(false)
         }
+    }
+
+    /**
+     * Local policy blocked cloud dispatch: plain bubble, saved
+     * checkpoint (PAUSED = manual resume only, never auto-resume),
+     * truthful task record. Nothing was sent anywhere.
+     */
+    private suspend fun blockForLocalPolicy(
+        context: Context,
+        settings: AppSettings,
+        task: String,
+        resumeFrom: AgentCheckpoint?,
+        plainMessage: String,
+    ) {
+        runCatching {
+            MemoryRepository(
+                LetsdiveDatabase.get(context).memoryDao(),
+            ).saveCheckpoint(
+                AgentCheckpoint(
+                    resumeFrom?.runId
+                        ?: "run-" + System.currentTimeMillis(),
+                    task, "PAUSED", resumeFrom?.step ?: 0,
+                    resumeFrom?.history ?: emptyList(),
+                    settings.selectedProviderId,
+                    settings.selectedModelId,
+                    System.currentTimeMillis(),
+                ),
+            )
+        }
+        _status.value = Status(
+            AgentState.FAILED, plainMessage, task, running = false,
+        )
+        captionHook?.invoke(plainMessage)
+        updateTaskRecord(context, TaskStatus.BLOCKED, plainMessage)
+        pillHook?.invoke(false)
     }
 
     /** Keep the task record truthful (Phase 10 bug 11/12). */
@@ -287,6 +547,7 @@ object AgentRunner {
      * "Stopping…" while a provider call blocks. Works when idle too.
      */
     fun stop() {
+        Speaker.stopNow()
         controls.stopRequested = true
         controls.pauseRequested = false
         persistOwnerState("STOPPED_BY_OWNER")
@@ -298,6 +559,10 @@ object AgentRunner {
             updateTaskRecord(it, TaskStatus.PAUSED, "Stopped by you — resume any time")
         }
         pillHook?.invoke(false)
+        // Stop also ends screen-watching (Phase 11 pill stop).
+        appContextRef?.let {
+            runCatching { app.letsdive.capture.ScreenCaptureController.stop(it) }
+        }
         _status.value = Status(
             AgentState.STOPPED, "Stopped", currentTask ?: "", running = false,
         )
@@ -331,13 +596,26 @@ object AgentRunner {
         context: Context, settings: AppSettings, task: String,
         memory: MemoryRepository, runId: String,
         liveHistory: MutableList<String>,
+        attachments: List<AttachmentRef> = emptyList(),
+        localAskApprovedCloud: Boolean = false,
     ): AgentLoop {
         val providerService = ProviderService(context)
+        // Provider fallback bubble: "Switching to X…" (sibling contract:
+        // ProviderService.switchEvents: StateFlow<String?>).
+        scope.launch {
+            providerService.switchEvents.collect { message ->
+                // Sibling emits full bubble text, e.g. "Switching to Gemini…".
+                if (!message.isNullOrBlank() && isRunning) {
+                    captionWithNarration(context, message)
+                }
+            }
+        }
         val model = AgentModel { system, user ->
             when (val r = providerService.chatMessages(
                 settings,
                 listOf(ChatMessage("system", system), ChatMessage("user", user)),
                 sensitivity = DataSensitivity.PERSONAL,
+                localAskApprovedCloud = localAskApprovedCloud,
             )) {
                 is ChatResult.Success -> ModelReply.Text(r.response.text)
                 is ChatResult.Failure -> ModelReply.Unavailable(
@@ -363,19 +641,20 @@ object AgentRunner {
                 }
             }
         }
-        val skillContext = runCatching {
-            val skills = SkillRepository(
-                LetsdiveDatabase.get(context).skillDao(),
-            ).all()
-            SkillMatcher.match(task, skills)
-                ?.let { SkillMatcher.promptBlock(it) } ?: ""
+        val allSkills = runCatching {
+            SkillRepository(LetsdiveDatabase.get(context).skillDao()).all()
+        }.getOrDefault(emptyList())
+        val skillContext = SkillMatcher.match(task, allSkills)
+            ?.let { SkillMatcher.promptBlock(it) } ?: ""
+        val attachmentContext = runCatching {
+            AttachmentContent.summarizeAll(context, attachments)
         }.getOrDefault("")
         return AgentLoop(
             model = model,
             device = device,
             reviewGate = reviewGate,
             controls = controls,
-            stepLimit = settings.agentStepLimit.coerceIn(5, 60),
+            // No step limit (Phase 11).
             onState = { state, message ->
                 _status.value = Status(state, message, task, running = true)
             },
@@ -412,6 +691,14 @@ object AgentRunner {
             memoryContext = runCatching { memory.contextForTask(task) }
                 .getOrDefault(""),
             skillContext = skillContext,
+            skillProvider = { taskText, snapshot ->
+                SkillMatcher.match(
+                    taskText, allSkills,
+                    packageName = snapshot.packageName,
+                    screenLabels = snapshot.nodes.map { it.label },
+                )?.let { SkillContext(it.id, it.name, SkillMatcher.promptBlock(it)) }
+            },
+            attachmentContext = attachmentContext,
         )
     }
 
@@ -436,7 +723,7 @@ private class AndroidAgentDevice(
     override fun observe(): ScreenSnapshot? = executor.observe()
 
     override fun caption(text: String?) {
-        AgentRunner.captionHook?.invoke(text)
+        AgentRunner.captionWithNarration(context, text)
     }
 
     override suspend fun visualise(action: AgentAction, snapshot: ScreenSnapshot) {
@@ -446,19 +733,26 @@ private class AndroidAgentDevice(
         val target = node?.let {
             Pt(it.bounds.centerX.toFloat(), it.bounds.centerY.toFloat())
         }
+        // Default visual: cursor + tiny ripple + bubble ONLY. Highlight /
+        // annotation / drawing only when the owner asked to explain/show.
+        val explaining = ExplainGate.explaining(
+            AgentRunner.currentTaskText().orEmpty(),
+        )
         val primitive = when (action.type) {
-            AgentActionType.TAP -> CursorPrimitive.TAP_PULSE
+            AgentActionType.TAP, AgentActionType.SET_TEXT,
+            AgentActionType.SUBMIT, AgentActionType.OPEN_APP,
+            -> if (explaining) CursorPrimitive.TARGET_HIGHLIGHT
+                else CursorPrimitive.TAP_PULSE
             AgentActionType.LONG_PRESS -> CursorPrimitive.LONG_PRESS_RING
             AgentActionType.SWIPE, AgentActionType.SCROLL -> CursorPrimitive.SWIPE_TRAIL
-            AgentActionType.SET_TEXT -> CursorPrimitive.TARGET_HIGHLIGHT
-            else -> CursorPrimitive.TARGET_HIGHLIGHT
+            else -> CursorPrimitive.TAP_PULSE
         }
         withContext(Dispatchers.Main) {
-            AgentRunner.captionHook?.invoke(action.caption)
+            AgentRunner.captionWithNarration(context, action.caption)
             AgentRunner.visualiseHook?.invoke(primitive, target, node?.label)
         }
         // Let the cursor travel + hover before the action lands.
-        if (!settings.reducedMotion) delay(650)
+        if (!settings.reducedMotion) delay(420)
     }
 
     override suspend fun execute(
@@ -466,12 +760,45 @@ private class AndroidAgentDevice(
         snapshot: ScreenSnapshot,
     ): ExecuteOutcome = when (action.type) {
         AgentActionType.BACK -> global(AccessibilityService.GLOBAL_ACTION_BACK, "back")
+        AgentActionType.SUBMIT -> submitSearch(snapshot)
         AgentActionType.HOME -> global(AccessibilityService.GLOBAL_ACTION_HOME, "home")
         AgentActionType.OPEN_APP -> openApp(action)
         AgentActionType.TAP, AgentActionType.LONG_PRESS, AgentActionType.SWIPE,
         AgentActionType.SCROLL, AgentActionType.SET_TEXT,
         -> executeOnElement(action, snapshot)
         else -> ExecuteOutcome(false, "action ${action.type} is not executable here")
+    }
+
+    /**
+     * Keyboard search/enter key on the focused field (YouTube/Chrome
+     * search flow). Falls back to tapping a labelled Search/Go button.
+     */
+    private suspend fun submitSearch(snapshot: ScreenSnapshot): ExecuteOutcome {
+        val service = AccessibilityBridge.service()
+            ?: return ExecuteOutcome(false, "Accessibility service not connected")
+        val root = service.rootInActiveWindow
+        val focused = root?.findFocus(
+            android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT,
+        )
+        if (focused != null && android.os.Build.VERSION.SDK_INT >=
+            android.os.Build.VERSION_CODES.R
+        ) {
+            val ok = focused.performAction(
+                android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id,
+            )
+            if (ok) return ExecuteOutcome(true, "pressed keyboard search key")
+        }
+        val button = app.letsdive.core.agent.ElementFinder.submitButton(snapshot)
+        if (button != null) {
+            return executeOnElement(
+                    AgentAction(
+                        AgentActionType.TAP, elementIndex = button.index,
+                        caption = "Searching…",
+                    ),
+                snapshot,
+            )
+        }
+        return ExecuteOutcome(false, "no keyboard search key or Search button found")
     }
 
     private fun global(actionId: Int, name: String): ExecuteOutcome {

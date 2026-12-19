@@ -14,9 +14,13 @@ import java.net.URL
 
 /**
  * Real OpenAI-compatible chat adapter over [HttpURLConnection] (no new
- * dependency; spec §15.4). Used for OpenRouter (verified-free route) and
- * Groq (registry-disabled until its free quota is verified — the firewall
- * blocks it before this code is ever reached in Zero-Spend mode).
+ * dependency). Reused only for providers whose official docs verify an
+ * OpenAI-compatible chat endpoint (see ProviderCatalogue): OpenRouter,
+ * Gemini, Groq, SambaNova, Cohere, Z.AI, Cerebras, NVIDIA NIM,
+ * Scaleway, OpenTyphoon, Requesty, AnyAPI, Merkium, LLM7,
+ * Api.Airforce and UnoRouter. Cloudflare Workers AI and Alibaba Model
+ * Studio also document compatible endpoints but need an account /
+ * workspace ID in the URL, so they stay registry-only.
  *
  * Safety properties:
  * - Endpoint is pinned to the provider's official HTTPS host from the
@@ -142,5 +146,35 @@ class OpenAiCompatibleAdapter(
             apiHost = "api.groq.com",
             path = "/openai/v1/chat/completions",
         )
+
+        /**
+         * Build an adapter from a catalogue entry whose verified
+         * endpoint is a plain https URL on its pinned host (no
+         * {account_id}/{WorkspaceId} placeholders).
+         */
+        fun fromCatalogue(
+            provider: app.letsdive.core.provider.ProviderProfile,
+        ): OpenAiCompatibleAdapter? {
+            val endpoint = provider.endpoint ?: return null
+            if (!endpoint.startsWith("https://") || '{' in endpoint) return null
+            val url = runCatching { URL(endpoint) }.getOrNull() ?: return null
+            if (url.host != provider.apiHost) return null
+            return OpenAiCompatibleAdapter(
+                providerId = provider.providerId,
+                apiHost = provider.apiHost,
+                path = url.path,
+            )
+        }
     }
+}
+
+/** All chat adapters for catalogue providers verified compatible. */
+object ChatAdapters {
+    fun all(): Map<String, ChatAdapter> =
+        app.letsdive.core.provider.ProviderRegistry.CHAT_PROVIDERS
+            .mapNotNull { provider ->
+                OpenAiCompatibleAdapter.fromCatalogue(provider)
+                    ?.let { provider.providerId to it }
+            }
+            .toMap()
 }

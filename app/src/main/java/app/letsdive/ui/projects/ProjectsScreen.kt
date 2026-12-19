@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -106,11 +107,10 @@ fun ProjectsScreen(modifier: Modifier = Modifier) {
             val stalled = StallDetector.isStalled(
                 a.state, a.lastProgressAtMillis, System.currentTimeMillis(),
             ) && a.id !in running
-            Card(
+            app.letsdive.ui.designsystem.GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(bottom = DiveSpacing.sm),
                 onClick = { openId = a.id },
             ) {
-                Column(Modifier.padding(DiveSpacing.md)) {
                     Text(a.title, style = MaterialTheme.typography.titleMedium)
                     Text(
                         a.goal.take(140),
@@ -131,7 +131,6 @@ fun ProjectsScreen(modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                }
             }
         }
     }
@@ -221,6 +220,7 @@ private fun CreateAssignmentDialog(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProjectDetail(
     assignment: ProjectAssignment,
@@ -242,8 +242,13 @@ private fun ProjectDetail(
         a.state == ProjectState.CANCELLED || a.state == ProjectState.FAILED
 
     LazyColumn(modifier = modifier.fillMaxSize().padding(horizontal = DiveSpacing.lg)) {
+        stickyHeader {
+            app.letsdive.ui.designsystem.BackChip(
+                label = "Projects", onBack = onBack,
+                modifier = Modifier.padding(vertical = 10.dp),
+            )
+        }
         item {
-            TextButton(onClick = onBack) { Text("‹ Projects") }
             Text(a.title, style = MaterialTheme.typography.headlineSmall)
             Text(a.goal, style = MaterialTheme.typography.bodyMedium)
             Text(

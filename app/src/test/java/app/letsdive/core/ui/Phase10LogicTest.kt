@@ -35,12 +35,13 @@ class Phase10LogicTest {
 
     @Test
     fun `bubble flips near edges and stays on screen`() {
-        // Centre: above-right.
+        // Centre: BELOW-right (Phase 11: bubble under the cursor).
         val centre = placeBubble(400f, 800f, 300f, 90f, 1080f, 2200f)
-        assertEquals(BubbleSide.ABOVE_RIGHT, centre.side)
-        // Right edge: flips left.
+        assertEquals(BubbleSide.BELOW_RIGHT, centre.side)
+        assertTrue(centre.y > 800f)
+        // Right edge: flips left, still below.
         val right = placeBubble(1020f, 800f, 300f, 90f, 1080f, 2200f)
-        assertEquals(BubbleSide.ABOVE_LEFT, right.side)
+        assertEquals(BubbleSide.BELOW_LEFT, right.side)
         assertTrue(right.x >= 0f && right.x + 300f <= 1080f)
         // Top edge: goes below.
         val top = placeBubble(400f, 60f, 300f, 90f, 1080f, 2200f)
@@ -49,6 +50,10 @@ class Phase10LogicTest {
         // Top-right corner: below-left, clamped.
         val corner = placeBubble(1060f, 40f, 300f, 90f, 1080f, 2200f)
         assertEquals(BubbleSide.BELOW_LEFT, corner.side)
+        // Bottom edge: no room below, flips above.
+        val bottom = placeBubble(400f, 2150f, 300f, 90f, 1080f, 2200f)
+        assertEquals(BubbleSide.ABOVE_RIGHT, bottom.side)
+        assertTrue(bottom.y + 90f <= 2200f)
         assertTrue(corner.x + 300f <= 1080f && corner.y + 90f <= 2200f)
     }
 

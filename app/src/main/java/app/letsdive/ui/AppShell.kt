@@ -7,7 +7,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +62,7 @@ import app.letsdive.ui.designsystem.LocalMotionTokens
 import app.letsdive.ui.designsystem.glassBorder
 import app.letsdive.ui.designsystem.glassFill
 import app.letsdive.ui.home.HomeScreen
+import app.letsdive.ui.local.LocalIntelligenceScreen
 import app.letsdive.ui.memory.MemoryScreen
 import app.letsdive.ui.observation.ObservationScreen
 import app.letsdive.ui.onboarding.OnboardingScreen
@@ -86,8 +94,8 @@ fun AppShell(
     onSetTaskStatus: (TaskItem, TaskStatus) -> Unit,
     onDeleteTask: (TaskItem) -> Unit,
     onThemeChoice: (ThemeChoice) -> Unit,
-    onZeroSpend: (Boolean) -> Unit,
-    onSilentMode: (Boolean) -> Unit,
+    onVoiceMode: (String) -> Unit,
+    onSpeakReplies: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
     onFloatingEnabled: (Boolean) -> Unit,
     onFloatingPaused: (Boolean) -> Unit,
@@ -123,8 +131,40 @@ fun AppShell(
         }.getOrDefault(false)
     }
     val motion = LocalMotionTokens.current
+    var lastHomeBackAt by remember { mutableStateOf<Long?>(null) }
 
-    Box(Modifier.fillMaxSize()) {
+    // Android back navigates INSIDE the app (Phase 11): close sub-screen,
+    // else go Home, else double-back on Home exits with a toast.
+    BackHandler {
+        when (app.letsdive.core.ui.BackNav.decide(
+            overlayOpen = overlay != null,
+            taskOpen = openTaskId != null,
+            onHomeTab = destination == Destination.HOME,
+            lastHomeBackAtMillis = lastHomeBackAt,
+            nowMillis = System.currentTimeMillis(),
+        )) {
+            app.letsdive.core.ui.BackAction.CLOSE_OVERLAY -> overlay = null
+            app.letsdive.core.ui.BackAction.CLOSE_TASK -> openTaskId = null
+            app.letsdive.core.ui.BackAction.GO_HOME ->
+                destination = Destination.HOME
+            app.letsdive.core.ui.BackAction.WARN_EXIT -> {
+                lastHomeBackAt = System.currentTimeMillis()
+                Toast.makeText(
+                    context, "Press back again to exit", Toast.LENGTH_SHORT,
+                ).show()
+            }
+            app.letsdive.core.ui.BackAction.EXIT ->
+                (context as? Activity)?.finish()
+        }
+    }
+
+    // Status bar handled: content pads below it; nav bar is hidden
+    // (immersive) but its inset is honoured when swipe-revealed.
+    Box(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+    ) {
         val taskId = openTaskId
         when {
             overlay == "providers" -> ProviderCenterScreen(
@@ -139,6 +179,10 @@ fun AppShell(
                 BackRow("Skills") { overlay = null }
                 SkillsScreen()
             }
+            overlay == "local" -> LocalIntelligenceScreen(
+                settings = settings,
+                onBack = { overlay = null },
+            )
             overlay == "observation" -> ObservationScreen(onBack = { overlay = null })
             overlay == "selftest" -> SelfTestScreen(onBack = { overlay = null })
             taskId != null -> {
@@ -162,8 +206,9 @@ fun AppShell(
                 when (dest) {
                     Destination.HOME -> HomeScreen(
                         tasks = tasks.orEmpty(),
-                        zeroSpendEnabled = settings.zeroSpendEnabled,
-                        silentMode = settings.silentMode,
+                        voiceMode = settings.voiceMode,
+                        speakReplies = settings.speakReplies,
+                        onVoiceMode = onVoiceMode,
                         hasApiKey = hasApiKey,
                         onCreateTask = onCreateTask,
                         onOpenTask = { openTaskId = it },
@@ -186,8 +231,8 @@ fun AppShell(
                     Destination.SETTINGS -> SettingsScreen(
                         settings = settings,
                         onThemeChoice = onThemeChoice,
-                        onZeroSpend = onZeroSpend,
-                        onSilentMode = onSilentMode,
+                        onVoiceMode = onVoiceMode,
+                        onSpeakReplies = onSpeakReplies,
                         onReducedMotion = onReducedMotion,
                         onFloatingEnabled = onFloatingEnabled,
                         onFloatingPaused = onFloatingPaused,
@@ -199,6 +244,7 @@ fun AppShell(
                         onOpenProviders = { overlay = "providers" },
                         onOpenProjects = { overlay = "projects" },
                         onOpenSkills = { overlay = "skills" },
+                        onOpenLocal = { overlay = "local" },
                     )
                 }
             }
@@ -215,25 +261,19 @@ fun AppShell(
     }
 }
 
+/** Sticky sub-screen header: big back control, never scrolls away. */
 @Composable
 private fun BackRow(title: String, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "←  Back",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable(role = Role.Button) { onBack() }
-                .padding(6.dp)
-                .semantics { contentDescription = "Back from $title" },
-        )
+        app.letsdive.ui.designsystem.BackChip(label = "Back", onBack = onBack)
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 10.dp),
+            modifier = Modifier.padding(start = 14.dp),
         )
     }
 }
@@ -249,11 +289,10 @@ private fun GlassNavBar(
     val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
-            .shadow(16.dp, shape, clip = false)
             .clip(shape)
             .background(
-                if (dark) Color(0xFF121736).copy(alpha = 0.88f)
-                else Color.White.copy(alpha = 0.82f),
+                if (dark) Color(0xFF121736).copy(alpha = 0.94f)
+                else Color.White.copy(alpha = 0.92f),
                 shape,
             )
             .border(1.dp, glassBorder(dark), shape)

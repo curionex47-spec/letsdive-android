@@ -17,91 +17,105 @@ class ProviderCoreTest {
 
     // --- Registry truthfulness -------------------------------------------
 
-    @Test fun onlyOpenRouterIsVerifiedFreeAndSelectable() {
-        val verified = ProviderRegistry.ALL.flatMap { p ->
-            p.models.filter { it.pricingState == PricingState.VERIFIED_FREE }
-                .map { "${p.providerId}/${it.modelId}" }
-        }
-        assertEquals(listOf("openrouter/openrouter/free"), verified)
+    @Test fun openRouterFreeRouteVerifiedWithPublishedQuota() {
+        val m = ProviderRegistry.model("openrouter", "openrouter/free")!!
+        assertEquals(PricingState.VERIFIED_FREE, m.pricingState)
+        assertEquals(FreeStatus.VERIFIED_FREE, m.freeStatus)
+        assertEquals(50, m.publishedFreeRpd)
+        assertEquals(20, m.publishedFreeRpm)
     }
 
-    @Test fun unverifiedProvidersAreUnknownNotGuessedFree() {
-        assertEquals(
-            PricingState.UNKNOWN,
-            ProviderRegistry.model("gemini", "gemini-3.5-flash-lite")!!.pricingState,
-        )
-        assertEquals(
-            PricingState.UNKNOWN,
-            ProviderRegistry.model("groq", "openai/gpt-oss-20b")!!.pricingState,
-        )
+    @Test fun unverifiedQuotasAreNotInvented() {
+        // Gemini/Groq free tiers exist but exact quotas are unpublished
+        // or conflicting: no number may be claimed.
         assertNull(ProviderRegistry.model("gemini", "gemini-3.5-flash-lite")!!.publishedFreeRpd)
+        assertNull(ProviderRegistry.model("groq", "openai/gpt-oss-20b")!!.publishedFreeRpd)
+        assertEquals(
+            FreeStatus.UNKNOWN,
+            ProviderRegistry.model("llm7", "default")!!.freeStatus,
+        )
     }
 
     // --- Routing ----------------------------------------------------------
 
-    @Test fun routerSelectsVerifiedFreeRoute() {
-        val d = ProviderRouter.route(
-            RoutingRequest(), ProviderRegistry.ALL,
-            mapOf("openrouter" to usage()), emptyMap(),
-            zeroSpendEnabled = true, nowMillis = now,
-        )
+    private fun route(
+        providers: List<ProviderProfile> = ProviderRegistry.ALL,
+        keyed: Set<String>,
+        preferred: String? = null,
+        usageBy: Map<String, RouteUsage> = emptyMap(),
+        healthBy: Map<String, ProviderHealth> = emptyMap(),
+        sensitivity: DataSensitivity = DataSensitivity.PERSONAL,
+        caps: Set<Capability> = setOf(Capability.TEXT),
+    ) = ProviderRouter.route(
+        RoutingRequest(caps, sensitivity, preferred), providers,
+        usageBy, healthBy, zeroSpendEnabled = true, nowMillis = now,
+        keyedProviderIds = keyed,
+        testPassedIds = keyed,
+        accountIdPresent = true,
+    )
+
+    @Test fun routerSelectsKeyedProvider() {
+        val d = route(keyed = setOf("openrouter"))
         assertTrue(d is RoutingDecision.Selected)
         assertEquals("openrouter", (d as RoutingDecision.Selected).provider.providerId)
     }
 
-    @Test fun routerPausesWhenLocalCapExhaustedNoPaidFallback() {
-        val d = ProviderRouter.route(
-            RoutingRequest(), ProviderRegistry.ALL,
-            mapOf("openrouter" to usage(today = 18, cap = 20, reserve = 2)),
-            emptyMap(), zeroSpendEnabled = true, nowMillis = now,
-        )
-        assertTrue(d is RoutingDecision.Paused)
-        assertTrue((d as RoutingDecision.Paused).reasons.first().contains("never falls back"))
+    @Test fun routerAllowsKeyedGemini() {
+        // Keyed + test-passed Gemini leads the master sequence.
+        val d = route(keyed = setOf("gemini"), preferred = "gemini")
+        assertTrue(d is RoutingDecision.Selected)
+        assertEquals("gemini", (d as RoutingDecision.Selected).provider.providerId)
     }
 
-    @Test fun routerBlocksUnknownPriceEvenWithZeroSpendOff() {
-        val onlyGroq = listOf(ProviderRegistry.GROQ)
-        val d = ProviderRouter.route(
-            RoutingRequest(), onlyGroq,
-            mapOf("groq" to usage()), emptyMap(),
-            zeroSpendEnabled = false, nowMillis = now,
+    @Test fun noKeyNeverSelected() {
+        assertTrue(route(keyed = emptySet()) is RoutingDecision.Paused)
+        // Keyed registry-only provider (no adapter) is never selected.
+        assertTrue(
+            route(keyed = setOf("alibaba-model-studio"))
+                is RoutingDecision.Paused,
+        )
+    }
+
+    @Test fun routerPausesWhenDailyLimitExhaustedAndNoFallback() {
+        val d = route(
+            keyed = setOf("openrouter"),
+            usageBy = mapOf("openrouter" to usage(today = 18, cap = 20, reserve = 2)),
         )
         assertTrue(d is RoutingDecision.Paused)
     }
 
-    @Test fun routerRespectsCooldownAndCapabilityAndPrivacy() {
+    @Test fun routerFallsBackPastExhaustedPreferred() {
+        val d = route(
+            keyed = setOf("openrouter", "gemini"),
+            preferred = "openrouter",
+            usageBy = mapOf("openrouter" to usage(today = 18, cap = 20, reserve = 2)),
+        )
+        assertTrue(d is RoutingDecision.Selected)
+        assertEquals("gemini", (d as RoutingDecision.Selected).provider.providerId)
+    }
+
+    @Test fun routerRespectsCooldownCapabilityAndPrivacy() {
         val cooling = ProviderHealth("openrouter", cooldownUntilMillis = now + 60_000)
-        val d1 = ProviderRouter.route(
-            RoutingRequest(), ProviderRegistry.ALL,
-            mapOf("openrouter" to usage()),
-            mapOf("openrouter" to cooling),
-            zeroSpendEnabled = true, nowMillis = now,
+        assertTrue(
+            route(keyed = setOf("openrouter"), healthBy = mapOf("openrouter" to cooling))
+                is RoutingDecision.Paused,
         )
-        assertTrue(d1 is RoutingDecision.Paused)
-
-        val d2 = ProviderRouter.route(
-            RoutingRequest(requiredCapabilities = setOf(Capability.TRANSCRIPTION)),
-            ProviderRegistry.ALL, mapOf("openrouter" to usage()), emptyMap(),
-            zeroSpendEnabled = true, nowMillis = now,
+        assertTrue(
+            route(keyed = setOf("openrouter"), caps = setOf(Capability.TRANSCRIPTION))
+                is RoutingDecision.Paused,
         )
-        assertTrue(d2 is RoutingDecision.Paused)
-
-        val d3 = ProviderRouter.route(
-            RoutingRequest(sensitivity = DataSensitivity.SENSITIVE),
-            ProviderRegistry.ALL, mapOf("openrouter" to usage()), emptyMap(),
-            zeroSpendEnabled = true, nowMillis = now,
+        assertTrue(
+            "sensitive content must not go to unknown/may-train routes",
+            route(keyed = setOf("gemini", "openrouter"), sensitivity = DataSensitivity.SENSITIVE)
+                is RoutingDecision.Paused,
         )
-        assertTrue("sensitive content must not go to unknown/may-train routes",
-            d3 is RoutingDecision.Paused)
     }
 
-    @Test fun providerSwitchPreservesSelectionLogic() {
-        // Preferred provider is groq (blocked); router must switch to the
-        // verified-free route rather than using the blocked preference.
-        val d = ProviderRouter.route(
-            RoutingRequest(preferredProviderId = "groq"), ProviderRegistry.ALL,
-            mapOf("openrouter" to usage(), "groq" to usage()), emptyMap(),
-            zeroSpendEnabled = true, nowMillis = now,
+    @Test fun authFailedProviderIsSkipped() {
+        val auth = ProviderHealth("gemini", lastErrorKind = "AUTH")
+        val d = route(
+            keyed = setOf("gemini", "openrouter"), preferred = "gemini",
+            healthBy = mapOf("gemini" to auth),
         )
         assertTrue(d is RoutingDecision.Selected)
         assertEquals("openrouter", (d as RoutingDecision.Selected).provider.providerId)
@@ -118,10 +132,9 @@ class ProviderCoreTest {
 
     @Test fun quotaPauseReasonAtCapAndUnknownBound() {
         assertNull(QuotaMath.pauseReason(usage(today = 3), 50))
-        assertTrue(QuotaMath.pauseReason(usage(today = 18), 50)!!.contains("pauses"))
-        assertTrue(
-            QuotaMath.pauseReason(RouteUsage(0, 0), null)!!.contains("No reliable"),
-        )
+        assertTrue(QuotaMath.pauseReason(usage(today = 18), 50)!!.contains("Daily limit"))
+        // No numeric bound: owner's saved key is the consent boundary.
+        assertNull(QuotaMath.pauseReason(RouteUsage(0, 0), null))
     }
 
     @Test fun epochDayIsDeterministicUtc() {

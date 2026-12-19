@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -112,18 +114,16 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         VisionFallbackPolicy.decide(snapshot, resolved)
     }
 
+    Box(modifier.fillMaxSize()) {
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg)
+            .padding(top = 72.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text("Screen observation", style = MaterialTheme.typography.headlineSmall)
-        }
+        Text("Screen watching", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Accessibility first, vision only as fallback. Capture happens only inside a " +
-                "session you consent to in Android's dialog, and frames never leave this device " +
-                "in this phase (no internet permission, no provider).",
+            "I read screen labels first. Watching the screen itself happens only Capture happens only inside a " +
+                "inside a session you allow in Android's dialog, and pictures never leave this phone.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -334,5 +334,11 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 TextButton(onClick = { showEducation = false }) { Text("Not now") }
             },
         )
+    }
+    app.letsdive.ui.designsystem.BackChip(
+        label = "Back", onBack = onBack,
+        modifier = Modifier.align(androidx.compose.ui.Alignment.TopStart)
+            .padding(16.dp),
+    )
     }
 }

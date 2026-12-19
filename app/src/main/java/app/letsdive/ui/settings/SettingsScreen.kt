@@ -13,10 +13,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,8 +49,8 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     settings: AppSettings,
     onThemeChoice: (ThemeChoice) -> Unit,
-    onZeroSpend: (Boolean) -> Unit,
-    onSilentMode: (Boolean) -> Unit,
+    onVoiceMode: (String) -> Unit,
+    onSpeakReplies: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
     onFloatingEnabled: (Boolean) -> Unit,
     onFloatingPaused: (Boolean) -> Unit,
@@ -63,8 +63,9 @@ fun SettingsScreen(
     onOpenProviders: () -> Unit = {},
     onOpenProjects: () -> Unit = {},
     onOpenSkills: () -> Unit = {},
+    onOpenLocal: () -> Unit = {},
 ) {
-    var confirmZeroSpendOff by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var wipeMessage by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -85,14 +86,35 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "Providers & free keys",
+                                    "AI providers & free keys",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    "OpenRouter free · 50 requests/day",
+                                    "Add a free key once, use it everywhere",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text("›", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    GlassCard(Modifier.fillMaxWidth(), onClick = onOpenLocal) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "On-phone AI (optional)",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "Now: " + settings.localPrefs.mode.label +
+                                        ". Never required; nothing " +
+                                        "downloads by itself",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
                                 )
                             }
                             Text("›", style = MaterialTheme.typography.titleLarge)
@@ -126,6 +148,20 @@ fun SettingsScreen(
             )
         }
         item {
+            GlassSectionTitle("Advanced")
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Checks and details most people never need.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                GlassButton(
+                    text = if (showAdvanced) "Hide advanced" else "Show advanced",
+                    onClick = { showAdvanced = !showAdvanced },
+                )
+            }
+            if (showAdvanced) {
             AutomationSettings(settings = settings, onOpenSelfTest = onOpenSelfTest)
             GlassCard(Modifier.fillMaxWidth()) {
                 Text(
@@ -141,26 +177,54 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 GlassButton("Open", onClick = onOpenObservation)
             }
+            AgentSettingsSection(settings)
+            }
         }
         item {
-            GlassSectionTitle("Money & voice")
+            GlassSectionTitle("Mode")
             GlassCard(Modifier.fillMaxWidth()) {
-                SwitchRow(
-                    title = "Zero-Spend",
-                    detail = "Free routes only. Never a surprise bill.",
-                    checked = settings.zeroSpendEnabled,
-                    onCheckedChange = { enabled ->
-                        if (enabled) onZeroSpend(true) else confirmZeroSpendOff = true
-                    },
-                )
-                SwitchRow(
-                    title = "Silent mode",
-                    detail = "No speech. Talking bubble only.",
-                    checked = settings.silentMode,
-                    onCheckedChange = onSilentMode,
+                app.letsdive.core.ui.AssistantMode.entries.forEach { mode ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(role = Role.RadioButton) {
+                                // Mid-task safe; Quiet stops speech/mic now.
+                                app.letsdive.voice.ModeState.set(mode)
+                                onVoiceMode(mode.name)
+                            }
+                            .padding(vertical = 6.dp)
+                            .semantics { contentDescription = "Mode: ${mode.label}" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = settings.voiceMode == mode.name,
+                            onClick = null,
+                        )
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Text(mode.label, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                mode.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                if (settings.voiceMode == "CONVERSATIONAL") {
+                    SwitchRow(
+                        title = "Speak replies",
+                        detail = "Read my replies aloud in Talk with me. Off by default.",
+                        checked = settings.speakReplies,
+                        onCheckedChange = onSpeakReplies,
+                    )
+                }
+                Text(
+                    "Switch any time from the pill mode button or the Home " +
+                        "mode chip. Quiet hides the mic and stops speech instantly.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            AgentSettingsSection(settings)
         }
         item {
             GlassSectionTitle("Look & feel")
@@ -223,7 +287,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Tasks, memory, keys, settings. Your LETSDIVE_HOME files stay.",
+                    "Tasks, memory, keys, settings. Files in your chosen folder stay.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -236,7 +300,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                "LETSDIVE 1.1.0 · Phase 10",
+                "LETSDIVE 1.2.0 · Phase 11",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -251,7 +315,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     "Everything on this phone goes, and setup shows again next " +
-                        "launch. Your LETSDIVE_HOME folder files stay untouched.",
+                        "launch. Files in your chosen folder stay untouched.",
                 )
             },
             confirmButton = {
@@ -273,25 +337,6 @@ fun SettingsScreen(
         )
     }
 
-    if (confirmZeroSpendOff) {
-        AlertDialog(
-            onDismissRequest = { confirmZeroSpendOff = false },
-            title = { Text("Turn Zero-Spend off?") },
-            text = {
-                Text("Paid routes could create real charges. You can turn it back on any time.")
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmZeroSpendOff = false; onZeroSpend(false) }) {
-                    Text("Turn off", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmZeroSpendOff = false }) {
-                    Text("Keep it on")
-                }
-            },
-        )
-    }
 }
 
 private val ThemeChoice.label: String
@@ -306,38 +351,36 @@ private fun AgentSettingsSection(settings: AppSettings) {
     val context = LocalContext.current
     val repository = remember { app.letsdive.data.SettingsRepository(context) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var stepLimit by remember(settings.agentStepLimit) {
-        mutableStateOf(settings.agentStepLimit.toFloat())
-    }
-    GlassSectionTitle("Agent")
+    val agentStatus by app.letsdive.agent.AgentRunner.status
+        .collectAsState(initial = app.letsdive.agent.AgentRunner.Status())
+    GlassSectionTitle("Working style")
     GlassCard(Modifier.fillMaxWidth()) {
         Text(
-            "Max steps per task: ${stepLimit.toInt()}",
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-        )
-        Slider(
-            value = stepLimit,
-            onValueChange = { stepLimit = it },
-            onValueChangeFinished = {
-                scope.launch { repository.setAgentStepLimit(stepLimit.toInt()) }
-            },
-            valueRange = 5f..60f,
-            steps = 10,
-            modifier = Modifier.semantics { contentDescription = "Agent step limit" },
+            "No step limit — I keep working until it's done, truly " +
+                "blocked, or you stop me.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SwitchRow(
             title = "Talking bubble",
-            detail = "Speech bubble that follows the cursor.",
+            detail = "Speech bubble under the cursor while I work.",
             checked = settings.captionEnabled,
             onCheckedChange = { scope.launch { repository.setCaptionEnabled(it) } },
         )
         SwitchRow(
-            title = "Auto-resume tasks",
-            detail = "Interrupted work restarts by itself.",
+            title = "Restart interrupted work",
+            detail = "If Android stops me mid-task, I pick it back up.",
             checked = settings.autoResumeEnabled,
             onCheckedChange = { scope.launch { repository.setAutoResumeEnabled(it) } },
         )
+        if (agentStatus.lastModelMillis > 0 || agentStatus.lastExecuteMillis > 0) {
+            Text(
+                "Last step timing (measured): AI ${agentStatus.lastModelMillis} ms · " +
+                    "action ${agentStatus.lastExecuteMillis} ms",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

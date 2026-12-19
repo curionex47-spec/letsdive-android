@@ -216,7 +216,7 @@ fun TaskDetailScreen(
         modifier = modifier.fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        TextButton(onClick = onBack) { Text("←  Tasks") }
+        app.letsdive.ui.designsystem.BackChip(label = "Tasks", onBack = onBack)
         when {
             loadFailed -> ErrorState(
                 title = "Couldn't load this task",

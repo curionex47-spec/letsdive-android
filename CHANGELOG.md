@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.2.0-phase11 — Owner-feedback fixes (2026-12-19)
+
+- GLASS GLITCH FIXED: elevation shadow showed through translucent fill
+  as an inner rectangle; glass is now border + fill only, opaque M3
+  cards flattened. Cheap animated gradient mesh + grain.
+- INSETS/IMMERSIVE: system nav bar hidden in-app (swipe reveals),
+  status bar padded, nothing clipped. Sticky big back control;
+  Android back navigates inside; double-back Home exits with toast.
+- PILL: bubble below cursor; drawing/highlight only when explaining;
+  Stop removes pill + stops agent + screen-watching (bring back via
+  Home/notification/Settings); Pause keeps pill; composer ✕,
+  tap-outside scrim, rises above keyboard; one big Home
+  "Start autopilot" (consent -> phone home -> pill + cursor).
+- AGENT: indexed elements with centres, strict schema, verify +
+  re-observe, recovery ladder with bubble explanations, NO step limit,
+  deterministic open/search/play fast path (YouTube fixed), 18
+  built-in skills auto-selected/switched mid-task, attachments read
+  on-device (text/zip/apk-inspect; image/PDF honest), provider
+  fallback bubble "Switching to X…", real step latency in Advanced.
+- VOICE: speech in from pill mic + Home with live partial words,
+  Speak replies toggle (off by default), Quiet/Talk/Talk-both-ways.
+- SIMPLE WORDS: zero-spend UI and max-steps removed app-wide
+  (mechanism invisible), jargon renamed, dev tools under Advanced.
+- PROVIDERS: 51-entry catalogue, 16 chat + 8 REST adapters,
+  capability chains, master fallback order with trial/research
+  gates, health/circuit-breaker/dedup, tabs + manual order.
+- MODES: Quiet (default) / Talk with me (talk AND do, barge-in) /
+  Tell me as you work (milestone narration, never blocks action).
+- ON-PHONE AI (optional, off by default): cloud/hybrid/local-only,
+  model manager with verified-download gate (honestly disabled
+  until a model is verified), learning-from-work feed.
+- Update-in-place: same package/debug signing, versionCode 12,
+  additive settings only. Evidence: 258/258 tests, lint 0 errors,
+  APK sha256 73f76b13. Device re-test NOT RUN — README steps 14-15.
+
 ## 1.1.0-phase10 — Glass aurora redesign + owner-feedback fixes (2026-12-19)
 
 - CRASH FIXED: Save Key crashed every time — Keystore randomized-

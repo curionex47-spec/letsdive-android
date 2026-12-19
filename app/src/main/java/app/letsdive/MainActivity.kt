@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,6 +31,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hideNavigationBar()
         // Auto-resume: interrupted RUNNING tasks resume by themselves on
         // launch (also the force-stop recovery path). Owner pause/stop
         // never auto-resumes — see AutoResumePolicy.
@@ -42,6 +46,13 @@ class MainActivity : ComponentActivity() {
         )
         // Restore the control pill after restart only if the owner left it
         // enabled AND Android still grants display-over-apps (live check).
+        lifecycleScope.launch {
+            settingsRepository.settings.collect { current ->
+                app.letsdive.voice.ModeState.set(
+                    app.letsdive.core.ui.AssistantMode.fromName(current.voiceMode),
+                )
+            }
+        }
         lifecycleScope.launch {
             val current = settingsRepository.settings.first()
             if (current.floatingEnabled && OverlayPermission.canDraw(applicationContext)) {
@@ -77,8 +88,8 @@ class MainActivity : ComponentActivity() {
                         lifecycleScope.launch { taskRepository.deleteTask(task.id) }
                     },
                     onThemeChoice = { lifecycleScope.launch { settingsRepository.setThemeChoice(it) } },
-                    onZeroSpend = { lifecycleScope.launch { settingsRepository.setZeroSpend(it) } },
-                    onSilentMode = { lifecycleScope.launch { settingsRepository.setSilentMode(it) } },
+                    onVoiceMode = { lifecycleScope.launch { settingsRepository.setVoiceMode(it) } },
+                    onSpeakReplies = { lifecycleScope.launch { settingsRepository.setSpeakReplies(it) } },
                     onReducedMotion = { lifecycleScope.launch { settingsRepository.setReducedMotion(it) } },
                     onFloatingEnabled = { lifecycleScope.launch { settingsRepository.setFloatingEnabled(it) } },
                     onFloatingPaused = { lifecycleScope.launch { settingsRepository.setFloatingPaused(it) } },
@@ -97,7 +108,7 @@ class MainActivity : ComponentActivity() {
                                     .start(applicationContext)
                             }
                             app.letsdive.agent.AgentRunner.start(
-                                applicationContext, objective, id,
+                                applicationContext, objective, id, attachments,
                             )
                         }
                     },
@@ -110,10 +121,30 @@ class MainActivity : ComponentActivity() {
                         }
                         app.letsdive.agent.AgentRunner.start(
                             applicationContext, task.objective, task.id,
+                            task.attachments,
                         )
                     },
                 )
             }
         }
+    }
+
+    /**
+     * Immersive (Phase 11): the system navigation bar stays hidden in
+     * the app; a swipe from the bottom edge reveals it briefly. The
+     * status bar stays visible and content pads for it (AppShell), so
+     * nothing clips under it. Re-hidden whenever focus returns (e.g.
+     * after a permission screen or the keyboard).
+     */
+    private fun hideNavigationBar() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideNavigationBar()
     }
 }

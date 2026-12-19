@@ -2,8 +2,10 @@
 
 Owner directive: full agent loop like the reference video, in LETSDIVE's
 own identity. Intake from Home ("Run agent") and the floating control
-pill. Mic is opt-in later; silent mode is the default and fully
-functional — captions are visual narration, never speech.
+pill. Phase 11: voice in from pill/Home mic, spoken replies optional
+(off by default), Quiet mode default. No step limit; deterministic
+fast path first for open/search/play; recovery ladder instead of
+giving up; bubble below cursor; drawing only when explaining.
 
 ## Loop
 
@@ -23,11 +25,14 @@ functional — captions are visual narration, never speech.
 5. **Execute** — Existing AutomationEngine (journal intent-first,
    idempotency, risk policy, selector re-resolution, postcondition
    verification). Actions: tap, long_press, swipe, scroll, set_text,
-   back, home, open_app (package or launcher label), wait, done, fail.
-6. **Re-observe** — Next iteration verifies the effect on the fresh
-   screen. Bounds: step limit (default 30, configurable 5–60), loop
-   detection (same action ×3), stall detection (screen unchanged ×4),
-   pause/resume/stop from pill, notification and Home.
+   submit (keyboard search/enter key), back, home, open_app, wait,
+   done, fail. Elements are indexed with label, type and centre;
+   unlabelled taps are refused while labelled controls exist.
+6. **Re-observe/verify** — Every action is checked on a fresh screen
+   (including typed text landing). No step limit: loop/stall
+   detection switches strategy/skill (bubble explains), then back,
+   then scroll; only a fully exhausted ladder stops honestly.
+   Pause keeps the pill; Stop removes it and stops screen-watching.
 
 ## Action JSON
 

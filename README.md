@@ -8,7 +8,7 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: 1.1.0-phase10 (Phase 10 glass redesign + owner-feedback fixes, on top of 1.0.0-rc1 (Phase 9 security/performance/release hardening, on top of 0.9.0-phase8 (Phase 8 Skills/adapters/learning, on top of 0.8.0-phase7 Project Worker +
+**Current state: 1.2.0-phase11 (Phase 11 owner-feedback fixes: glass glitch, immersive insets, pill stop removes pill, bubble below cursor, YouTube fast path, unlimited steps, voice in/out, simple words — docs/UI_PHASE11.md; on top of 1.1.0-phase10, on top of 1.0.0-rc1 (Phase 9 security/performance/release hardening, on top of 0.9.0-phase8 (Phase 8 Skills/adapters/learning, on top of 0.8.0-phase7 Project Worker +
 auto-resume, on top of 0.7.0-phase6 LETSDIVE_HOME/memory and 0.6.0-agent
 providers + agent loop).** Projects tab: assignment intake with SAF
 attachments, research planner, versioned criteria/work packages,
@@ -207,6 +207,57 @@ snapshot push, regenerate it once with any local Gradle
     swipe task deletes; (h) Memory: auto-learned entry after a run,
     "Shared with every provider" visible.
 
+14. **Phase 11 checklist (1.2.0-phase11)** — install OVER the Phase 10
+    build (same package/signing; tasks, keys and settings must survive).
+    (a) No rectangle-inside-rectangle on any card; header clear of the
+    status bar; system nav buttons hidden in-app (swipe up from the
+    bottom edge brings them back briefly); bottom pill nav fully
+    visible. (b) Back: big Back control pinned top-left on sub-screens;
+    Android back goes back inside the app, never straight out;
+    double-back on Home exits with a toast. (c) Home → **Start
+    autopilot**: allow screen sharing → app minimizes to phone home,
+    pill + cursor appear. (d) Pill: bubble sits BELOW the cursor;
+    normal work shows only cursor + tiny ripple + bubble (no boxes or
+    drawings unless you ask it to explain); composer ✕ closes, tapping
+    outside closes without tapping the app underneath, composer rises
+    above the keyboard. (e) Stop on the pill: agent stops AND pill
+    disappears AND screen-watching stops; bring it back from the
+    notification "Show pill", Home, or Settings. Pause keeps the pill.
+    (f) YouTube: "open youtube and search lofi beats" — opens YouTube,
+    taps Search, types, submits, results show; no random video taps.
+    Then "play lofi beats on youtube". (g) Voice: Home 🎤 Talk (allow
+    microphone after the explanation), speak a task — words appear as
+    you speak; pill mic does the same; Settings → Voice → Speak replies
+    reads the final answer aloud; Quiet is the default. (h) No
+    zero-spend or max-steps controls anywhere; long task keeps going
+    past 30 steps; if it gets stuck it says it is trying another way.
+    (i) Attach a .md, .zip and .apk: task context summarizes them; the
+    APK is inspected, never installed. Record results + Android version.
+
+15. **Phase 11 local intelligence + learning checklist** — (a) fresh
+    install / update-in-place: Settings → **On-phone AI (optional)**
+    shows Cloud-powered, master switch off, every capability off,
+    wake word off, nothing downloaded; cloud tasks still work with
+    your key. (b) On-phone AI screen: sticky Back chip, mode cards
+    in simple words; each capability lists engines with honest
+    states (platform = Installed, others = Download required);
+    Test on Android listening/speaking/document reading records a
+    real result + time. (c) Download… on any engine: confirm sheet
+    shows size/storage/languages/licence/limits and Download stays
+    disabled with the unverified reason — nothing downloads.
+    (d) Hybrid: set On-phone thinking to Ask me each time, run a
+    task — review card asks; Approve runs on cloud once, Stop stops
+    with a saved place. (e) Local-only: run a task — plain bubble
+    says Local-only is on, nothing is sent, task shows Blocked,
+    checkpoint saved; switch back to Cloud-powered and resume.
+    (f) Performance/privacy choices survive an app restart; Reset
+    on-phone AI returns to defaults without touching tasks/keys.
+    (g) Learning: finish a task (and fail one) — Memory →
+    **Learned from your work** shows the lesson (what worked / app
+    patterns / mistakes, no secrets); Correct/Delete work; a draft
+    skill appears in Skills, does nothing until approved, then is
+    used automatically. Record results + Android version.
+
 ## Documentation
 
 - `PROJECT_RULES.md` — non-negotiable engineering and safety rules.
@@ -228,4 +279,9 @@ snapshot push, regenerate it once with any local Gradle
 - `docs/SECURITY_AUDIT_PHASE9.md` — Phase 9 audit findings + fixes.
 - `docs/SBOM.md` — dependency inventory + licences.
 - `docs/UI_PHASE10.md` — Phase 10 design system, inspiration, licences, bug root causes.
+- `docs/UI_PHASE11.md` — Phase 11 fixes, root causes, authority cross-check, honest gaps.
+- `docs/LOCAL_INTELLIGENCE_ARCHITECTURE.md` — optional on-phone AI: modes, router, honest states.
+- `docs/LOCAL_ENGINE_REGISTRY.md` / `docs/LOCAL_MODEL_CATALOGUE.md` / `docs/LOCAL_MODEL_LICENSES.md` — engines, packages, licences.
+- `docs/LOCAL_PROCESSING_MODES.md` / `docs/LOCAL_PRIVACY_AND_PERMISSIONS.md` — Cloud/Hybrid/Local-only, mic/wake/privacy rules.
+- `docs/LOCAL_ENGINE_BENCHMARKS.md` / `docs/LOCAL_ENGINE_TEST_REPORT.md` — NOT RUN honestly until engines ship.
 - `docs/RELEASE.md` — signing, install/update/backup/uninstall, iOS assessment.

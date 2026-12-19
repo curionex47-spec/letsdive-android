@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (1.1.0-phase10 glass redesign, local staging; 1.0.0-rc1 pushed at `a4cdc17` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (1.2.0-phase11 owner-feedback fixes, local staging; 1.0.0-rc1 pushed at `a4cdc17` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -35,6 +35,32 @@ Last updated: 2026-12-19 (1.1.0-phase10 glass redesign, local staging; 1.0.0-rc1
 Execution order follows the prompt (brand/shell first, overlay next),
 which satisfies both documents. Phase 2 completes Roadmap Phase 1;
 Phase 3 is Roadmap Phase 2.
+
+## Done in 1.2.0-phase11 — owner-feedback fixes (2026-12-19, staging)
+
+Glass inner-rectangle root-caused (shadow through translucent fill)
+and fixed; immersive nav bar + status insets; sticky big back +
+in-app Android back; bubble below cursor; explain-only drawing; pill
+Stop removes pill + stops watching; composer ✕/scrim/IME; Home Start
+autopilot; agent fast path + recovery ladder + unlimited steps + 18
+auto-switching built-in skills; attachments read on-device; voice
+in/out; zero-spend/max-steps UI removed; simple words, Advanced for
+dev tools. Details + authority cross-check: docs/UI_PHASE11.md.
+Also: 51-entry provider ecosystem (16 chat adapters + 8 REST,
+capability chains, master fallback order, trial/research gates,
+invisible spend guard), three modes (Quiet/Talk/Tell-me, talk-and-do
+conversational), optional on-phone AI (cloud default, downloads
+honestly disabled until verified), learning-from-work feed.
+Evidence (fix-recheck cycles): cycle 1 compile FAIL 13 errors fixed;
+cycle 2 compile PASS, tests 252/258 (6 fixed: result-match editable
+field, open-app verification, manual-primary order, skill count,
+summary wording); cycle 3 lint 0 errors (29 warnings) + assembleDebug
+PASS, tests 257/258 (fast-path test task corrected); cycle 4
+**258/258 tests PASS** via JUnitCore, remnant grep clean (internal
+code only). APK 13,557,852 bytes SHA-256
+73f76b1367c94d55b276fe288bfda5f9f5be382de82c6e16ecfcb163cbd7e192,
+vc12 1.2.0-phase11, +RECORD_AUDIO. Device/live NOT RUN — README
+steps 14-15.
 
 ## Done in 1.1.0-phase10 — owner-feedback redesign (2026-12-19, staging)
 

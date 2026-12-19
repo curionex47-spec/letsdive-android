@@ -2,6 +2,9 @@ package app.letsdive.ui.providers
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,9 +38,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -44,32 +50,49 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.letsdive.core.provider.ChatResult
+import app.letsdive.core.provider.IntegrationStatus
+import app.letsdive.core.provider.ProviderCategory
+import app.letsdive.core.provider.ProviderHealth
 import app.letsdive.core.provider.ProviderProfile
+import app.letsdive.core.provider.MasterSequence
 import app.letsdive.core.provider.ProviderRegistry
+import app.letsdive.core.provider.Verification
+import app.letsdive.core.provider.VerificationState
 import app.letsdive.core.ui.KeySaveOutcome
 import app.letsdive.core.ui.quotaLine
-import app.letsdive.core.zerospend.PricingState
 import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.ProviderRepository
 import app.letsdive.data.SecureKeyStore
 import app.letsdive.data.SettingsRepository
+import app.letsdive.provider.ProviderRoutingStore
 import app.letsdive.provider.ProviderService
+import app.letsdive.ui.designsystem.BackChip
+import app.letsdive.ui.designsystem.DiveGradient
 import app.letsdive.ui.designsystem.Entrance
 import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.GlassCard
+import app.letsdive.ui.designsystem.GlassSectionTitle
 import app.letsdive.ui.designsystem.GradientButton
+import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.ScreenTitle
 import app.letsdive.ui.designsystem.StatusChip
+import app.letsdive.ui.designsystem.glassBorder
+import app.letsdive.ui.designsystem.glassFill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val Green = Color(0xFF34D399)
+private val Amber = Color(0xFFF59E0B)
+private val IndigoSoft = Color(0xFF818CF8)
+
 /**
- * Providers (Phase 10): one minimal glass card per provider — name,
- * model with availability dot, key box, Test -> green Connected, Save.
- * Details and quota controls tucked behind expandables. Key save is
- * bulletproof: IO thread, outcome UI, never crashes (rc1 bug 7).
+ * Providers: simple words, minimal glass cards. Search + category
+ * chips; connected/keyed providers first; everything else tidy and
+ * collapsed by category. Saving a key is how the owner says "use
+ * this" — details state cost plainly (free / free with limits /
+ * trial / paid / not confirmed). Keys stay encrypted on this phone.
  */
 @Composable
 fun ProviderCenterScreen(
@@ -85,8 +108,25 @@ fun ProviderCenterScreen(
     }
     val keyStore = remember { SecureKeyStore(context) }
     val service = remember { ProviderService(context) }
+    val routingStore = remember { ProviderRoutingStore(context) }
+    var routingVersion by remember { mutableStateOf(0) }
+    val healthRows by providerRepository.observeHealth()
+        .collectAsState(initial = emptyList())
 
     var keyVersion by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf<ProviderTab?>(null) }
+    var expanded by remember { mutableStateOf(setOf<ProviderCategory>()) }
+
+    val keyedIds = remember(keyVersion) {
+        ProviderRegistry.ALL.map { it.keyProviderId }.distinct()
+            .filter { runCatching { keyStore.hasKey(it) }.getOrDefault(false) }
+            .toSet()
+    }
+    fun isKeyed(p: ProviderProfile) = p.keyProviderId in keyedIds
+    fun isReady(p: ProviderProfile) =
+        p.integration == IntegrationStatus.LOCAL_WORKING || isKeyed(p)
+
     val now = remember { System.currentTimeMillis() }
     val todayRows by providerRepository
         .observeToday(settings.selectedProviderId, now)
@@ -94,95 +134,230 @@ fun ProviderCenterScreen(
     val requestsToday = todayRows.count { it.outcome != "BLOCKED_LOCALLY" }
     val selectedModel = ProviderRegistry.provider(settings.selectedProviderId)
         ?.models?.firstOrNull { it.modelId == settings.selectedModelId }
-    val freePerDay = selectedModel?.publishedFreeRpd
+
+    val filtering = query.isNotBlank() || tab != null
+    val visible = ProviderRegistry.ALL.filter { p ->
+        (tab == null || tab!!.contains(p)) &&
+            (query.isBlank() ||
+                p.displayName.contains(query, ignoreCase = true) ||
+                p.plainNote.contains(query, ignoreCase = true) ||
+                p.models.any { it.displayName.contains(query, ignoreCase = true) })
+    }
+
+    @Composable
+    fun card(provider: ProviderProfile, index: Int) {
+        Entrance(index.coerceAtMost(8)) {
+            ProviderCard(
+                provider = provider,
+                settings = settings,
+                keyStore = keyStore,
+                hasKey = isKeyed(provider),
+                keyVersion = keyVersion,
+                onKeyChanged = { keyVersion++ },
+                onSelect = { modelId ->
+                    scope.launch {
+                        settingsRepository.setSelectedRoute(
+                            provider.providerId, modelId,
+                        )
+                    }
+                },
+                onKeySaved = {
+                    // A fresh key clears any earlier auth-failure mark.
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            providerRepository.saveHealth(
+                                ProviderHealth(provider.providerId),
+                            )
+                        }
+                    }
+                },
+                routingStore = routingStore,
+                routingVersion = routingVersion,
+                onRoutingChanged = { routingVersion++ },
+                onTest = { onResult ->
+                    scope.launch {
+                        val fresh = settings.copy(
+                            selectedProviderId = provider.providerId,
+                            selectedModelId = provider.defaultModel?.modelId
+                                ?: settings.selectedModelId,
+                        )
+                        onResult(service.connectionTest(fresh))
+                    }
+                },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+    }
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier = modifier.fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        TextButton(onClick = onBack) { Text("←  Back") }
-        ScreenTitle("Providers", "Your free AI keys. Stored only on this phone.")
-        Spacer(Modifier.height(10.dp))
-        StatusChip(
-            if (settings.zeroSpendEnabled) {
-                "Zero-Spend on — never charged"
-            } else {
-                "Zero-Spend off"
-            },
-            if (settings.zeroSpendEnabled) Color(0xFF34D399) else Color(0xFFF59E0B),
+        // Sticky, bigger back button pinned top-left.
+        Box(
+            Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        ) {
+            BackChip(
+                onBack = onBack,
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = 1.18f; scaleY = 1.18f
+                        transformOrigin =
+                            androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                    },
+            )
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+        ) {
+        ScreenTitle(
+            "Providers",
+            "Add a key to connect an AI. Keys stay on this phone.",
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
 
-        ProviderRegistry.ALL.forEachIndexed { index, provider ->
-            Entrance(index) {
-                ProviderCard(
-                    provider = provider,
-                    settings = settings,
-                    keyStore = keyStore,
-                    keyVersion = keyVersion,
-                    onKeyChanged = { keyVersion++ },
-                    onSelect = { modelId ->
-                        scope.launch {
-                            settingsRepository.setSelectedRoute(provider.providerId, modelId)
-                        }
-                    },
-                    onTest = { onResult ->
-                        scope.launch {
-                            // Test the provider on its card: select its free
-                            // model first so the service uses this route.
-                            val model = provider.models.firstOrNull {
-                                it.pricingState == PricingState.VERIFIED_FREE
-                            }
-                            if (model != null &&
-                                settings.selectedProviderId != provider.providerId
-                            ) {
-                                settingsRepository.setSelectedRoute(
-                                    provider.providerId, model.modelId,
-                                )
-                            }
-                            val fresh = settings.copy(
-                                selectedProviderId = provider.providerId,
-                                selectedModelId = model?.modelId
-                                    ?: settings.selectedModelId,
-                            )
-                            onResult(service.connectionTest(fresh))
-                        }
-                    },
-                )
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = "Search providers"
+            },
+            placeholder = { Text("Search providers") },
+            singleLine = true,
+            shape = RoundedCornerShape(50),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = IndigoSoft,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+            ),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CategoryChip("All", tab == null) { tab = null }
+            ProviderTab.entries.forEach { t ->
+                CategoryChip(t.label, tab == t) {
+                    tab = if (tab == t) null else t
+                }
             }
-            Spacer(Modifier.height(14.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+
+        if (!filtering) {
+            RoutingSummary(
+                keyedIds = keyedIds,
+                routingStore = routingStore,
+                routingVersion = routingVersion,
+                healthById = healthRows.associateBy { it.providerId },
+                requestsToday = requestsToday,
+                selectedProviderId = settings.selectedProviderId,
+                hasCloudflareAccount = remember(keyVersion) {
+                    runCatching {
+                        keyStore.hasKey(
+                            ProviderRoutingStore.CLOUDFLARE_ACCOUNT_KEY_ID,
+                        )
+                    }.getOrDefault(false)
+                },
+                onOrderChanged = { routingVersion++ },
+            )
+            Spacer(Modifier.height(6.dp))
         }
 
-        Entrance(3) {
+        if (filtering) {
+            if (visible.isEmpty()) {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Text(
+                        "Nothing matches. Try a different search.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            visible.forEachIndexed { index, provider -> card(provider, index) }
+        } else {
+            val ready = ProviderRegistry.ALL.filter { isReady(it) }
+            val rest = ProviderRegistry.ALL.filter { !isReady(it) }
+            if (ready.isNotEmpty()) {
+                GlassSectionTitle("Connected")
+                ready.forEachIndexed { index, provider -> card(provider, index) }
+            }
+            ProviderCategory.entries.forEach { c ->
+                val inCategory = rest.filter { it.category == c }
+                if (inCategory.isEmpty()) return@forEach
+                val isOpen = c in expanded
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .clickable(role = Role.Button) {
+                            expanded = if (isOpen) expanded - c else expanded + c
+                        }
+                        .padding(vertical = 14.dp, horizontal = 4.dp)
+                        .semantics {
+                            contentDescription =
+                                "${c.label}, ${inCategory.size} providers"
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        c.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${inCategory.size}  ${if (isOpen) "▾" else "▸"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AnimatedVisibility(isOpen) {
+                    Column {
+                        inCategory.forEachIndexed { index, provider ->
+                            card(provider, index)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Entrance(4) {
             GlassCard(Modifier.fillMaxWidth()) {
                 Text(
-                    quotaLine(requestsToday, freePerDay),
+                    quotaLine(requestsToday, selectedModel?.publishedFreeRpd),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(10.dp))
+                val freePerDay = selectedModel?.publishedFreeRpd
                 LinearProgressIndicator(
                     progress = {
                         if (freePerDay != null && freePerDay > 0) {
-                            (requestsToday.toFloat() / freePerDay).coerceIn(0f, 1f)
+                            (requestsToday.toFloat() / freePerDay)
+                                .coerceIn(0f, 1f)
                         } else {
                             0f
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(8.dp)
                         .clip(RoundedCornerShape(50)),
-                    color = Color(0xFF818CF8),
+                    color = IndigoSoft,
                     trackColor = Color.White.copy(alpha = 0.12f),
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Counted on this phone. Work pauses at the limit — never a bill.",
+                    "Counted on this phone. At the limit, LETSDIVE " +
+                        "switches to another connected AI or pauses.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 var showCap by remember { mutableStateOf(false) }
                 TextButton(onClick = { showCap = !showCap }) {
-                    Text(if (showCap) "Hide daily limit" else "Daily limit: ${settings.providerDailyCap}")
+                    Text(
+                        if (showCap) "Hide daily limit"
+                        else "Daily limit: ${settings.providerDailyCap} per AI",
+                    )
                 }
                 AnimatedVisibility(showCap) {
                     Column {
@@ -194,17 +369,20 @@ fun ProviderCenterScreen(
                             onValueChange = { dailyCap = it },
                             onValueChangeFinished = {
                                 scope.launch {
-                                    settingsRepository.setProviderDailyCap(dailyCap.toInt())
+                                    settingsRepository.setProviderDailyCap(
+                                        dailyCap.toInt(),
+                                    )
                                 }
                             },
                             valueRange = 1f..50f,
                             steps = 48,
                             modifier = Modifier.semantics {
-                                contentDescription = "Daily request limit"
+                                contentDescription = "Daily request limit per AI"
                             },
                         )
                         Text(
-                            "Stop after ${dailyCap.toInt()} requests a day, to stay safely free.",
+                            "After ${dailyCap.toInt()} requests a day, that " +
+                                "AI rests until tomorrow.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -213,6 +391,70 @@ fun ProviderCenterScreen(
             }
         }
         Spacer(Modifier.height(110.dp))
+        }
+    }
+}
+
+enum class ProviderTab(val label: String) {
+    AI_REASONING("AI reasoning"),
+    VOICE("Voice"),
+    MEMORY("Memory"),
+    VISION("Vision"),
+    OCR("OCR"),
+    LOCAL("Local"),
+    EXPERIMENTAL("Experimental"),
+    ;
+
+    fun contains(p: ProviderProfile): Boolean = when (this) {
+        AI_REASONING -> p.category == ProviderCategory.GENERAL_AI
+        VOICE -> p.category == ProviderCategory.SPEECH ||
+            p.providerId in setOf(
+                "android-speech-recognizer", "android-tts", "piper",
+                "sherpa-onnx", "vosk", "whisper-cpp", "silero-vad",
+                "openwakeword",
+            )
+        MEMORY -> p.category == ProviderCategory.EMBEDDINGS_SEARCH ||
+            p.providerId in setOf("local-embeddings", "sqlite-fts")
+        VISION -> p.providerId in setOf(
+            "gemini", "google-vision", "ml-kit", "on-device-ocr",
+        )
+        OCR -> p.category == ProviderCategory.OCR_DOCUMENTS ||
+            p.providerId in setOf(
+                "ml-kit", "on-device-ocr", "local-document-parsers",
+            )
+        LOCAL -> p.category == ProviderCategory.LOCAL_OFFLINE
+        EXPERIMENTAL -> p.providerId in
+            app.letsdive.core.provider.MasterSequence.RESEARCH_ONLY ||
+            p.integration ==
+            app.letsdive.core.provider.IntegrationStatus.NOT_BUNDLED
+    }
+}
+
+@Composable
+private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val dark = LocalIsDark.current
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier.clip(shape)
+            .background(
+                if (selected) DiveGradient.signatureSoft
+                else androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(glassFill(dark), glassFill(dark)),
+                ),
+                shape,
+            )
+            .border(1.dp, glassBorder(dark), shape)
+            .clickable(role = Role.Button) { onClick() }
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .semantics { contentDescription = "Category $label" },
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) Color.White
+            else MaterialTheme.colorScheme.onBackground,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 
@@ -221,9 +463,14 @@ private fun ProviderCard(
     provider: ProviderProfile,
     settings: AppSettings,
     keyStore: SecureKeyStore,
+    hasKey: Boolean,
     keyVersion: Int,
     onKeyChanged: () -> Unit,
     onSelect: (String) -> Unit,
+    onKeySaved: () -> Unit,
+    routingStore: ProviderRoutingStore,
+    routingVersion: Int,
+    onRoutingChanged: () -> Unit,
     onTest: ((ChatResult) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -235,171 +482,321 @@ private fun ProviderCard(
     var showDetails by remember(provider.providerId) { mutableStateOf(false) }
     var confirmDelete by remember(provider.providerId) { mutableStateOf(false) }
 
-    val hasKey = remember(keyVersion, provider.providerId) {
-        runCatching { keyStore.hasKey(provider.providerId) }.getOrDefault(false)
-    }
     val hint = remember(keyVersion, provider.providerId) {
-        runCatching { keyStore.hint(provider.providerId) }.getOrNull()
+        runCatching { keyStore.hint(provider.keyProviderId) }.getOrNull()
     }
     val isSelected = settings.selectedProviderId == provider.providerId
+    val usable = provider.integration == IntegrationStatus.CHAT_ADAPTER ||
+        provider.integration == IntegrationStatus.REST_ADAPTER
+    val local = provider.integration == IntegrationStatus.LOCAL_WORKING
 
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(10.dp).clip(CircleShape).background(
+                    when {
+                        connected || local || (hasKey && usable) -> Green
+                        hasKey -> IndigoSoft
+                        usable -> Amber
+                        else -> Color.Gray.copy(alpha = 0.6f)
+                    },
+                ),
+            )
             Text(
-                provider.displayName.removeSuffix(" (free routes)"),
+                provider.displayName,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(start = 10.dp),
             )
-            if (connected || (hasKey && isSelected)) {
-                StatusChip("Connected", Color(0xFF34D399))
-            } else if (hasKey) {
-                StatusChip("Key saved", Color(0xFF818CF8))
+            when {
+                connected -> StatusChip("Connected", Green)
+                local -> StatusChip("On this phone", Green)
+                hasKey && usable -> StatusChip("Key saved", IndigoSoft)
+                hasKey -> StatusChip("Key saved", IndigoSoft)
             }
         }
-        Spacer(Modifier.height(10.dp))
-
-        provider.models.forEach { model ->
-            val available = model.pricingState == PricingState.VERIFIED_FREE &&
-                provider.adapterImplemented
+        Spacer(Modifier.height(6.dp))
+        Text(
+            provider.plainNote,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val verification = Verification.of(provider)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Mode: " + when (verification) {
+                VerificationState.TRIAL -> "free trial credit"
+                VerificationState.RESEARCH_ONLY ->
+                    "being checked — manual Test only"
+                VerificationState.UNVERIFIED_QUOTA ->
+                    "free, exact limit not confirmed — Test to enable auto-use"
+                VerificationState.VERIFIED_FREE_EXACT -> "free"
+                VerificationState.UNKNOWN -> "cost not confirmed yet"
+                VerificationState.PAID -> "paid"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = when (verification) {
+                VerificationState.VERIFIED_FREE_EXACT -> Green
+                VerificationState.TRIAL -> Amber
+                VerificationState.PAID ->
+                    MaterialTheme.colorScheme.error
+                else -> IndigoSoft
+            },
+        )
+        if (verification == VerificationState.TRIAL && usable) {
+            val trialOn = remember(routingVersion, provider.providerId) {
+                provider.providerId in routingStore.trialEnabledIds()
+            }
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier.size(10.dp).clip(CircleShape).background(
-                        if (available) Color(0xFF34D399) else Color(0xFFF59E0B),
-                    ),
+                Text(
+                    "Use this trial automatically",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
                 )
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Switch(
+                    checked = trialOn,
+                    onCheckedChange = { on ->
+                        routingStore.setTrialEnabled(provider.providerId, on)
+                        onRoutingChanged()
+                    },
+                    modifier = Modifier.semantics {
+                        contentDescription =
+                            "Enable ${provider.displayName} trial"
+                    },
+                )
+            }
+            Text(
+                "Off by default. Turn on only if your trial balance " +
+                    "and expiry are confirmed.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (provider.providerId == "cloudflare-workers-ai") {
+            var accountInput by remember(provider.providerId) {
+                mutableStateOf("")
+            }
+            val hasAccount = remember(keyVersion) {
+                runCatching {
+                    keyStore.hasKey(
+                        ProviderRoutingStore.CLOUDFLARE_ACCOUNT_KEY_ID,
+                    )
+                }.getOrDefault(false)
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = accountInput,
+                onValueChange = { accountInput = it },
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "Cloudflare account ID"
+                },
+                placeholder = {
+                    Text(
+                        if (hasAccount) "Account ID saved — paste to replace"
+                        else "Paste Cloudflare account ID",
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = IndigoSoft,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                ),
+            )
+            Spacer(Modifier.height(8.dp))
+            GlassButton(
+                text = "Save account ID",
+                enabled = accountInput.isNotBlank(),
+                onClick = {
+                    val toSave = accountInput.trim()
+                    scope.launch {
+                        val outcome = withContext(Dispatchers.IO) {
+                            runCatching {
+                                keyStore.saveKey(
+                                    ProviderRoutingStore
+                                        .CLOUDFLARE_ACCOUNT_KEY_ID,
+                                    toSave,
+                                )
+                            }.getOrNull()
+                        }
+                        if (outcome == KeySaveOutcome.Saved) {
+                            accountInput = ""
+                            message = "Account ID saved ✓"
+                            onKeyChanged()
+                        } else {
+                            message = "That account ID looks too short."
+                        }
+                    }
+                },
+            )
+        }
+        provider.defaultModel?.let { model ->
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text(
                         model.displayName,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        when {
-                            available && model.publishedFreeRpd != null ->
-                                "Free · ${model.publishedFreeRpd} requests/day"
-                            available -> "Free"
-                            else -> "Free quota not verified yet — kept off so you're never charged"
-                        },
+                        model.freeStatus.plainWords +
+                            (model.publishedFreeRpd?.let {
+                                " · $it requests/day"
+                            } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (available && !(isSelected && settings.selectedModelId == model.modelId)) {
-                    GlassButton("Use", onClick = { onSelect(model.modelId) })
-                } else if (available) {
-                    Text(
-                        "In use",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFF34D399),
-                    )
+                if (provider.isChatUsable) {
+                    if (isSelected && settings.selectedModelId == model.modelId) {
+                        Text(
+                            "In use",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Green,
+                        )
+                    } else {
+                        GlassButton("Use", onClick = { onSelect(model.modelId) })
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = keyInput,
-            onValueChange = { keyInput = it; message = null },
-            modifier = Modifier.fillMaxWidth().semantics {
-                contentDescription = "${provider.displayName} API key, masked"
-            },
-            placeholder = {
+        if (usable) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = keyInput,
+                onValueChange = { keyInput = it; message = null },
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "${provider.displayName} API key, masked"
+                },
+                placeholder = {
+                    Text(
+                        if (hasKey) "Key saved ${hint ?: ""} — paste to replace"
+                        else "Paste API key",
+                    )
+                },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                ),
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = IndigoSoft,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                ),
+            )
+            if (provider.consoleUrl.isNotBlank()) {
                 Text(
-                    if (hasKey) "Key saved ${hint ?: ""} — paste to replace"
-                    else "Paste API key",
+                    "Get a key: ${provider.consoleUrl}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
-            },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(0xFF818CF8),
-                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-            ),
-        )
-        Text(
-            "Free key: ${provider.consoleUrl}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GradientButton(
-                text = if (saving) "Saving…" else "Save key",
-                enabled = keyInput.isNotBlank() && !saving,
-                onClick = {
-                    saving = true
-                    val toSave = keyInput
-                    scope.launch {
-                        val outcome = withContext(Dispatchers.IO) {
-                            runCatching { keyStore.saveKey(provider.providerId, toSave) }
-                                .getOrElse {
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GradientButton(
+                    text = if (saving) "Saving…" else "Save key",
+                    enabled = keyInput.isNotBlank() && !saving,
+                    onClick = {
+                        saving = true
+                        val toSave = keyInput
+                        scope.launch {
+                            val outcome = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    keyStore.saveKey(provider.keyProviderId, toSave)
+                                }.getOrElse {
                                     KeySaveOutcome.Failed(
                                         "Couldn't save the key. Try again.",
                                     )
                                 }
-                        }
-                        saving = false
-                        when (outcome) {
-                            KeySaveOutcome.Saved -> {
-                                keyInput = ""
-                                connected = false
-                                message = "Saved ✓  Now tap Test."
-                                onKeyChanged()
-                                provider.models.firstOrNull {
-                                    it.pricingState == PricingState.VERIFIED_FREE
-                                }?.let { onSelect(it.modelId) }
                             }
-                            is KeySaveOutcome.Rejected -> message = outcome.message
-                            is KeySaveOutcome.Failed -> message = outcome.message
+                            saving = false
+                            when (outcome) {
+                                KeySaveOutcome.Saved -> {
+                                    keyInput = ""
+                                    connected = false
+                                    message = if (provider.isChatUsable) {
+                                        "Saved ✓  Now tap Test."
+                                    } else {
+                                        "Saved ✓  Ready when voice/memory needs it."
+                                    }
+                                    onKeyChanged()
+                                    onKeySaved()
+                                    if (provider.isChatUsable) {
+                                        provider.defaultModel?.let {
+                                            onSelect(it.modelId)
+                                        }
+                                    }
+                                }
+                                is KeySaveOutcome.Rejected ->
+                                    message = outcome.message
+                                is KeySaveOutcome.Failed ->
+                                    message = outcome.message
+                            }
                         }
+                    },
+                )
+                if (provider.isChatUsable) {
+                    GlassButton(
+                        text = if (testing) "Testing…" else "Test",
+                        enabled = hasKey && !testing,
+                        onClick = {
+                            testing = true
+                            message = null
+                            onTest { result ->
+                                testing = false
+                                when (result) {
+                                    is ChatResult.Success -> {
+                                        connected = true
+                                        message = "Connected ✓  " +
+                                            result.response.text.take(80)
+                                    }
+                                    is ChatResult.Failure -> {
+                                        connected = false
+                                        message =
+                                            "Not connected — ${result.failure.message}"
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (hasKey) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
                     }
-                },
-            )
-            GlassButton(
-                text = if (testing) "Testing…" else "Test",
-                enabled = hasKey && !testing,
-                onClick = {
-                    testing = true
-                    message = null
-                    onTest { result ->
-                        testing = false
-                        when (result) {
-                            is ChatResult.Success -> {
-                                connected = true
-                                message = "Connected ✓  ${result.response.text.take(80)}"
-                            }
-                            is ChatResult.Failure -> {
-                                connected = false
-                                message = "Not connected — ${result.failure.message}"
-                            }
-                        }
-                    }
-                },
-            )
-            Spacer(Modifier.weight(1f))
-            if (hasKey) {
-                TextButton(onClick = { confirmDelete = true }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
             }
+        } else if (!local) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                provider.integration.plainWords,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+
         message?.let {
             Spacer(Modifier.height(10.dp))
             Text(
                 it,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (connected) Color(0xFF34D399)
+                color = if (connected) Green
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -408,12 +805,27 @@ private fun ProviderCard(
             Text(if (showDetails) "Hide details" else "Details")
         }
         AnimatedVisibility(showDetails) {
-            Text(
-                provider.privacySummary + "\n\nKey stays encrypted on this phone, " +
-                    "never in chat, sent only to ${provider.apiHost}.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column {
+                Text(
+                    buildString {
+                        append("Cost: ${provider.freeStatus.plainWords}. ")
+                        append(provider.defaultModel?.note ?: "")
+                        append("\n\n")
+                        append(provider.privacySummary)
+                        if (provider.apiHost.isNotBlank()) {
+                            append(
+                                "\n\nYour key stays encrypted on this phone " +
+                                    "and is sent only to ${provider.apiHost}.",
+                            )
+                        }
+                        append("\n\nChecked ${provider.lastVerifiedDate}.")
+                        append("\nDocs: ${provider.docsUrl}")
+                        append("\nPricing: ${provider.pricingUrl}")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 
@@ -421,11 +833,16 @@ private fun ProviderCard(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this key?") },
-            text = { Text("Removed from this phone. Revoke it in the provider console too if you want it gone everywhere.") },
+            text = {
+                Text(
+                    "Removed from this phone. Revoke it in the provider " +
+                        "console too if you want it gone everywhere.",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch(Dispatchers.IO) {
-                        runCatching { keyStore.deleteKey(provider.providerId) }
+                        runCatching { keyStore.deleteKey(provider.keyProviderId) }
                         withContext(Dispatchers.Main) {
                             confirmDelete = false
                             connected = false
@@ -436,8 +853,235 @@ private fun ProviderCard(
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Keep") }
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("Keep")
+                }
             },
         )
+    }
+}
+
+/**
+ * Auto-routing summary in simple words: primary, next fallback, the
+ * master sequence with health/mode per step, and up/down reorder
+ * (persisted; default order preserved until the owner changes it).
+ */
+@Composable
+private fun RoutingSummary(
+    keyedIds: Set<String>,
+    routingStore: ProviderRoutingStore,
+    routingVersion: Int,
+    healthById: Map<String, app.letsdive.data.ProviderHealthEntity>,
+    requestsToday: Int,
+    selectedProviderId: String,
+    hasCloudflareAccount: Boolean,
+    onOrderChanged: () -> Unit,
+) {
+    val testPassed = remember(routingVersion) { routingStore.testPassedIds() }
+    val trialOn = remember(routingVersion) { routingStore.trialEnabledIds() }
+    val manualOrder = remember(routingVersion) { routingStore.manualOrder() }
+    val sequenceIds = if (manualOrder.isEmpty()) {
+        MasterSequence.AUTO_ORDER
+    } else {
+        manualOrder + MasterSequence.AUTO_ORDER.filter { it !in manualOrder }
+    }
+    val providers = sequenceIds.mapNotNull { ProviderRegistry.provider(it) }
+    fun ready(p: ProviderProfile): Boolean {
+        if (p.keyProviderId !in keyedIds) return false
+        if (p.providerId == "cloudflare-workers-ai" &&
+            !hasCloudflareAccount
+        ) {
+            return false
+        }
+        return app.letsdive.core.provider.Verification.autoEligible(
+            p,
+            testPassed = p.providerId in testPassed,
+            trialEnabled = p.providerId in trialOn,
+        )
+    }
+    val readyList = providers.filter { ready(it) }
+    var showOrder by remember { mutableStateOf(false) }
+
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text(
+            "Auto-routing",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            when {
+                readyList.isEmpty() ->
+                    "No AI is ready to auto-run yet. Add a key and tap " +
+                        "Test on a provider below."
+                readyList.size == 1 ->
+                    "Primary: ${readyList[0].displayName} " +
+                        "(${readyList[0].defaultModel?.displayName ?: ""}). " +
+                        "No fallback ready yet."
+                else ->
+                    "Primary: ${readyList[0].displayName} " +
+                        "(${readyList[0].defaultModel?.displayName ?: ""}). " +
+                        "Next fallback: ${readyList[1].displayName}."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Used today (selected AI): $requestsToday requests counted " +
+                "on this phone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        TextButton(onClick = { showOrder = !showOrder }) {
+            Text(if (showOrder) "Hide order" else "Show order")
+        }
+        AnimatedVisibility(showOrder) {
+            Column {
+                providers.forEachIndexed { index, p ->
+                    val health = healthById[p.providerId]
+                    val mode = Verification.of(p).plainWords
+                    val status = when {
+                        ready(p) -> "ready"
+                        p.providerId == "cloudflare-workers-ai" &&
+                            p.keyProviderId in keyedIds ->
+                            "needs account ID setup"
+                        p.keyProviderId !in keyedIds -> "no key yet"
+                        Verification.of(p) == VerificationState.TRIAL &&
+                            p.providerId !in trialOn -> "trial off"
+                        else -> "needs a successful Test"
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(9.dp).clip(CircleShape).background(
+                                if (ready(p)) Green else Amber,
+                            ),
+                        )
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(
+                                "${index + 1}. ${p.displayName}" +
+                                    if (p.providerId == selectedProviderId) {
+                                        " · selected"
+                                    } else {
+                                        ""
+                                    },
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "${p.defaultModel?.displayName ?: ""} · " +
+                                    "$mode · $status" +
+                                    (health?.lastSuccessMillis?.let {
+                                        " · last worked " +
+                                            java.text.SimpleDateFormat(
+                                                "d MMM HH:mm",
+                                                java.util.Locale.getDefault(),
+                                            ).format(java.util.Date(it))
+                                    } ?: "") +
+                                    (health?.lastErrorKind?.let {
+                                        " · last problem: $it"
+                                    } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                if (index > 0) {
+                                    val next = sequenceIds.toMutableList()
+                                    val tmp = next[index - 1]
+                                    next[index - 1] = next[index]
+                                    next[index] = tmp
+                                    routingStore.setManualOrder(next)
+                                    onOrderChanged()
+                                }
+                            },
+                            enabled = index > 0,
+                        ) { Text("↑") }
+                        TextButton(
+                            onClick = {
+                                if (index < sequenceIds.lastIndex) {
+                                    val next = sequenceIds.toMutableList()
+                                    val tmp = next[index + 1]
+                                    next[index + 1] = next[index]
+                                    next[index] = tmp
+                                    routingStore.setManualOrder(next)
+                                    onOrderChanged()
+                                }
+                            },
+                            enabled = index < sequenceIds.lastIndex,
+                        ) { Text("↓") }
+                    }
+                }
+                if (manualOrder.isNotEmpty()) {
+                    TextButton(onClick = {
+                        routingStore.clearManualOrder()
+                        onOrderChanged()
+                    }) { Text("Reset to default order") }
+                }
+                val cloudMic = remember(routingVersion) {
+                    routingStore.cloudMicEnabled()
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Cloud microphone (speech to text online)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = cloudMic,
+                        onCheckedChange = {
+                            routingStore.setCloudMicEnabled(it)
+                            onOrderChanged()
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Cloud microphone"
+                        },
+                    )
+                }
+                val cloudOcr = remember(routingVersion) {
+                    routingStore.cloudOcrEnabled()
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Cloud OCR for private documents",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = cloudOcr,
+                        onCheckedChange = {
+                            routingStore.setCloudOcrEnabled(it)
+                            onOrderChanged()
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Cloud OCR private documents"
+                        },
+                    )
+                }
+                Text(
+                    "Both off by default. Voice replies stay silent " +
+                        "until you turn them on in Voice settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "If one AI hits its limit or fails, LETSDIVE quietly " +
+                        "tries the next ready one with the same task.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
     }
 }

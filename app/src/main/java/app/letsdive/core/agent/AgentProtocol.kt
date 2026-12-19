@@ -25,7 +25,7 @@ import app.letsdive.core.provider.JsonParser
  */
 
 enum class AgentActionType {
-    TAP, LONG_PRESS, SWIPE, SCROLL, SET_TEXT, BACK, HOME, OPEN_APP,
+    TAP, LONG_PRESS, SWIPE, SCROLL, SET_TEXT, SUBMIT, BACK, HOME, OPEN_APP,
     WAIT, DONE, FAIL,
 }
 
@@ -66,54 +66,75 @@ sealed interface ActionParseResult {
 object AgentProtocol {
 
     const val SYSTEM_PROMPT: String =
-        "You are LETSDIVE, an autonomous Android agent operating the user's phone " +
-            "through accessibility. Each turn you receive the task, the current " +
-            "screen as indexed elements, and history. Reply with EXACTLY ONE JSON " +
-            "object and nothing else. Schema: " +
-            "{\"action\":\"tap|long_press|swipe|scroll|set_text|back|home|open_app|wait|done|fail\"," +
-            "\"element\":<index or null>,\"text\":<string or null>," +
-            "\"direction\":\"up|down|left|right or null\"," +
-            "\"package\":<android package or null>,\"app\":<app label or null>," +
-            "\"seconds\":<int or null>,\"caption\":\"<short user-visible step>\"," +
-            "\"reason\":\"<brief>\",\"external\":\"send|post|submit|payment|delete|publish or null\"}. " +
-            "Rules: act only on listed element indexes; never invent coordinates; " +
-            "set_text only into editable elements; declare \"external\" whenever the " +
-            "action sends, posts, submits, pays, publishes or deletes anything; " +
-            "never enter passwords, OTPs or payment details — use fail instead; " +
-            "use done with caption as the summary when the task is complete; " +
-            "use fail when blocked. One action per reply."
+        "You are LETSDIVE, operating the user's Android phone. Each turn: task, " +
+            "current screen as indexed elements [id] label (type, traits) @centre, history. " +
+            "Reply with EXACTLY ONE JSON object, nothing else. Schema: " +
+            "{\"action\":\"tap|long_press|swipe|scroll|set_text|submit|back|home|open_app|wait|done|fail\"," +
+            "\"element\":<id or null>,\"text\":<string or null>,\"direction\":\"up|down|left|right or null\"," +
+            "\"package\":<package or null>,\"app\":<app label or null>,\"seconds\":<int or null>," +
+            "\"caption\":\"<short simple-words step the user sees>\",\"reason\":\"<brief>\"," +
+            "\"external\":\"send|post|submit|payment|delete|publish or null\"}. " +
+            "Rules: use only listed ids; never invent coordinates or tap unlabelled " +
+            "elements when a labelled one exists; set_text only into editable fields, " +
+            "then use submit for the keyboard search/enter key; SEARCH FLOW: tap the " +
+            "labelled Search control first, type the exact query, submit, verify results " +
+            "show the query before opening anything; never tap random content to escape " +
+            "a screen — use back or scroll to re-find controls; if an action changed " +
+            "nothing, choose a different element or approach, do not repeat it; declare " +
+            "\"external\" whenever the action sends, posts, submits, pays, publishes or " +
+            "deletes; never enter passwords or payment details — fail instead; done with " +
+            "caption as the plain summary when complete; fail only when truly blocked. " +
+            "There is no step limit: keep going until done, blocked, or the user stops you."
 
-    /** Compact screen listing for the model. Bounded and redacted upstream. */
-    fun renderScreen(snapshot: ScreenSnapshot, maxElements: Int = 80): String {
+    /**
+     * Compact screen listing: [id] label (type, traits) @x,y. Pruned for
+     * latency: duplicates (same label+bounds) dropped, labels capped,
+     * interactive/labelled first, hard cap. Password text never present.
+     */
+    fun renderScreen(snapshot: ScreenSnapshot, maxElements: Int = 60): String {
         val sb = StringBuilder()
         sb.append("App: ").append(snapshot.packageName ?: "unknown")
-        snapshot.windowTitle?.let { sb.append(" | Window: ").append(it.take(80)) }
-        sb.append("\nKeyboard visible: ").append(snapshot.keyboardVisible)
-        if (snapshot.truncated) sb.append("\n(Note: element list truncated)")
+        snapshot.windowTitle?.let { sb.append(" | ").append(it.take(60)) }
+        if (snapshot.keyboardVisible) sb.append(" | keyboard open")
         sb.append("\nElements:")
+        val seen = HashSet<String>()
+        val candidates = snapshot.nodes
+            .filter { it.visible && it.bounds.isUsable }
+            .filter { node ->
+                val interactive = node.clickable || node.longClickable ||
+                    node.editable || node.scrollable
+                val labelled = !node.text.isNullOrBlank() ||
+                    !node.contentDescription.isNullOrBlank() ||
+                    !node.viewId.isNullOrBlank()
+                interactive || labelled
+            }
+            .sortedWith(
+                compareByDescending<app.letsdive.core.automation.NodeSnapshot> {
+                    it.editable || it.clickable
+                }.thenBy { it.bounds.top }.thenBy { it.bounds.left },
+            )
         var shown = 0
-        for (node in snapshot.nodes) {
+        for (node in candidates) {
             if (shown >= maxElements) break
-            if (!node.visible) continue
-            val interactive = node.clickable || node.longClickable ||
-                node.editable || node.scrollable
-            val labelled = !node.text.isNullOrBlank() ||
-                !node.contentDescription.isNullOrBlank()
-            if (!interactive && !labelled) continue
-            sb.append("\n[").append(node.index).append("] ")
-            sb.append(node.label.take(90).replace('\n', ' '))
+            val label = node.label.take(64).replace('\n', ' ').trim()
+            val key = label.lowercase() + "|" + node.bounds.left + "," + node.bounds.top
+            if (!seen.add(key)) continue
+            sb.append("\n[").append(node.index).append("] ").append(label)
             val traits = mutableListOf<String>()
+            node.className?.substringAfterLast('.')?.let { traits += it }
             if (node.clickable) traits += "tap"
             if (node.longClickable) traits += "long-press"
             if (node.editable) traits += "editable"
+            if (node.focused) traits += "focused"
             if (node.scrollable) traits += "scrollable"
             if (node.password) traits += "PASSWORD-never-touch"
             if (!node.enabled) traits += "disabled"
-            node.className?.substringAfterLast('.')?.let { traits += it }
-            if (traits.isNotEmpty()) sb.append(" (").append(traits.joinToString(", ")).append(")")
+            sb.append(" (").append(traits.joinToString(", ")).append(")")
+            sb.append(" @").append(node.bounds.centerX).append(",").append(node.bounds.centerY)
             shown++
         }
         if (shown == 0) sb.append("\n(no readable elements)")
+        if (candidates.size > shown) sb.append("\n(+").append(candidates.size - shown).append(" more, scroll to reveal)")
         return sb.toString()
     }
 
@@ -122,13 +143,13 @@ object AgentProtocol {
         snapshot: ScreenSnapshot,
         history: List<String>,
         step: Int,
-        stepLimit: Int,
+        stepLimit: Int = 0, // legacy; Phase 11 has no step limit
     ): String = buildString {
-        append("Task: ").append(task)
-        append("\nStep ").append(step).append(" of ").append(stepLimit).append(".")
+        append("Task: ").append(task.take(600))
+        append("\nStep ").append(step).append(" (no step limit).")
         if (history.isNotEmpty()) {
-            append("\nHistory (most recent last):")
-            history.takeLast(12).forEach { append("\n- ").append(it.take(160)) }
+            append("\nHistory (recent last):")
+            history.takeLast(8).forEach { append("\n- ").append(it.take(130)) }
         }
         append("\n\nCurrent screen:\n").append(renderScreen(snapshot))
         append("\n\nReply with one JSON action object only.")
@@ -161,6 +182,7 @@ object AgentProtocol {
             "swipe" -> AgentActionType.SWIPE
             "scroll" -> AgentActionType.SCROLL
             "set_text", "type", "input" -> AgentActionType.SET_TEXT
+            "submit", "enter", "search_submit" -> AgentActionType.SUBMIT
             "back" -> AgentActionType.BACK
             "home" -> AgentActionType.HOME
             "open_app", "open" -> AgentActionType.OPEN_APP
@@ -215,6 +237,7 @@ object AgentProtocol {
         AgentActionType.SWIPE -> "Swiping…"
         AgentActionType.SCROLL -> "Scrolling…"
         AgentActionType.SET_TEXT -> "Typing…"
+        AgentActionType.SUBMIT -> "Searching…"
         AgentActionType.BACK -> "Going back…"
         AgentActionType.HOME -> "Going home…"
         AgentActionType.OPEN_APP -> "Opening app…"

@@ -32,6 +32,9 @@
          docs/ANDROID_PERMISSIONS.md. Force-stop still blocks until the
          owner launches the app manually (Android rule). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Phase 11 voice: only while you tap the mic and speak; education
+         is shown before Android asks. Nothing records in background. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Lets the agent resolve "open <app label>" to installed launcher apps. -->
     <queries>
@@ -39,6 +42,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Speech recognition + text-to-speech discovery (Phase 11). -->
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
     <application
