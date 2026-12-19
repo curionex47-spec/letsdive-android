@@ -55,9 +55,10 @@ interface TaskDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [TaskEntity::class], version = 1, exportSchema = false)
+@Database(entities = [TaskEntity::class, ActionJournalEntity::class], version = 2, exportSchema = false)
 abstract class LetsdiveDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
+    abstract fun actionJournalDao(): ActionJournalDao
 
     companion object {
         @Volatile private var instance: LetsdiveDatabase? = null
@@ -67,7 +68,7 @@ abstract class LetsdiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 LetsdiveDatabase::class.java,
                 "letsdive.db",
-            ).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.letsdive.data.AppSettings
 import app.letsdive.data.ThemeChoice
+import app.letsdive.ui.automation.AutomationSettings
 import app.letsdive.ui.designsystem.DiveColors
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.SectionTitle
@@ -50,6 +51,7 @@ fun SettingsScreen(
     onIconOpacity: (Float) -> Unit,
     onCursorEnabled: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSelfTest: () -> Unit = {},
 ) {
     var confirmZeroSpendOff by remember { mutableStateOf(false) }
     Column(
@@ -113,10 +115,11 @@ fun SettingsScreen(
             onCursorEnabled = onCursorEnabled,
         )
 
+        AutomationSettings(settings = settings, onOpenSelfTest = onOpenSelfTest)
+
         SectionTitle("Automation & permissions")
-        StateRow(DiveColors.Amber, "Accessibility automation", detail = "Not enabled yet — Phase 3. No Accessibility service is declared in this build, so LETSDIVE cannot read or tap other apps.")
         StateRow(DiveColors.Amber, "Screen capture", detail = "Not enabled yet — Phase 4, only with Android consent. Nothing is captured.")
-        StateRow(DiveColors.Green, "Permissions in this build", detail = "Display-over-apps (only if you grant it), foreground service and notifications for the floating icon. No internet permission; no network calls. The document picker grants access only to files you choose.")
+        StateRow(DiveColors.Green, "Permissions in this build", detail = "Display-over-apps and Accessibility automation (only if you grant them in Android Settings), foreground service and notifications for the floating icon. No internet permission; no network calls. The document picker grants access only to files you choose.")
 
         SectionTitle("Providers")
         StateRow(DiveColors.Amber, "No provider connected", detail = "Provider registry and the first verified-free route arrive in Phase 5. No API keys are stored and no network calls are made.")
@@ -126,7 +129,7 @@ fun SettingsScreen(
         StateRow(DiveColors.Green, "Secrets", detail = "LETSDIVE never asks for passwords, OTPs or payment details, and never sends them to a model.")
 
         SectionTitle("About")
-        StateRow(DiveColors.Teal, "LETSDIVE 0.2.0-phase2", detail = "Phase 2: floating icon, compact control surface and demo cursor layer. Accessibility automation, screen capture and providers are not in this build.")
+        StateRow(DiveColors.Teal, "LETSDIVE 0.3.0-phase3", detail = "Phase 3: Accessibility bridge, safe basic automation with risk gating and a persisted action journal, plus an in-app self-test. Cross-app control is not yet device-proven. Screen capture and providers are not in this build.")
 
         Spacer(Modifier.height(DiveSpacing.xl))
     }

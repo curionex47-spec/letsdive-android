@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LETSDIVE</string>
+    <string name="accessibility_service_label">LETSDIVE automation</string>
+    <!-- Honest disclosure shown by Android Settings before enabling. -->
+    <string name="accessibility_service_description">When you enable this service, LETSDIVE can read the on-screen labels, text and controls of the app in front of you, and perform taps, long-presses, swipes, scrolling and text entry that its safety policy allows. Password field contents are never read or stored, and password fields are never tapped or typed into. Nothing leaves this phone: LETSDIVE has no internet permission in this build. High-risk actions always stop for your confirmation. You can turn this service off here at any time; LETSDIVE detects that immediately and stops automating.</string>
 </resources>

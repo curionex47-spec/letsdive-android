@@ -1,6 +1,6 @@
 # LETSDIVE Architecture
 
-## Shape (Phase 2)
+## Shape (Phase 3)
 
 Single Gradle module (`:app`) with package-level boundaries per spec
 §15.1. Dozens of modules now would add build complexity without benefit;
@@ -10,20 +10,23 @@ split out when a subsystem (overlay, accessibility, providers) lands.
 ```
 app.letsdive
 ├── MainActivity / LetsdiveApplication   entry + manual composition
+├── accessibility/                       Phase 3 platform layer
+│   ├── LetsdiveAccessibilityService      minimal config, debounced invalidation
+│   └── AccessibilityBridge               live state, snapshotter, executor
 ├── overlay/                             Phase 2 platform layer (Views)
 │   ├── FloatingAssistantService          FGS: icon window + panel + notification
 │   ├── CursorOverlayView                 separate non-touchable cursor layer
 │   └── OverlayPermission                 live grant check + Settings handoff
 ├── ui/                                  Compose presentation
 │   ├── designsystem/                    tokens, theme, brand mark, components
-│   ├── onboarding/  home/  tasks/  settings/
+│   ├── onboarding/  home/  tasks/  settings/  automation/ (self-test, inspect, journal)
 │   └── AppShell.kt                      onboarding gate + bottom navigation
 ├── domain/                              TaskItem, TaskStatus, AttachmentRef
 ├── data/                                Room (tasks) + DataStore (settings)
 └── core/                                pure-Kotlin policy logic, JVM-tested
     ├── zerospend/    ZeroSpendFirewall (§8.3)
     ├── risk/         RiskClassifier (§4.7)
-    ├── automation/   AutomationStateMachine (§4.5)
+    ├── automation/   state machine + semantic snapshot/selector + engine (§4.5-4.8)
     ├── project/      ProjectWorkerStateMachine (§6.1)
     └── idempotency/  IdempotencyGuard (§4.8, §6.6)
 ```
@@ -34,9 +37,11 @@ calls (there are none yet); core task logic never imports Compose.
 
 ## Persistence choice
 
-- **Room/SQLite** for tasks (spec §7.3): structured, queryable records
-  that must survive process death and later grow stage/checkpoint/action
-  journal tables. Database `letsdive.db`, schema v1, table `tasks`.
+- **Room/SQLite** for tasks and the action journal (spec §7.3, §4.5):
+  structured, queryable records that must survive process death.
+  Database `letsdive.db`, schema v2 (`tasks` + `action_journal`,
+  additive `MIGRATION_1_2`; journal rows are redacted by construction —
+  no field can hold a text payload or password contents).
   Attachments are a compact length-prefixed encoding (`AttachmentCodec`,
   unit-tested) until the file workspace phase gives them their own table.
 - **DataStore Preferences** for small typed settings: onboarding flag,
@@ -98,11 +103,47 @@ declared in the manifest) with an ongoing Pause/Stop notification.
 Grant state is checked live (`Settings.canDrawOverlays`) on start,
 resume and a 3-second watch while visible; revocation stops the service.
 
+## Accessibility bridge + automation engine (Phase 3)
+
+Clean-room implementation against spec §4 and official Android APIs; no
+reference-repository code copied (see REFERENCE_REPOS.md). Layers:
+
+- `core/automation` (pure Kotlin, JVM-tested): `NodeSnapshot`/
+  `ScreenSnapshot` semantic model with capture-time password redaction,
+  `SelectorMatcher` (view-id > description > text/class > fresh
+  coordinates; ambiguity refuses), capability detection
+  (SUPPORTED/PARTIAL/UNSUPPORTED — protected screens are reported, never
+  faked), and `AutomationEngine`, which drives the §4.5 state machine
+  over injected `ActionExecutor`/`JournalStore` ports. The engine — not
+  callers — enforces risk gating (medium confirms by default, high is
+  manual-only unless explicitly opted into point-of-action confirmation),
+  password-field refusal, idempotency (uncertain ⇒ inspect, never blind
+  retry) and postcondition verification on a re-observed screen.
+  Dispatch is never treated as success.
+- `accessibility/` (Android): `LetsdiveAccessibilityService` with minimal
+  config (window events only, retrieve-content, report-view-ids,
+  interactive-windows for keyboard detection; no touch exploration, key
+  filtering or screenshots). Events only invalidate the snapshot
+  (150 ms debounce); event payloads are never read. Snapshots are bounded
+  (400 nodes / depth 40, truncation reported) and redacted at capture.
+  `AccessibilityActionExecutor` re-resolves the live node on a fresh tree,
+  prefers semantic actions (click/long-click/scroll/set-text), and uses
+  bounds-validated gesture dispatch only as fallback. Enabled state is
+  checked live against Android's enabled-services list plus the service
+  connection; revocation stops automation immediately.
+- Journal: intent persisted to Room before execution, every transition
+  updated, outcome + verification recorded — action history survives
+  process death (Phase 3 exit criterion, by construction; device check
+  in README step 6).
+- Controlled validation: Settings → Automation self-test runs tap +
+  set-text + a medium-risk confirmation step inside LETSDIVE's own UI
+  through the real engine. Inspect-current-screen is read-only.
+  Cross-app automation in ordinary apps is implemented behind the same
+  engine but is **NOT device-proven** until the owner pass.
+
 ## Phase boundaries (what is NOT here)
 
-No AccessibilityService, MediaProjection, provider adapter, network
-stack or analytics SDK exists in this build. The cursor primitives are
-demo-driven and labelled as such; nothing reads, taps or captures other
-apps. The state machines and firewall in `core/` remain policy
-foundations with unit tests; they do not execute actions. Later phases
-plug platform services behind interfaces that drive these machines.
+No MediaProjection/screen capture, provider adapter, network stack or
+analytics SDK exists in this build. The cursor primitives remain
+demo-driven and labelled as such. Vision fallback, app adapters and the
+Project Worker loop arrive in Phases 4-7.

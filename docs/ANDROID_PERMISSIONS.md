@@ -1,6 +1,6 @@
 # Android permissions — purpose, behaviour, revocation
 
-Last updated: 2026-12-19 (Phase 2). Rule (spec §4.2): request only what
+Last updated: 2026-12-19 (Phase 3). Rule (spec §4.2): request only what
 an enabled feature needs, explain before asking, re-check grant state
 live, and keep the app fully usable when access is denied or revoked.
 
@@ -13,6 +13,19 @@ live, and keep the app fully usable when access is denied or revoked.
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Required type permission for `foregroundServiceType="specialUse"` when targeting Android 14+ / targetSdk 36; no narrower type covers a user-enabled assistant overlay. Subtype explanation is declared in the manifest property. | Manifest declaration | n/a (install-time). |
 | `POST_NOTIFICATIONS` | Show the ongoing foreground-service notification with Pause/Resume and Stop while the icon is on screen | Runtime request (Android 13+) at the moment the owner enables the icon, with the reason stated in Settings copy | Icon still works; Android may hide the ongoing notification from the drawer (it remains in the foreground-service task manager). Pause/Stop stay available in the panel and Settings. |
 
+| Accessibility service (`LetsdiveAccessibilityService`, bound only by the system via `BIND_ACCESSIBILITY_SERVICE`) | Read the semantic UI tree of the foreground app and perform policy-approved taps/long-presses/swipes/scrolls/text entry (Prompt Phase 3, §4) | Owner enables "LETSDIVE automation" in Android Settings → Accessibility, reached only after the in-app disclosure (Settings → Full Autopilot readiness). Android shows its own warning; LETSDIVE cannot enable it programmatically. | Automation refuses honestly (service-unavailable/blocked states, journalled); inspect/self-test report BLOCKED; every other feature works. Revocation is detected live (enabled-list check + service unbind) and automation stops immediately. |
+
+Accessibility configuration is deliberately minimal
+(`res/xml/accessibility_service_config.xml`): window state/content events
+only, `canRetrieveWindowContent`, `flagReportViewIds` (stable selectors),
+`flagRetrieveInteractiveWindows` (keyboard detection), 100 ms notification
+timeout. **Not requested:** touch-exploration mode, key-event filtering,
+include-not-important-views, screenshot capability. Event payloads are
+never read — events only invalidate the snapshot (150 ms debounce).
+Password field contents are dropped at capture, never displayed, stored
+or journalled, and password fields are never acted on. Screen content
+never leaves the device: there is no INTERNET permission.
+
 Plus the AndroidX signature permission
 `app.letsdive.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, added by
 AndroidX libraries; it grants nothing to other apps.
@@ -21,8 +34,6 @@ AndroidX libraries; it grants nothing to other apps.
 
 - `INTERNET` — no network calls in this build; providers arrive in
   Phase 5 with the Zero-Spend Firewall in front of them.
-- Accessibility service — Phase 3, with its own education and disclosure.
-  Until then LETSDIVE cannot read or tap other apps, and says so in-app.
 - MediaProjection / screen capture — Phase 4, per-session Android consent.
 - Microphone — voice is optional and later; silent mode is the default.
 - Broad storage — the Storage Access Framework document picker grants
@@ -37,5 +48,9 @@ AndroidX libraries; it grants nothing to other apps.
 - Ongoing notification: Pause/Resume, Stop.
 - Android Settings → Apps → LETSDIVE → "Display over other apps": revoke
   at any time; LETSDIVE detects the loss and stops the overlay service.
+- Android Settings → Accessibility → LETSDIVE automation: turn off at any
+  time; LETSDIVE detects the loss live and stops automating. The action
+  journal (Settings → Action journal) shows every attempt, including
+  refusals, with risk level and verification result.
 - Position: drag the icon; it docks to the nearest edge and the position
   (edge + vertical fraction) persists across rotation and restart.

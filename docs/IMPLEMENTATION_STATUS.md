@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (Phase 2 milestone, local staging build; Phase 0/1 pushed at `cab746e`)
+Last updated: 2026-12-19 (Phase 3 milestone, local staging build; Phase 2 pushed at `f8b1215` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -23,14 +23,68 @@ Last updated: 2026-12-19 (Phase 2 milestone, local staging build; Phase 0/1 push
 |---|---|---|---|
 | Brand, design system, app shell | part of Phase 1 | Phase 1 | **Done (this build)** |
 | Floating icon + cursor overlay | part of Phase 1 | Phase 2 | **Done in staging (this build); device test NOT RUN** |
-| Accessibility automation | Phase 2 | Phase 3 | Not started |
+| Accessibility automation | Phase 2 | Phase 3 | **Done in staging (this build); device test NOT RUN** |
 | Screen observation | later | Phase 4 | Not started |
 | Providers + Zero-Spend enforcement | later | Phase 5 | Policy logic + tests only; no provider |
 | LETSDIVE_HOME / memory | later | Phase 6 | Room/DataStore foundation only |
 | Project Worker | later | Phase 7 | State machine + tests only |
 
 Execution order follows the prompt (brand/shell first, overlay next),
-which satisfies both documents. Phase 2 completes Roadmap Phase 1.
+which satisfies both documents. Phase 2 completes Roadmap Phase 1;
+Phase 3 is Roadmap Phase 2.
+
+## Done in Phase 3 (2026-12-19, staging, not yet pushed)
+
+- AccessibilityService, clean-room, minimal config (window state/content
+  events only, retrieve-window-content, flagReportViewIds,
+  flagRetrieveInteractiveWindows for keyboard detection; no touch
+  exploration, key filtering, include-not-important-views or screenshot
+  capability). Honest disclosure in Android Settings description and
+  in-app before the `ACTION_ACCESSIBILITY_SETTINGS` handoff; live
+  enabled-state detection (Android enabled-services list + connection
+  state, re-checked on resume and every 2 s in Settings); revocation
+  stops automation and is reported honestly.
+- Semantic node snapshots (text/description/class/bounds/clickable/
+  editable/enabled/focused/view-id), package/window context, keyboard
+  visibility, 150 ms debounced event invalidation (event payloads never
+  read), bounded tree (400 nodes/depth 40, truncation reported),
+  capability detection SUPPORTED/PARTIAL/UNSUPPORTED.
+- Password contents dropped at capture, never displayed/stored/
+  journalled; password fields never acted on (engine + executor checks).
+- Automation engine over testable ports: selector policy
+  (view-id > description > text/class > fresh coordinates), ambiguity
+  refusal, tap/long-press/swipe/scroll/set-text via semantic actions
+  with bounds-validated gesture fallback, existing state machine +
+  RiskClassifier (medium confirms by default, high manual-only unless
+  explicitly opted into point-of-action confirmation) + IdempotencyGuard
+  (uncertain ⇒ inspect, never blind retry), postcondition verification
+  on re-observed screens (dispatch != success).
+- Redacted action journal in Room: schema v2 with additive
+  `MIGRATION_1_2`, intent persisted before execution, transitions and
+  verification recorded; history survives process death by construction.
+- Full Autopilot readiness checklist (live overlay/accessibility/
+  notification/zero-spend/silent states + last-verified time),
+  read-only inspect-current-screen, action journal viewer, and a
+  controlled self-test inside LETSDIVE's own UI (tap + set-text +
+  medium-risk confirmation step) through the real engine.
+- Version bumped to versionCode 3 / `0.3.0-phase3`.
+
+### Phase 3 evidence (local staging, 2026-12-19)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Compile (main + unit tests) | PASS | `compileDebugUnitTestKotlin` BUILD SUCCESSFUL (2 deprecation warnings: `AccessibilityNodeInfo.obtain`, pre-existing `Icons.Filled.List`) |
+| Unit tests (63) | PASS | Direct JUnitCore run: `OK (63 tests)` — 45 prior + 18 new (selector/ambiguity/redaction/capability, engine risk gating/uncertain/journal). One initial failure found/fixed in the new password-target test setup (62/63 → 63/63) |
+| `testDebugUnitTest` via Gradle executor | BLOCKED (sandbox) | Same localhost-TCP worker limitation as Phases 1-2; CI runs it normally |
+| Lint | PASS | `lintDebug` BUILD SUCCESSFUL; 0 errors, 1 warning (pre-existing ObsoleteSdkInt on `mipmap-anydpi-v26`; one new ModifierParameter warning found and fixed) |
+| Debug APK | PASS | `assembleDebug` BUILD SUCCESSFUL; 12,516,580 bytes, SHA-256 `69c8858e131236085331076e1fa387c638ead01e4ae7f99ae7e3cf00928afa1b` |
+| APK metadata | PASS | aapt2: `app.letsdive`, versionCode 3, `0.3.0-phase3`, minSdk 26, targetSdk 36 |
+| APK permissions/services | PASS | Permissions unchanged (SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE, POST_NOTIFICATIONS + AndroidX signature). No INTERNET. Accessibility service present in manifest dump: exported, `BIND_ACCESSIBILITY_SERVICE`, meta-data config resource |
+| Room migration v1→v2 on device | NOT RUN | Additive SQL reviewed; needs owner upgrade install (README step 6) |
+| Self-test / inspect / revocation on Realme 15T | NOT RUN | Owner procedure in README step 6 |
+| Cross-app automation in ordinary apps | NOT RUN | Implemented behind the same engine; explicitly not claimed proven until device pass |
+| GitHub Actions run | NOT RUN | Workflow push still blocked (403, App lacks workflows permission) |
+
 
 ## Done in Phase 2 (2026-12-19, staging, not yet pushed)
 
@@ -139,9 +193,11 @@ build output, excluded from version control.
 
 ## Known limitations
 
-- Tasks are stored, not executed. No Accessibility, screen capture,
-  provider, voice or workspace browser in this build. The cursor is
-  demo-driven only and labelled as such in-app and on-overlay.
+- Tasks are stored, not executed by the Project Worker yet. No screen
+  capture, provider, voice or workspace browser in this build. The
+  cursor is demo-driven only and labelled as such in-app and on-overlay.
+  Accessibility automation exists but cross-app control is not yet
+  device-proven; the self-test validates only LETSDIVE's own screen.
 - `applicationId` `app.letsdive` is a placeholder pending final store
   identity confirmation.
 - Attachment contents are inventoried, not inspected/scanned.
@@ -151,7 +207,9 @@ build output, excluded from version control.
 
 ## Next concrete step
 
-Push Phase 2 to `muse/phase-0-1-shell` after review; owner installs on
-the Realme 15T and runs README step 5 (overlay grant/drag/dock/panel/
-demo/revoke + rotation/restart restore, record Android version). Then
-Prompt Phase 3 (Accessibility bridge) with its own consent flow.
+Push Phase 3 to `muse/phase-0-1-shell` after review; owner installs on
+the Realme 15T and runs README step 6 (enable Accessibility, inspect,
+self-test incl. declining the medium-risk confirmation, journal
+persistence across force-stop, revocation honesty), then a read-only
+inspect in an ordinary app. Then Prompt Phase 4 (screen observation)
+only after the Phase 3 device gate is honestly assessed.

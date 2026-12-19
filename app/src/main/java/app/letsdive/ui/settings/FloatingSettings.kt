@@ -115,8 +115,8 @@ fun FloatingSettings(
         },
         detail = "A tiny LETSDIVE icon over other apps. Tap it for a compact " +
             "control surface; drag it to move; it docks to the nearest edge. " +
-            "It cannot read or tap other apps — that needs later phases and " +
-            "separate Android consent.",
+            "The icon itself cannot read or tap other apps; automation is " +
+            "the separate Accessibility service below, with its own consent.",
     )
     SwitchRow(
         title = "Show floating icon",
@@ -177,8 +177,7 @@ fun FloatingSettings(
         title = "Show action cursor",
         detail = "A separate pointer layer shown only while an action is " +
             "being visualised, then it fades away. In this phase it is " +
-            "driven only by the labelled demo below — LETSDIVE cannot yet " +
-            "tap or control other apps.",
+            "driven only by the labelled demo below in this phase.",
         checked = settings.cursorEnabled,
         onCheckedChange = onCursorEnabled,
     )

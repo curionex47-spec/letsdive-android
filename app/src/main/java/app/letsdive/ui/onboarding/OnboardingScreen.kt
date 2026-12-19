@@ -70,7 +70,7 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(DiveSpacing.sm))
         StateRow(DiveColors.Amber, "Display over other apps", detail = "For the small floating assistant icon. Only after you enable it (Phase 2).")
-        StateRow(DiveColors.Amber, "Accessibility service", detail = "To read supported app screens and perform taps you approve (Phase 3).")
+        StateRow(DiveColors.Amber, "Accessibility service", detail = "To read supported app screens and perform policy-approved taps. Explained and enabled only from Settings, never here. Password fields are never read or acted on.")
         StateRow(DiveColors.Amber, "Screen capture", detail = "Only with Android's consent prompt, only when semantic reading is not enough (Phase 4).")
         Text(
             "LETSDIVE cannot bypass Android permission prompts, biometrics, MFA or CAPTCHAs, " +

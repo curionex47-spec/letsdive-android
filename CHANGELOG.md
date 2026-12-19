@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.0-phase3 — Accessibility bridge + safe basic automation (2026-12-19)
+
+- Accessibility service with minimal config (window events only,
+  retrieve-content, report-view-ids, interactive windows; no touch
+  exploration, key filtering or screenshots), honest Android Settings
+  disclosure, in-app education before handoff, live enabled-state
+  detection, graceful revocation handling.
+- Semantic node snapshots (text/description/class/bounds/flags/view-id),
+  event-driven debounced invalidation, capability detection
+  (SUPPORTED/PARTIAL/UNSUPPORTED — protected screens reported, not faked).
+- Password contents dropped at capture, never displayed/stored/
+  journalled; password fields never acted on.
+- Automation engine: selector policy (view-id > description > text >
+  fresh coordinates), ambiguity refusal, tap/long-press/swipe/scroll/
+  set-text via semantic actions with bounds-validated gesture fallback,
+  risk gating (medium confirms by default, high manual-only by default),
+  idempotency with uncertain-outcome inspection, postcondition
+  verification on re-observed screens.
+- Redacted action journal in Room (schema v2, additive migration from
+  v1) — intent persisted before execution, history survives restart.
+- Full Autopilot readiness checklist with live overlay/accessibility/
+  notification/zero-spend/silent states; read-only screen inspect;
+  controlled in-app self-test (tap + type + medium-risk confirmation).
+- Not device-proven yet: cross-app automation on the Realme 15T
+  (README step 6). Not in this build: screen capture, providers,
+  Project Worker execution, LETSDIVE_HOME workspace.
+
 ## 0.2.0-phase2 — Floating icon + cursor overlay (2026-12-19)
 
 - Floating assistant foreground service (`specialUse` type for

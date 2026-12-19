@@ -26,6 +26,7 @@ import app.letsdive.domain.TaskItem
 import app.letsdive.domain.TaskStatus
 import app.letsdive.ui.designsystem.LocalMotionTokens
 import app.letsdive.ui.home.HomeScreen
+import app.letsdive.ui.automation.SelfTestScreen
 import app.letsdive.ui.onboarding.OnboardingScreen
 import app.letsdive.ui.settings.SettingsScreen
 import app.letsdive.ui.tasks.TaskDetailScreen
@@ -67,6 +68,7 @@ fun AppShell(
 
     var destination by remember { mutableStateOf(Destination.HOME) }
     var openTaskId by remember { mutableStateOf<Long?>(null) }
+    var showSelfTest by remember { mutableStateOf(false) }
     val motion = LocalMotionTokens.current
 
     Scaffold(
@@ -75,7 +77,7 @@ fun AppShell(
                 Destination.entries.forEach { dest ->
                     NavigationBarItem(
                         selected = destination == dest && openTaskId == null,
-                        onClick = { destination = dest; openTaskId = null },
+                        onClick = { destination = dest; openTaskId = null; showSelfTest = false },
                         icon = { Icon(dest.icon, contentDescription = dest.label) },
                         label = { Text(dest.label) },
                     )
@@ -85,7 +87,12 @@ fun AppShell(
     ) { padding ->
         val contentModifier = Modifier.padding(padding)
         val taskId = openTaskId
-        if (taskId != null) {
+        if (showSelfTest) {
+            SelfTestScreen(
+                onBack = { showSelfTest = false },
+                modifier = contentModifier,
+            )
+        } else if (taskId != null) {
             val task = tasks?.firstOrNull { it.id == taskId }
             TaskDetailScreen(
                 task = task,
@@ -130,6 +137,7 @@ fun AppShell(
                         onIconSizeDp = onIconSizeDp,
                         onIconOpacity = onIconOpacity,
                         onCursorEnabled = onCursorEnabled,
+                        onOpenSelfTest = { showSelfTest = true },
                         modifier = contentModifier,
                     )
                 }

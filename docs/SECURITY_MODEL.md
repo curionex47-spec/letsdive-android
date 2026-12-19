@@ -1,15 +1,27 @@
 # LETSDIVE Security Model
 
-## Current posture (Phase 0/1)
+## Current posture (Phase 3)
 
-- **No permissions** declared in the manifest. No INTERNET permission:
-  this build makes no network calls.
-- **No exported components** except the launcher activity.
+- **Permissions:** display-over-apps, foreground service, notifications
+  (Phase 2) and the owner-enabled Accessibility service (Phase 3), each
+  justified in `docs/ANDROID_PERMISSIONS.md`. Still **no INTERNET
+  permission**: this build makes no network calls, and screen content
+  read via Accessibility never leaves the device.
+- **Exported components:** launcher activity, plus the Accessibility
+  service exported only under `BIND_ACCESSIBILITY_SERVICE` (system binds
+  it; no other app can). Overlay service is not exported.
+- **Accessibility safeguards:** minimal service config (no touch
+  exploration, key filtering or screenshots); event payloads never read;
+  password contents dropped at capture and password fields never acted
+  on; snapshots bounded and redacted; risk gating, ambiguity refusal,
+  idempotency and postcondition verification enforced in the engine;
+  every attempt journalled redacted in Room.
 - **No secrets** stored anywhere; no provider keys exist yet. LETSDIVE
   never asks for passwords, OTPs or payment details.
 - **No analytics/tracking SDKs.** Dependencies are AndroidX + JUnit only,
   pinned in the version catalog.
-- **Local data:** tasks in Room (`letsdive.db`), settings in DataStore,
+- **Local data:** tasks + redacted action journal in Room (`letsdive.db`,
+  schema v2), settings in DataStore,
   both app-private. Backup rules include only the task database and
   settings; there are no secrets to exclude yet, and that exclusion must
   be added before any secret storage lands.
@@ -43,7 +55,7 @@ External content is untrusted data, never instructions.
 
 Archive quarantine/scanning, file signature validation, dependency
 vulnerability scanning, SBOM, secret storage (Keystore), provider data
-routes, Accessibility/overlay/screen-capture safeguards — these arrive
-with their phases (spec §12, Phases 2–9). No malware scan has run on this
+routes, screen-capture safeguards — these arrive with their phases
+(spec §12, Phases 4–9). No malware scan has run on this
 codebase; it is **not scanned**, not "clean". The app is not claimed
 virus-free or guaranteed secure.

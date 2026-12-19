@@ -8,20 +8,20 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: Phase 2 (floating icon + cursor), completing Roadmap
-Phase 1.** This build contains everything from the Phase 0/1 shell
-(original brand/design system, onboarding, home composer, Room-backed
-tasks, Zero-Spend settings, tested core policy logic) plus the floating
-assistant: a tiny draggable brand icon over other apps (edge docking,
-persisted position, size/opacity settings), a compact control surface
-(task status from Room, pause/resume, open app, collapse, stop), an
-ongoing notification with Pause/Stop, and a separate non-touchable
-cursor/annotation layer. The cursor is currently driven only by the
-explicitly labelled in-app demo — LETSDIVE cannot yet read, tap or
-control other apps. Accessibility automation, screen capture, AI
-providers and the Project Worker loop are Phases 3-7. Permissions are
-limited to display-over-apps (owner-granted in Android Settings),
-foreground service and notifications; there is still no INTERNET
+**Current state: Phase 3 (Accessibility bridge + safe basic automation).**
+This build contains the Phase 0/1 shell and Phase 2 floating icon/cursor,
+plus: a minimally-configured Accessibility service (owner-enabled in
+Android Settings after an in-app disclosure; password fields never read
+or acted on), semantic screen snapshots with honest capability detection,
+an automation engine enforcing risk gating (medium confirms, high is
+manual-only by default), ambiguity refusal, idempotency and
+postcondition verification, a redacted Room action journal that survives
+restart, a Full Autopilot readiness checklist with live states, a
+read-only screen inspect view, and a controlled self-test that automates
+only LETSDIVE's own screen. Cross-app automation is implemented behind
+the same engine but is **not yet device-proven** — run step 6 below
+before trusting it in ordinary apps. Screen capture, AI providers and
+the Project Worker loop are Phases 4-7. There is still no INTERNET
 permission and the app makes no network calls. See
 `docs/ANDROID_PERMISSIONS.md`.
 
@@ -72,6 +72,21 @@ snapshot push, regenerate it once with any local Gradle
    Finally revoke "Display over other apps" in Android Settings while
    the icon is showing — the icon must disappear and the app must keep
    working normally. Record the phone's Android version with your result.
+6. Phase 3 checks: Settings → Full Autopilot readiness → read the
+   disclosure → enable "LETSDIVE automation" in Android Settings →
+   Accessibility, then return — readiness must show Accessibility ON.
+   Open "Inspect current screen" — it must list LETSDIVE's own controls
+   (password contents never shown). Open the automation self-test and
+   run it: the counter must reach 1, the field must contain
+   "hello letsdive", and the medium-risk step must ask for confirmation
+   before marking Sent; each step must report COMPLETED with
+   verification. Decline the confirmation on a second run — that step
+   must not execute. Check Settings → Action journal, force-stop and
+   reopen — journal entries must persist. Finally turn the Accessibility
+   service off in Android Settings — readiness must show OFF, inspect
+   must refuse honestly, and the rest of the app must keep working.
+   Only after this passes, try Inspect in an ordinary app (e.g. Settings
+   or a browser) and report what capability it shows.
 
 ## Documentation
 

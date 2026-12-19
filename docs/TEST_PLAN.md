@@ -2,9 +2,12 @@
 
 ## Pyramid (spec §17.1)
 
-- **Pure unit tests (JVM)** — the Phase 1 core: Zero-Spend decisions,
-  risk classification, both state machines (including illegal-transition
-  rejection), idempotency guard, attachment codec. Run:
+- **Pure unit tests (JVM)** — Zero-Spend decisions, risk classification,
+  both state machines (including illegal-transition rejection),
+  idempotency guard, attachment codec, overlay logic, and (Phase 3)
+  selector matching/ambiguity refusal, password redaction, capability
+  detection, and the automation engine end-to-end against fakes (risk
+  gating, uncertain outcomes, journal redaction). Run:
   `./gradlew testDebugUnitTest`.
 - **Lint** — `./gradlew lintDebug` (abortOnError).
 - **Build** — `./gradlew assembleDebug`; record APK path, size, SHA-256.
@@ -36,3 +39,17 @@
 After each major change: focused unit tests, lint, build, diff review,
 previous milestone still works, status docs updated. Never merge a change
 that breaks onboarding, task history or app startup.
+
+## Phase 3 acceptance matrix
+
+| Area | Evidence required | Status |
+|---|---|---|
+| Accessibility declaration | Minimal config XML, BIND_ACCESSIBILITY_SERVICE, honest description | Inspectable in manifest/config/strings |
+| Semantic snapshot | Node model + redaction + capability unit tests | Unit tests |
+| Selector policy | Priority + ambiguity refusal + stale-coordinate refusal tests | Unit tests |
+| Risk gating | Medium confirms, high manual-only, declined = no dispatch | Unit tests (fake executor) |
+| Verification | Dispatch != success; uncertain never auto-retried | Unit tests |
+| Journal | Room v2 + migration; intent-first; redacted rows | Code + unit tests; device persistence NOT RUN |
+| Self-test workflow | Tap/type/confirm inside LETSDIVE UI on device | NOT RUN (README step 6) |
+| Cross-app automation | Reversible workflows in ordinary apps on Realme 15T | NOT RUN — not claimed proven |
+| Revocation | Disable service → honest refusal, app usable | NOT RUN (README step 6) |
