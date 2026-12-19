@@ -1,0 +1,112 @@
+# LETSDIVE Implementation Status
+
+Last updated: 2026-12-19 (Phase 0/1 milestone, local staging build)
+
+## Provenance
+
+- Repository: `curionex47-spec/letsdive-android` (private), confirmed by
+  the owner 2026-12-19. Baseline `baseline/phase-0` and feature branch
+  `muse/phase-0-1-shell` created from initial commit `ae93afd…`; `main`
+  untouched. This milestone was prepared in local staging for review
+  before snapshot push; no GitHub writes were made by the staging agent.
+- Specification: Ultra Master Execution Prompt v1 (1,917 lines).
+- Roadmap: `docs/LETSDIVE_MASTER_ROADMAP_V6.md` is a **verbatim
+  byte-identical copy** of the owner-supplied
+  `LETSDIVE_Master_Roadmap_v6.txt` (784 lines, SHA-256
+  `7e228d5129c83dc3679d26c684c7f8850dc004b2c83dd5eec8dc6106feb35b3b`,
+  verified by hash after copying; provenance recorded here, not by
+  editing the roadmap).
+
+## Phase numbering mapping (roadmap vs prompt)
+
+| Work | Roadmap v6 | Prompt | This milestone |
+|---|---|---|---|
+| Brand, design system, app shell | part of Phase 1 | Phase 1 | **Done (this build)** |
+| Floating icon + cursor overlay | part of Phase 1 | Phase 2 | NOT done — next milestone |
+| Accessibility automation | Phase 2 | Phase 3 | Not started |
+| Screen observation | later | Phase 4 | Not started |
+| Providers + Zero-Spend enforcement | later | Phase 5 | Policy logic + tests only; no provider |
+| LETSDIVE_HOME / memory | later | Phase 6 | Room/DataStore foundation only |
+| Project Worker | later | Phase 7 | State machine + tests only |
+
+Execution order follows the prompt (brand/shell first, overlay next),
+which satisfies both documents. The floating overlay is **not** claimed
+done in this milestone.
+
+## Done in this milestone
+
+- Original logo (3 concepts evaluated, route/dive mark chosen), SVG
+  sources, adaptive + monochrome launcher icons, `docs/BRAND_GUIDE.md`.
+- Design tokens: light/dark color schemes, type scale, spacing, motion
+  tokens with reduced-motion setting.
+- Onboarding with permission education; requests no permissions.
+- Home composer with SAF document-picker attachments (inventory only:
+  name/type/size, persistable URI permission, contents not inspected).
+- Tasks list/search/detail backed by Room; pause/resume/delete with
+  confirmation; empty/loading/error/no-match states.
+- Settings: theme (System/Light/Dark), Zero-Spend ON default with
+  confirmation to disable, Silent mode default, reduced motion, honest
+  future-phase categories.
+- Core logic (pure Kotlin): Zero-Spend Firewall, risk classifier,
+  automation state machine, project-worker state machine, idempotency
+  guard, attachment codec.
+- Lean GitHub Actions workflow (manual + main/feature/muse pushes,
+  JDK 17, Gradle cache, tests + lint + assembleDebug, APK artifact,
+  7-day retention, cancel-in-progress, $0 spending-limit caution).
+- Docs: README, PROJECT_RULES, ARCHITECTURE, UI_UX_SPEC, BRAND_GUIDE,
+  SECURITY_MODEL, TEST_PLAN, REPOSITORY_RECONNAISSANCE, ROADMAP (verbatim),
+  CHANGELOG, this file.
+
+## Evidence (local staging, 2026-12-19)
+
+Toolchain installed under staging only (nothing system-wide):
+Temurin JDK 17.0.21.1+2 (SHA-256 verified against Adoptium),
+Gradle 8.13 (SHA-256 verified against services.gradle.org),
+Android SDK platform 36 + build-tools 35.0.0 + platform-tools from
+official dl.google.com zips. AGP 8.13.2 / Kotlin 2.2.21 /
+Compose BOM 2025.12.01 / compileSdk 36 / targetSdk 36 / minSdk 26
+(rationale in `docs/ARCHITECTURE.md`).
+
+Sandbox note: this environment intercepts TCP from Java processes, so
+Gradle could not reach Google Maven/Maven Central or its own daemon.
+Workarounds used **locally only** (not in project files): in-process
+Gradle execution, and a file Maven repository populated by curl from the
+official registries, consumed offline via a local init script. CI and
+normal machines need none of this.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Main + unit-test Kotlin compile (incl. KSP/Room, Compose) | PASS | `compileDebugUnitTestKotlin` BUILD SUCCESSFUL |
+| Unit tests (35) | PASS | Direct JUnitCore run of the Gradle-compiled test classes: `OK (35 tests)`. One real bug found and fixed first (attachment codec newline handling; initially 34/35). |
+| `testDebugUnitTest` via Gradle executor | BLOCKED (sandbox) | Gradle Test Executor worker cannot connect back over localhost TCP in this sandbox (`resultProcessor is null` / worker exit 1). Tests themselves pass as above; CI runs the Gradle task normally. |
+| Lint | PASS | `lintDebug` BUILD SUCCESSFUL; 0 errors, 1 warning (ObsoleteSdkInt on `mipmap-anydpi-v26`, which is required for adaptive icons — merging it breaks resource linking, verified) |
+| Debug APK | PASS | `assembleDebug` BUILD SUCCESSFUL; `app-debug.apk` (size/hash below) |
+| APK metadata | PASS | aapt2: package `app.letsdive`, versionCode 1, versionName `0.1.0-phase1`, minSdk 26, targetSdk 36, compileSdk 36, label LETSDIVE |
+| APK permissions | PASS | Only the AndroidX `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; no INTERNET, overlay, accessibility or capture permission |
+| GitHub Actions run | NOT RUN | Workflow committed in staging; runs after push, owner-triggered/verified |
+| Realme 15T install/device test | NOT RUN | Owner procedure in README; device Android version/RAM still to confirm |
+| TalkBack / large-font / visual inspection on device | NOT RUN | Semantics implemented; needs device pass |
+| Malware/dependency scan | NOT RUN | Not scanned — not claimed clean (see SECURITY_MODEL) |
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`, 12,767,780 bytes,
+SHA-256 `9aa91caa624550b73cfecf978dcde34369eae1722d1c9c12c55820f1790ec0bb`
+(local staging build; CI rebuild will differ in hash). The APK is a
+build output, excluded from version control.
+
+## Known limitations
+
+- Tasks are stored, not executed. No overlay, Accessibility, screen
+  capture, provider, voice or workspace browser in this build.
+- `applicationId` `app.letsdive` is a placeholder pending final store
+  identity confirmation.
+- Attachment contents are inventoried, not inspected/scanned.
+- Gradle wrapper jar is binary and cannot travel through a text snapshot
+  push; CI regenerates it if absent (documented in ARCHITECTURE.md).
+- Release signing/minification not configured (Phase 9).
+
+## Next concrete step
+
+After owner review and snapshot push to `muse/phase-0-1-shell`: trigger
+the Actions workflow, install the APK on the Realme 15T, run the README
+device checks, then start Prompt Phase 2 (floating icon + cursor) with
+permission education — completing Roadmap Phase 1.

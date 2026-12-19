@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LETSDIVE mark (original): a route travels, bends and dives to a target
+  ring. Geometry matches docs/brand/letsdive-mark.svg and BrandMark.kt.
+  Kept inside the adaptive-icon safe zone (centre 66 of 108).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Route -->
+    <path
+        android:pathData="M38,40 L56,40 C66,40 66,50 66,58"
+        android:strokeColor="#F7F5F0"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent" />
+    <!-- Start dot (intent) -->
+    <path
+        android:pathData="M38,35.6 a4.4,4.4 0 1,0 0.01,0 Z"
+        android:fillColor="#35B6C2" />
+    <!-- Target ring (completion) -->
+    <path
+        android:pathData="M66,61.5 a8,8 0 1,0 0.01,0 Z"
+        android:strokeColor="#35B6C2"
+        android:strokeWidth="6.4"
+        android:fillColor="@android:color/transparent" />
+</vector>
