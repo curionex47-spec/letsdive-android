@@ -10,7 +10,7 @@ import org.junit.Test
 class SkillCoreTest {
 
     @Test fun builtInsAreValidAndUsable() {
-        assertEquals(18, BuiltInSkills.all.size)
+        assertEquals(82, BuiltInSkills.all.size)
         BuiltInSkills.all.forEach {
             assertTrue(it.id, SkillValidator.validate(it).isEmpty())
             assertTrue(it.usable)
@@ -37,7 +37,7 @@ class SkillCoreTest {
     @Test fun packRoundTripQuarantinesAndTamperRejected() {
         val pack = SkillPack.export(BuiltInSkills.all)
         val imported = SkillPack.import(pack).getOrThrow()
-        assertEquals(18, imported.size)
+        assertEquals(82, imported.size)
         assertTrue(imported.all { it.trust == SkillTrust.QUARANTINED })
         assertEquals(BuiltInSkills.all[0].steps, imported[0].steps)
         val tampered = pack.replace("Open app", "Open evil")

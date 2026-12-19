@@ -52,7 +52,16 @@ import app.letsdive.core.local.DispatchDecision
 import app.letsdive.core.local.EngineStateResolver
 import app.letsdive.core.local.LocalCapability
 import app.letsdive.core.local.LocalRouter
+import app.letsdive.core.skills.IntentClassifier
 import app.letsdive.core.skills.SkillMatcher
+import app.letsdive.core.skills.SkillSelector
+import app.letsdive.core.skills.WorkflowPlanner
+import app.letsdive.core.workflow.ActivityEvent
+import app.letsdive.core.workflow.ActivityKind
+import app.letsdive.core.workflow.TodoEngine
+import app.letsdive.core.workflow.TodoItem
+import app.letsdive.core.workflow.TodoState
+import app.letsdive.data.ActivityRepository
 import app.letsdive.core.agent.SkillContext
 import app.letsdive.core.ui.ExplainGate
 import app.letsdive.core.ui.AssistantMode
@@ -607,6 +616,13 @@ object AgentRunner {
                 // Sibling emits full bubble text, e.g. "Switching to Gemini…".
                 if (!message.isNullOrBlank() && isRunning) {
                     captionWithNarration(context, message)
+                    runCatching {
+                        ActivityRepository(LetsdiveDatabase.get(context).activityDao())
+                            .record(ActivityEvent(taskId = runId, kind = ActivityKind.PROVIDER_SWITCHED,
+                                title = message, detail = "Task, todo and progress kept; resuming same step.",
+                                providerId = settings.selectedProviderId,
+                                atMillis = System.currentTimeMillis()))
+                    }
                 }
             }
         }
@@ -644,11 +660,49 @@ object AgentRunner {
         val allSkills = runCatching {
             SkillRepository(LetsdiveDatabase.get(context).skillDao()).all()
         }.getOrDefault(emptyList())
-        val skillContext = SkillMatcher.match(task, allSkills)
-            ?.let { SkillMatcher.promptBlock(it) } ?: ""
+        val interpretation = IntentClassifier.classify(task, attachments.isNotEmpty())
+        val chain = SkillSelector.selectChain(task, allSkills)
+        val plan = WorkflowPlanner.plan(runId, chain)
+        val activity = ActivityRepository(LetsdiveDatabase.get(context).activityDao())
+        val todoItems = plan.nodes.map { node ->
+            TodoItem(node.invocationId,
+                chain.firstOrNull { it.skill.id == node.skillId }?.skill?.name ?: node.skillId,
+                node.dependsOn, node.skillId, TodoState.PENDING,
+                idempotencyKey = node.idempotencyKey,
+                verification = chain.firstOrNull { it.skill.id == node.skillId }
+                    ?.skill?.verification?.joinToString("; ") ?: "")
+        }.ifEmpty {
+            listOf(TodoItem("step-1", task.take(120), verification = "goal verified"))
+        }
+        runCatching {
+            activity.record(ActivityEvent(taskId = runId, kind = ActivityKind.TASK_RECEIVED,
+                title = "Task received", detail = task.take(300),
+                atMillis = System.currentTimeMillis()))
+            activity.record(ActivityEvent(taskId = runId, kind = ActivityKind.INTENT_UNDERSTOOD,
+                title = "Understood as ${interpretation.kind.name.lowercase()} work",
+                detail = interpretation.acceptanceCriteria.joinToString("; "),
+                atMillis = System.currentTimeMillis()))
+            activity.record(ActivityEvent(taskId = runId, kind = ActivityKind.PLAN_CREATED,
+                title = plan.explanation,
+                detail = todoItems.joinToString(" → ") { it.description },
+                atMillis = System.currentTimeMillis()))
+            chain.forEach { scored ->
+                activity.record(ActivityEvent(taskId = runId, kind = ActivityKind.SKILL_SELECTED,
+                    title = "Using skill: ${scored.skill.name}",
+                    detail = scored.reasons.joinToString(", "),
+                    skillId = scored.skill.id, atMillis = System.currentTimeMillis()))
+                activity.recordInvocation(runId, "inv-${scored.skill.id}",
+                    scored.skill.id, scored.skill.versionLabel, "SELECTED")
+            }
+            activity.saveTodo(runId, todoItems, "RUNNING")
+        }
+        val skillContext = chain.joinToString("\n\n") {
+            SkillMatcher.promptBlock(it.skill)
+        }.take(4_800)
         val attachmentContext = runCatching {
             AttachmentContent.summarizeAll(context, attachments)
         }.getOrDefault("")
+        var lastSkillId = chain.firstOrNull()?.skill?.id ?: ""
         return AgentLoop(
             model = model,
             device = device,
@@ -674,6 +728,25 @@ object AgentRunner {
                             !rec.outcome.contains("not found", ignoreCase = true),
                     )
                 }
+                runCatching {
+                    val failed = rec.outcome.contains("fail", ignoreCase = true)
+                    activity.record(ActivityEvent(taskId = runId,
+                        kind = if (failed) ActivityKind.ACTION_FAILED else ActivityKind.ACTION_DONE,
+                        title = rec.caption.take(160), detail = rec.outcome.take(400),
+                        atMillis = System.currentTimeMillis(), success = !failed))
+                    val doneCount = liveHistory.size
+                    val updated = todoItems.mapIndexed { idx, item ->
+                        when {
+                            idx < doneCount - 1 -> item.copy(state = TodoState.COMPLETED)
+                            idx == doneCount - 1 -> item.copy(
+                                state = if (failed) TodoState.BLOCKED else TodoState.RUNNING,
+                                evidence = rec.outcome.take(200))
+                            else -> item
+                        }
+                    }
+                    activity.saveTodo(runId, updated,
+                        if (controls.stopRequested) "CANCELLED" else "RUNNING")
+                }
                 memory.saveCheckpoint(
                     AgentCheckpoint(
                         runId, task,
@@ -692,11 +765,27 @@ object AgentRunner {
                 .getOrDefault(""),
             skillContext = skillContext,
             skillProvider = { taskText, snapshot ->
-                SkillMatcher.match(
-                    taskText, allSkills,
-                    packageName = snapshot.packageName,
-                    screenLabels = snapshot.nodes.map { it.label },
-                )?.let { SkillContext(it.id, it.name, SkillMatcher.promptBlock(it)) }
+                val next = SkillSelector.rank(
+                    taskText, allSkills, snapshot.packageName,
+                    snapshot.nodes.map { it.label },
+                ).firstOrNull()?.skill
+                if (next != null && next.id != lastSkillId) {
+                    val from = lastSkillId
+                    lastSkillId = next.id
+                    if (from.isNotBlank()) {
+                        scope.launch {
+                            runCatching {
+                                activity.record(ActivityEvent(taskId = runId,
+                                    kind = ActivityKind.SKILL_SWITCHED,
+                                    title = "Switched approach to ${next.name}",
+                                    detail = "From $from. Todo, memory and progress kept.",
+                                    skillId = next.id,
+                                    atMillis = System.currentTimeMillis()))
+                            }
+                        }
+                    }
+                }
+                next?.let { SkillContext(it.id, it.name, SkillMatcher.promptBlock(it)) }
             },
             attachmentContext = attachmentContext,
         )

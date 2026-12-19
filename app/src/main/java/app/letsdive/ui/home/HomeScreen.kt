@@ -82,6 +82,7 @@ fun HomeScreen(
     onOpenProviders: () -> Unit = {},
     onOpenProjects: () -> Unit = {},
     onOpenSkills: () -> Unit = {},
+    onOpenActivity: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var objective by remember { mutableStateOf("") }
@@ -471,6 +472,20 @@ fun submit(run: Boolean) {
                     fontWeight = FontWeight.SemiBold)
                 Text(
                     "What I've learned to do",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassCard(Modifier.weight(1f), onClick = onOpenActivity) {
+                Text("◷  Activity", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                Text(
+                    "What I did, step by step",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

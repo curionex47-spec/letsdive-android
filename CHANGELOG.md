@@ -1,3 +1,7 @@
+## 1.3.0-phase12 — Skills B-H
+
+Manifest v2, auto/multi-skill planning, Activity History, persistent todo, ZIP/GitHub import with quarantine, 82 built-in skills, declarative plugins, recorded skill/provider switching. 282 unit tests.
+
 # Changelog
 
 ## 1.2.0-phase11 — Owner-feedback fixes (2026-12-19)

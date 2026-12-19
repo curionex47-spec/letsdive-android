@@ -285,3 +285,14 @@ snapshot push, regenerate it once with any local Gradle
 - `docs/LOCAL_PROCESSING_MODES.md` / `docs/LOCAL_PRIVACY_AND_PERMISSIONS.md` — Cloud/Hybrid/Local-only, mic/wake/privacy rules.
 - `docs/LOCAL_ENGINE_BENCHMARKS.md` / `docs/LOCAL_ENGINE_TEST_REPORT.md` — NOT RUN honestly until engines ship.
 - `docs/RELEASE.md` — signing, install/update/backup/uninstall, iOS assessment.
+
+## Phase 12 test checklist (Skills B-H, v1.3.0-phase12)
+
+Install over Phase 11 (data kept). Then check:
+1. Home → Activity card opens; run a task and watch real steps, skill names and todo progress appear.
+2. Skills: search, filter chips, Details; count is 82 built-ins.
+3. Say/type a normal question — conversation reply, no task. Give a multi-step job — plan + skills chosen automatically.
+4. "Open YouTube and search Techno Gamer" still works; bubble shows chosen skill chain in Activity.
+5. Import a skill ZIP and a public GitHub skill link — both wait for your OK, never run by themselves.
+6. Kill the app mid-task, reopen — task/todo/activity preserved, auto-resume as before.
+7. Provider failure (bad key on first provider) — switches to next, same task continues, Activity shows the switch.

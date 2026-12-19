@@ -8,8 +8,8 @@ import java.security.MessageDigest
  * still goes through the verified agent loop step by step. Quarantined,
  * stale or disabled skills are never matched/injected. */
 
-enum class SkillTrust { BUILT_IN, APPROVED, QUARANTINED, DRAFT, DISABLED, REJECTED, STALE }
-enum class SkillRisk { LOW, MEDIUM, HIGH }
+enum class SkillTrust { BUILT_IN, APPROVED, TASK_TEMPORARY, QUARANTINED, DRAFT, TESTING, DISABLED, REJECTED, STALE }
+enum class SkillRisk { LOW, MEDIUM, HIGH, CRITICAL }
 
 data class SkillDefinition(
     val id: String,
@@ -30,8 +30,27 @@ data class SkillDefinition(
     val lastValidatedAtMillis: Long = 0,
     val successCount: Int = 0,
     val failureCount: Int = 0,
+    // ---- Manifest v2 (Phase B, §4); defaults keep legacy records valid ----
+    val category: String = "general",
+    val negativeTriggers: List<String> = emptyList(),
+    val capabilitiesRequired: List<String> = emptyList(),
+    val capabilitiesOptional: List<String> = emptyList(),
+    val sideEffects: List<String> = emptyList(),
+    val approvalPolicy: String = "risk-based",
+    val dataClassification: String = "GENERAL",
+    val networkPolicy: String = "local-or-approved-cloud",
+    val licence: String = "UNKNOWN",
+    val enabled: Boolean = true,
+    val missCount: Int = 0,
+    val lastError: String = "",
+    val ownerNotes: String = "",
+    val schemaVersion: Int = 2,
+    val semver: String = "",
 ) {
-    val usable: Boolean get() = trust == SkillTrust.BUILT_IN || trust == SkillTrust.APPROVED
+    val versionLabel: String get() = semver.ifBlank { "$version.0.0" }
+    val usable: Boolean get() = enabled &&
+        (trust == SkillTrust.BUILT_IN || trust == SkillTrust.APPROVED ||
+            trust == SkillTrust.TASK_TEMPORARY)
 }
 
 object SkillValidator {
@@ -54,7 +73,7 @@ object SkillValidator {
 }
 
 object BuiltInSkills {
-    val all: List<SkillDefinition> = listOf(
+    val core: List<SkillDefinition> = listOf(
         SkillDefinition(
             id = "builtin.open-app-and-search", name = "Open app and search", version = 1,
             purpose = "Open a named app and run an in-app search",
@@ -332,6 +351,7 @@ object BuiltInSkills {
             permissions = listOf("accessibility"),
         ),
     )
+    val all: List<SkillDefinition> get() = core + ExpandedSkills.all
 }
 
 object SkillMatcher {

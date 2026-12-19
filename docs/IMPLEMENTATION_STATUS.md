@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (1.2.0-phase11 owner-feedback fixes, local staging; 1.0.0-rc1 pushed at `a4cdc17` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (1.3.0-phase12 Skills B-H; previously 1.2.0-phase11 owner-feedback fixes, local staging; 1.0.0-rc1 pushed at `a4cdc17` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -513,3 +513,7 @@ the Realme 15T and runs README steps 6-7 (Accessibility self-test, then
 capture consent/decline/stop/save-refusal/diagnostics). Then Prompt
 Phase 5 (provider registry + Zero-Spend) only after device gates are
 honestly assessed.
+
+## Phase 12 Skills B-H (2026-12-19, staging)
+
+Manifest v2 JSON + CRITICAL + risk recalculation; intent/auto-selection/multi-skill DAG/recorded switching; Room v9 activity events + persistent todo + invocations; Activity screen; ZIP + GitHub import quarantine; 82 built-in skills; declarative plugins; Demos A-H as automated tests. Evidence: compile PASS, 282/282 JUnitCore tests, lint/APK in final report. Device/live GitHub fetch NOT RUN.

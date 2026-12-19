@@ -60,6 +60,29 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
     val adapters = adapterEntities.map { it.toDomain() }
     var message by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<SkillDefinition?>(null) }
+    var search by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("All") }
+    var detail by remember { mutableStateOf<SkillDefinition?>(null) }
+    var githubUrl by remember { mutableStateOf("") }
+    var showGithub by remember { mutableStateOf(false) }
+    val shownSkills = skills.filter { skill ->
+        val matchesSearch = search.isBlank() ||
+            skill.name.contains(search, true) || skill.purpose.contains(search, true) ||
+            skill.category.contains(search, true) ||
+            skill.triggers.any { it.contains(search, true) }
+        val matchesFilter = when (filter) {
+            "Built-in" -> skill.trust.name == "BUILT_IN"
+            "Approved" -> skill.trust.name == "APPROVED"
+            "Waiting for review" -> skill.trust.name in setOf("QUARANTINED", "DRAFT", "TESTING")
+            "Imported" -> "import" in skill.provenance.lowercase() ||
+                "github" in skill.provenance.lowercase()
+            "Learned" -> skill.id.startsWith("learned.")
+            "Off" -> skill.trust.name == "DISABLED" || !skill.enabled
+            "Old" -> skill.trust.name == "STALE"
+            else -> true
+        }
+        matchesSearch && matchesFilter
+    }
 
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { repo.ensureBuiltIns() } }
 
@@ -81,6 +104,26 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
             )
         }
     }
+    val archiveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            message = "Checking that pack safely…"
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                }.getOrNull()
+            }
+            if (bytes == null) {
+                message = "Could not read that file."
+            } else {
+                val review = app.letsdive.data.SkillImportService
+                    .reviewArchive(bytes, uri.lastPathSegment ?: "skill pack")
+                review.skills.forEach { repo.save(it) }
+                message = review.summary()
+            }
+        }
+    }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri ->
@@ -100,13 +143,41 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
         item {
             SectionTitle("Skills")
             Text(
-                "Reusable workflow guides. Imported and learned skills stay quarantined/draft " +
-                    "until you approve them. Stale skills never control an app.",
+                "I choose and combine skills automatically — you never have to pick. " +
+                    "Manage, import and review them here. New skills wait for your OK " +
+                    "before they can do anything.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            OutlinedTextField(
+                search, { search = it }, label = { Text("Search skills") },
+                modifier = Modifier.fillMaxWidth().padding(vertical = DiveSpacing.sm),
+                singleLine = true,
+            )
+            Row(Modifier.fillMaxWidth()) {
+                listOf("All", "Built-in", "Approved", "Waiting for review").forEach { f ->
+                    if (f == filter) Button(onClick = { filter = f },
+                        modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f) }
+                    else OutlinedButton(onClick = { filter = f },
+                        modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f) }
+                }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Imported", "Learned", "Off", "Old").forEach { f ->
+                    if (f == filter) Button(onClick = { filter = f },
+                        modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f) }
+                    else OutlinedButton(onClick = { filter = f },
+                        modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f) }
+                }
+            }
+            Text("${shownSkills.size} of ${skills.size} skills",
+                style = MaterialTheme.typography.bodySmall)
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             Row(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.sm)) {
-                Button(onClick = { importLauncher.launch(arrayOf("text/*", "*/*")) }) { Text("Import pack") }
+                Button(onClick = { archiveLauncher.launch(arrayOf("application/zip", "*/*")) }) { Text("Import pack") }
+                OutlinedButton(
+                    onClick = { showGithub = true },
+                    modifier = Modifier.padding(start = DiveSpacing.sm),
+                ) { Text("Import from GitHub") }
                 OutlinedButton(
                     onClick = { exportLauncher.launch("letsdive-skills.txt") },
                     modifier = Modifier.padding(start = DiveSpacing.sm),
@@ -126,7 +197,7 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                 }
             }) { Text("Save skills to my folder") }
         }
-        items(skills, key = { it.id }) { skill ->
+        items(shownSkills, key = { it.id }) { skill ->
             app.letsdive.ui.designsystem.GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
                     Text("${skill.name}  ·  v${skill.version}", style = MaterialTheme.typography.titleMedium)
                     Text(
@@ -142,9 +213,11 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                             } else "",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    skill.steps.forEachIndexed { i, st ->
-                        Text("${i + 1}. $st", style = MaterialTheme.typography.bodySmall)
-                    }
+                    Text(
+                        "${skill.category} · " +
+                            if (skill.usable) "I can use this automatically" else "not in use",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     Row(Modifier.fillMaxWidth()) {
                         if (skill.trust == SkillTrust.QUARANTINED ||
                             skill.trust == SkillTrust.DRAFT || skill.trust == SkillTrust.STALE
@@ -161,6 +234,7 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                                 scope.launch { repo.setTrust(skill, SkillTrust.DISABLED) }
                             }) { Text("Disable") }
                         }
+                        TextButton(onClick = { detail = skill }) { Text("Details") }
                         TextButton(onClick = { editing = skill }) { Text("Edit") }
                         TextButton(onClick = {
                             scope.launch { repo.delete(skill.id) }
@@ -200,6 +274,64 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    if (showGithub) {
+        AlertDialog(
+            onDismissRequest = { showGithub = false },
+            title = { Text("Import from GitHub") },
+            text = {
+                Column {
+                    Text("Paste a public GitHub link. I will fetch, check the licence " +
+                        "and safety, and keep it waiting for your OK. Nothing runs by itself.")
+                    OutlinedTextField(
+                        githubUrl, { githubUrl = it },
+                        label = { Text("GitHub link") }, singleLine = false,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val url = githubUrl; showGithub = false
+                    message = "Fetching and checking that link…"
+                    scope.launch {
+                        message = app.letsdive.data.SkillImportService
+                            .reviewGitHub(url).fold(
+                                onSuccess = { review ->
+                                    review.skills.forEach { repo.save(it) }
+                                    review.summary()
+                                },
+                                onFailure = { "Import failed: ${it.message}" },
+                            )
+                    }
+                }) { Text("Fetch and check") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGithub = false }) { Text("Cancel") }
+            },
+        )
+    }
+    detail?.let { skill ->
+        AlertDialog(
+            onDismissRequest = { detail = null },
+            title = { Text("${skill.name} · v${skill.versionLabel}") },
+            text = {
+                Column {
+                    Text("${skill.trust} · risk ${skill.risk} · ${skill.category}")
+                    Text(skill.purpose)
+                    Text("From: ${skill.provenance} · Licence: ${skill.licence}")
+                    Text("Works when: ${skill.triggers.joinToString(", ")}")
+                    if (skill.negativeTriggers.isNotEmpty()) {
+                        Text("Not for: ${skill.negativeTriggers.joinToString(", ")}")
+                    }
+                    skill.steps.forEachIndexed { i, st -> Text("${i + 1}. $st") }
+                    Text("Done when: ${skill.verification.joinToString("; ")}")
+                    Text("Worked ${skill.successCount} times, failed ${skill.failureCount} times.")
+                }
+            },
+            confirmButton = {
+                Button(onClick = { detail = null }) { Text("Close") }
+            },
+        )
+    }
     editing?.let { skill ->
         var name by remember(skill.id) { mutableStateOf(skill.name) }
         var steps by remember(skill.id) { mutableStateOf(skill.steps.joinToString("\n")) }

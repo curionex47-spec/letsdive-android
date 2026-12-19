@@ -1,0 +1,3 @@
+# Skills System Architecture
+
+Phase 12 (Skills B-H), 2026-12-19. Skill (declarative guidance data), app adapter (per-app selectors/health), plugin (declarative manifest only; executable code never runs in-process), capability (trusted primitives), workflow/task (orchestrator + todo), activity event (append-only). Code: core/skills/SkillCore.kt, SkillManifest.kt, SkillPlanner.kt, SkillImport.kt, ExpandedSkills.kt; core/workflow/WorkflowCore.kt; data/ActivityData.kt, SkillData.kt, SkillImportService.kt. One continuous agent: AgentRunner classifies intent, selects skill chain, plans DAG, records activity/todo, executes verified loop, switches skills/providers with recorded handoffs.

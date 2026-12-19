@@ -69,6 +69,7 @@ import app.letsdive.ui.onboarding.OnboardingScreen
 import app.letsdive.ui.projects.ProjectsScreen
 import app.letsdive.ui.providers.ProviderCenterScreen
 import app.letsdive.ui.settings.SettingsScreen
+import app.letsdive.ui.activity.ActivityScreen
 import app.letsdive.ui.skills.SkillsScreen
 import app.letsdive.ui.tasks.TaskDetailScreen
 import app.letsdive.ui.tasks.TasksScreen
@@ -179,6 +180,10 @@ fun AppShell(
                 BackRow("Skills") { overlay = null }
                 SkillsScreen()
             }
+            overlay == "activity" -> Column(Modifier.fillMaxSize()) {
+                BackRow("Activity") { overlay = null }
+                ActivityScreen()
+            }
             overlay == "local" -> LocalIntelligenceScreen(
                 settings = settings,
                 onBack = { overlay = null },
@@ -217,6 +222,7 @@ fun AppShell(
                         onOpenProviders = { overlay = "providers" },
                         onOpenProjects = { overlay = "projects" },
                         onOpenSkills = { overlay = "skills" },
+                        onOpenActivity = { overlay = "activity" },
                     )
                     Destination.TASKS -> TasksScreen(
                         tasks = tasks,
