@@ -1,6 +1,6 @@
 # LETSDIVE Architecture
 
-## Shape (Phase 0/1)
+## Shape (Phase 2)
 
 Single Gradle module (`:app`) with package-level boundaries per spec
 §15.1. Dozens of modules now would add build complexity without benefit;
@@ -10,6 +10,10 @@ split out when a subsystem (overlay, accessibility, providers) lands.
 ```
 app.letsdive
 ├── MainActivity / LetsdiveApplication   entry + manual composition
+├── overlay/                             Phase 2 platform layer (Views)
+│   ├── FloatingAssistantService          FGS: icon window + panel + notification
+│   ├── CursorOverlayView                 separate non-touchable cursor layer
+│   └── OverlayPermission                 live grant check + Settings handoff
 ├── ui/                                  Compose presentation
 │   ├── designsystem/                    tokens, theme, brand mark, components
 │   ├── onboarding/  home/  tasks/  settings/
@@ -76,11 +80,29 @@ text-only snapshot push; CI regenerates the wrapper if the jar is absent
 with `gradle wrapper --gradle-version 8.13`. Committing the jar through a
 normal git push remains the long-term fix.
 
+## Overlay design (Phase 2)
+
+Classic Android Views, not Compose, inside the service: two
+`TYPE_APPLICATION_OVERLAY` windows (icon/panel container, and a
+full-screen non-touchable cursor layer). This keeps the local fast path
+(§5.1) free of Compose lifecycle-owner plumbing and per-frame
+recomposition; drawing is isolated to the cursor view and only while a
+primitive plays. All decisions (docking, clamping, restore, surface
+transitions, cursor visibility/timing) live in `core/overlay` as pure
+Kotlin with JVM tests; the service only applies them. Position persists
+as edge + vertical fraction in DataStore, so rotation/restart restore
+is proportional, not pixel-fragile. The service is a user-started
+foreground service of type `specialUse` (the only type covering a
+user-enabled assistant overlay when targeting Android 14+; subtype
+declared in the manifest) with an ongoing Pause/Stop notification.
+Grant state is checked live (`Settings.canDrawOverlays`) on start,
+resume and a 3-second watch while visible; revocation stops the service.
+
 ## Phase boundaries (what is NOT here)
 
-No AccessibilityService, overlay window, MediaProjection, foreground
-service, provider adapter, network stack or analytics SDK exists in this
-build, and the manifest declares no permissions. The state machines and
-firewall in `core/` are policy foundations with unit tests; they do not
-execute actions. Later phases plug platform services behind interfaces
-that drive these machines.
+No AccessibilityService, MediaProjection, provider adapter, network
+stack or analytics SDK exists in this build. The cursor primitives are
+demo-driven and labelled as such; nothing reads, taps or captures other
+apps. The state machines and firewall in `core/` remain policy
+foundations with unit tests; they do not execute actions. Later phases
+plug platform services behind interfaces that drive these machines.

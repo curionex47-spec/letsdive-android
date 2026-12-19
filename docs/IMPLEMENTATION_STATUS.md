@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (Phase 0/1 milestone, local staging build)
+Last updated: 2026-12-19 (Phase 2 milestone, local staging build; Phase 0/1 pushed at `cab746e`)
 
 ## Provenance
 
@@ -22,7 +22,7 @@ Last updated: 2026-12-19 (Phase 0/1 milestone, local staging build)
 | Work | Roadmap v6 | Prompt | This milestone |
 |---|---|---|---|
 | Brand, design system, app shell | part of Phase 1 | Phase 1 | **Done (this build)** |
-| Floating icon + cursor overlay | part of Phase 1 | Phase 2 | NOT done — next milestone |
+| Floating icon + cursor overlay | part of Phase 1 | Phase 2 | **Done in staging (this build); device test NOT RUN** |
 | Accessibility automation | Phase 2 | Phase 3 | Not started |
 | Screen observation | later | Phase 4 | Not started |
 | Providers + Zero-Spend enforcement | later | Phase 5 | Policy logic + tests only; no provider |
@@ -30,8 +30,52 @@ Last updated: 2026-12-19 (Phase 0/1 milestone, local staging build)
 | Project Worker | later | Phase 7 | State machine + tests only |
 
 Execution order follows the prompt (brand/shell first, overlay next),
-which satisfies both documents. The floating overlay is **not** claimed
-done in this milestone.
+which satisfies both documents. Phase 2 completes Roadmap Phase 1.
+
+## Done in Phase 2 (2026-12-19, staging, not yet pushed)
+
+- Permission education + Android Settings handoff
+  (`ACTION_MANAGE_OVERLAY_PERMISSION`), live grant-state checks on
+  start/resume and a 3-second watch while visible; denial/revocation
+  leaves the main app fully usable and stops the overlay service.
+- Foreground service (`specialUse` type + subtype property for
+  targetSdk 36) with ongoing notification (Pause/Resume, Stop).
+- Tiny brand icon (~48 dp default, 40-64 dp setting): draggable,
+  edge docking on release with settle animation (instant under reduced
+  motion), position persisted as edge + y-fraction in DataStore and
+  restored after rotation/restart, opacity 35-100%, paused marker.
+- Compact control surface (not a dashboard): live task status from
+  Room, Pause/Resume, Open app, Collapse, Test cursor, Stop.
+- Separate non-touchable cursor window: tap pulse, swipe trail,
+  long-press ring, target highlight, annotation primitives; visible
+  only while playing, fades idle, reduced-motion shortened/static.
+  Driven only by the labelled in-app demo ("DEMO" tag drawn on the
+  overlay) — no Accessibility/MediaProjection, no phone control claimed.
+- Settings: floating enable/pause, icon size/opacity sliders, cursor
+  toggle, demo buttons, global stop.
+- Pure overlay logic (`core/overlay`) with 10 new JVM unit tests:
+  docking, clamping, restore sanitising, drag slop, surface state
+  machine, cursor timing/visibility.
+- Docs: `docs/ANDROID_PERMISSIONS.md` (every permission justified),
+  `docs/REFERENCE_REPOS.md` (Step D: Freedive MIT concepts only,
+  clean-room, no copied code; CellClaw 404, no reliance), README
+  device-test procedure, ARCHITECTURE/CHANGELOG updated.
+- Version bumped to versionCode 2 / `0.2.0-phase2`.
+
+### Phase 2 evidence (local staging, 2026-12-19)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Compile (main + unit tests) | PASS | `compileDebugKotlin` + `compileDebugUnitTestKotlin` BUILD SUCCESSFUL (one real error found/fixed: `quadTo`) |
+| Unit tests (45) | PASS | Direct JUnitCore run: `OK (45 tests)` — 35 Phase 1 + 10 new overlay |
+| `testDebugUnitTest` via Gradle executor | BLOCKED (sandbox) | Same localhost-TCP worker limitation as Phase 1; CI runs it normally |
+| Lint | PASS | `lintDebug` BUILD SUCCESSFUL; 0 errors, 1 warning (pre-existing ObsoleteSdkInt on `mipmap-anydpi-v26`). 6 new warnings found and fixed (DrawAllocation x4, UseKtx, SetTextI18n) |
+| Debug APK | PASS | `assembleDebug` BUILD SUCCESSFUL; 12,383,395 bytes, SHA-256 `d5106befda9aca0ebbd3831ef91c9ee02e1a5a3d5585a5d5ea6ed0d2a19cef8a` |
+| APK metadata | PASS | aapt2: `app.letsdive`, versionCode 2, `0.2.0-phase2`, minSdk 26, targetSdk 36 |
+| APK permissions | PASS | Exactly: `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS` + AndroidX signature permission. No INTERNET/accessibility/capture. Justified in ANDROID_PERMISSIONS.md |
+| Overlay/cursor on Realme 15T | NOT RUN | Owner procedure in README step 5; frame pacing/main-thread cost unmeasured until then (Phase 2 exit criterion partially open) |
+| GitHub Actions run | NOT RUN | Workflow push still blocked (403, App lacks workflows permission); owner adds via web UI |
+
 
 ## Done in this milestone
 
@@ -95,8 +139,9 @@ build output, excluded from version control.
 
 ## Known limitations
 
-- Tasks are stored, not executed. No overlay, Accessibility, screen
-  capture, provider, voice or workspace browser in this build.
+- Tasks are stored, not executed. No Accessibility, screen capture,
+  provider, voice or workspace browser in this build. The cursor is
+  demo-driven only and labelled as such in-app and on-overlay.
 - `applicationId` `app.letsdive` is a placeholder pending final store
   identity confirmation.
 - Attachment contents are inventoried, not inspected/scanned.
@@ -106,7 +151,7 @@ build output, excluded from version control.
 
 ## Next concrete step
 
-After owner review and snapshot push to `muse/phase-0-1-shell`: trigger
-the Actions workflow, install the APK on the Realme 15T, run the README
-device checks, then start Prompt Phase 2 (floating icon + cursor) with
-permission education — completing Roadmap Phase 1.
+Push Phase 2 to `muse/phase-0-1-shell` after review; owner installs on
+the Realme 15T and runs README step 5 (overlay grant/drag/dock/panel/
+demo/revoke + rotation/restart restore, record Android version). Then
+Prompt Phase 3 (Accessibility bridge) with its own consent flow.

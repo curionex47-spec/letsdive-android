@@ -12,8 +12,11 @@ import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.SettingsRepository
 import app.letsdive.data.TaskRepository
+import app.letsdive.overlay.FloatingAssistantService
+import app.letsdive.overlay.OverlayPermission
 import app.letsdive.ui.AppShell
 import app.letsdive.ui.designsystem.LetsdiveTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -26,6 +29,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Restore the floating icon after restart only if the owner left it
+        // enabled AND Android still grants display-over-apps (live check).
+        lifecycleScope.launch {
+            val current = settingsRepository.settings.first()
+            if (current.floatingEnabled && OverlayPermission.canDraw(applicationContext)) {
+                FloatingAssistantService.start(applicationContext)
+            }
+        }
         setContent {
             val settings by settingsRepository.settings
                 .collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -57,6 +68,11 @@ class MainActivity : ComponentActivity() {
                     onZeroSpend = { lifecycleScope.launch { settingsRepository.setZeroSpend(it) } },
                     onSilentMode = { lifecycleScope.launch { settingsRepository.setSilentMode(it) } },
                     onReducedMotion = { lifecycleScope.launch { settingsRepository.setReducedMotion(it) } },
+                    onFloatingEnabled = { lifecycleScope.launch { settingsRepository.setFloatingEnabled(it) } },
+                    onFloatingPaused = { lifecycleScope.launch { settingsRepository.setFloatingPaused(it) } },
+                    onIconSizeDp = { lifecycleScope.launch { settingsRepository.setIconSizeDp(it) } },
+                    onIconOpacity = { lifecycleScope.launch { settingsRepository.setIconOpacity(it) } },
+                    onCursorEnabled = { lifecycleScope.launch { settingsRepository.setCursorEnabled(it) } },
                 )
             }
         }

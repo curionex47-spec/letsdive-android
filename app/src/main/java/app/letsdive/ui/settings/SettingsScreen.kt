@@ -34,8 +34,7 @@ import app.letsdive.ui.designsystem.SectionTitle
 import app.letsdive.ui.designsystem.StateRow
 
 /**
- * Settings (spec §2.9M), grouped. Only settings that do something real in
- * Phase 1 are switches; future categories state their phase honestly
+ * Settings (spec §2.9M), grouped. Only settings that do something real are switches; future categories state their phase honestly
  * instead of presenting dead controls.
  */
 @Composable
@@ -45,6 +44,11 @@ fun SettingsScreen(
     onZeroSpend: (Boolean) -> Unit,
     onSilentMode: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
+    onFloatingEnabled: (Boolean) -> Unit,
+    onFloatingPaused: (Boolean) -> Unit,
+    onIconSizeDp: (Int) -> Unit,
+    onIconOpacity: (Float) -> Unit,
+    onCursorEnabled: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmZeroSpendOff by remember { mutableStateOf(false) }
@@ -100,11 +104,19 @@ fun SettingsScreen(
             onCheckedChange = onSilentMode,
         )
 
+        FloatingSettings(
+            settings = settings,
+            onFloatingEnabled = onFloatingEnabled,
+            onFloatingPaused = onFloatingPaused,
+            onIconSizeDp = onIconSizeDp,
+            onIconOpacity = onIconOpacity,
+            onCursorEnabled = onCursorEnabled,
+        )
+
         SectionTitle("Automation & permissions")
-        StateRow(DiveColors.Amber, "Floating assistant", detail = "Not enabled yet — Phase 2, with permission education first. No overlay permission is held.")
-        StateRow(DiveColors.Amber, "Accessibility automation", detail = "Not enabled yet — Phase 3. No Accessibility service is declared in this build.")
+        StateRow(DiveColors.Amber, "Accessibility automation", detail = "Not enabled yet — Phase 3. No Accessibility service is declared in this build, so LETSDIVE cannot read or tap other apps.")
         StateRow(DiveColors.Amber, "Screen capture", detail = "Not enabled yet — Phase 4, only with Android consent. Nothing is captured.")
-        StateRow(DiveColors.Green, "Permissions held now", detail = "None beyond normal app storage. The document picker grants access only to files you choose.")
+        StateRow(DiveColors.Green, "Permissions in this build", detail = "Display-over-apps (only if you grant it), foreground service and notifications for the floating icon. No internet permission; no network calls. The document picker grants access only to files you choose.")
 
         SectionTitle("Providers")
         StateRow(DiveColors.Amber, "No provider connected", detail = "Provider registry and the first verified-free route arrive in Phase 5. No API keys are stored and no network calls are made.")
@@ -114,7 +126,7 @@ fun SettingsScreen(
         StateRow(DiveColors.Green, "Secrets", detail = "LETSDIVE never asks for passwords, OTPs or payment details, and never sends them to a model.")
 
         SectionTitle("About")
-        StateRow(DiveColors.Teal, "LETSDIVE 0.1.0-phase1", detail = "Phase 0/1 shell: brand, design system, onboarding, home composer, local tasks, settings. Automation, overlay and providers are not in this build.")
+        StateRow(DiveColors.Teal, "LETSDIVE 0.2.0-phase2", detail = "Phase 2: floating icon, compact control surface and demo cursor layer. Accessibility automation, screen capture and providers are not in this build.")
 
         Spacer(Modifier.height(DiveSpacing.xl))
     }

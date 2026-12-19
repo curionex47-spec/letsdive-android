@@ -2,6 +2,8 @@ package app.letsdive.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -64,6 +66,15 @@ data class AppSettings(
     val silentMode: Boolean = true,
     /** Spec §3: reduced motion replaces non-essential animation. */
     val reducedMotion: Boolean = false,
+    /** Phase 2 floating assistant. Default OFF: overlay only after the
+     *  owner enables it and grants Android's display-over-apps access. */
+    val floatingEnabled: Boolean = false,
+    val floatingPaused: Boolean = false,
+    val iconSizeDp: Int = 48,
+    val iconOpacity: Float = 0.95f,
+    val cursorEnabled: Boolean = true,
+    val overlayEdge: String = "RIGHT",
+    val overlayYFraction: Float = 0.35f,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "letsdive_settings")
@@ -76,6 +87,13 @@ class SettingsRepository(private val context: Context) {
         val zeroSpend = booleanPreferencesKey("zero_spend_enabled")
         val silentMode = booleanPreferencesKey("silent_mode")
         val reducedMotion = booleanPreferencesKey("reduced_motion")
+        val floatingEnabled = booleanPreferencesKey("floating_enabled")
+        val floatingPaused = booleanPreferencesKey("floating_paused")
+        val iconSizeDp = intPreferencesKey("icon_size_dp")
+        val iconOpacity = floatPreferencesKey("icon_opacity")
+        val cursorEnabled = booleanPreferencesKey("cursor_enabled")
+        val overlayEdge = stringPreferencesKey("overlay_edge")
+        val overlayYFraction = floatPreferencesKey("overlay_y_fraction")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -87,6 +105,13 @@ class SettingsRepository(private val context: Context) {
             zeroSpendEnabled = prefs[Keys.zeroSpend] ?: true,
             silentMode = prefs[Keys.silentMode] ?: true,
             reducedMotion = prefs[Keys.reducedMotion] ?: false,
+            floatingEnabled = prefs[Keys.floatingEnabled] ?: false,
+            floatingPaused = prefs[Keys.floatingPaused] ?: false,
+            iconSizeDp = prefs[Keys.iconSizeDp] ?: 48,
+            iconOpacity = prefs[Keys.iconOpacity] ?: 0.95f,
+            cursorEnabled = prefs[Keys.cursorEnabled] ?: true,
+            overlayEdge = prefs[Keys.overlayEdge] ?: "RIGHT",
+            overlayYFraction = prefs[Keys.overlayYFraction] ?: 0.35f,
         )
     }
 
@@ -104,4 +129,25 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setReducedMotion(value: Boolean) =
         context.dataStore.edit { it[Keys.reducedMotion] = value }
+
+    suspend fun setFloatingEnabled(value: Boolean) =
+        context.dataStore.edit { it[Keys.floatingEnabled] = value }
+
+    suspend fun setFloatingPaused(value: Boolean) =
+        context.dataStore.edit { it[Keys.floatingPaused] = value }
+
+    suspend fun setIconSizeDp(value: Int) =
+        context.dataStore.edit { it[Keys.iconSizeDp] = value }
+
+    suspend fun setIconOpacity(value: Float) =
+        context.dataStore.edit { it[Keys.iconOpacity] = value }
+
+    suspend fun setCursorEnabled(value: Boolean) =
+        context.dataStore.edit { it[Keys.cursorEnabled] = value }
+
+    suspend fun setOverlayPosition(edge: String, yFraction: Float) =
+        context.dataStore.edit {
+            it[Keys.overlayEdge] = edge
+            it[Keys.overlayYFraction] = yFraction
+        }
 }

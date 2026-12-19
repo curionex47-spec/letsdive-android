@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Phase 1 manifest: deliberately minimal permissions (none). Overlay,
-  Accessibility and MediaProjection are NOT declared here; they arrive in
-  Phases 2-4 with their permission-education flows. No INTERNET permission:
-  this build makes no network calls.
+  Phase 2 manifest. Every permission below is justified in
+  docs/ANDROID_PERMISSIONS.md. Still NO INTERNET, Accessibility or
+  MediaProjection: this build makes no network calls, reads no other
+  app's screen and captures nothing.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Floating icon + cursor windows; owner grants in Android Settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- User-started foreground service hosting the floating assistant. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Required type permission for specialUse on Android 14+ (targetSdk 36). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Ongoing notification with Pause/Stop while the icon is visible. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".LetsdiveApplication"
@@ -26,6 +35,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".overlay.FloatingAssistantService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled floating assistant icon and cursor overlay that must stay visible over other apps at the owner's request, with pause/stop controls in its ongoing notification." />
+        </service>
     </application>
 
 </manifest>

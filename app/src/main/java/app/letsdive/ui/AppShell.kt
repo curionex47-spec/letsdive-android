@@ -54,6 +54,11 @@ fun AppShell(
     onZeroSpend: (Boolean) -> Unit,
     onSilentMode: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
+    onFloatingEnabled: (Boolean) -> Unit,
+    onFloatingPaused: (Boolean) -> Unit,
+    onIconSizeDp: (Int) -> Unit,
+    onIconOpacity: (Float) -> Unit,
+    onCursorEnabled: (Boolean) -> Unit,
 ) {
     if (!settings.onboardingComplete) {
         OnboardingScreen(onFinish = onFinishOnboarding)
@@ -120,6 +125,11 @@ fun AppShell(
                         onZeroSpend = onZeroSpend,
                         onSilentMode = onSilentMode,
                         onReducedMotion = onReducedMotion,
+                        onFloatingEnabled = onFloatingEnabled,
+                        onFloatingPaused = onFloatingPaused,
+                        onIconSizeDp = onIconSizeDp,
+                        onIconOpacity = onIconOpacity,
+                        onCursorEnabled = onCursorEnabled,
                         modifier = contentModifier,
                     )
                 }
