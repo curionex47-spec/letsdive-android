@@ -5,6 +5,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import app.letsdive.core.provider.SecretCrypto
+import app.letsdive.core.ui.KeySaveOutcome
+import app.letsdive.core.ui.keySaveFailure
+import app.letsdive.core.ui.validateApiKey
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
@@ -39,23 +42,38 @@ class SecureKeyStore(context: Context) {
     private fun keyFile(providerId: String) = File(dir, "${safeId(providerId)}.key")
     private fun hintFile(providerId: String) = File(dir, "${safeId(providerId)}.hint")
 
-    fun hasKey(providerId: String): Boolean = keyFile(providerId).exists()
+    fun hasKey(providerId: String): Boolean =
+        runCatching { keyFile(providerId).exists() }.getOrDefault(false)
 
     /** Masked hint like "…ab12" for UI confirmation; never the full key. */
-    fun hint(providerId: String): String? =
+    fun hint(providerId: String): String? = runCatching {
         hintFile(providerId).takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { null }
+    }.getOrNull()
 
-    fun saveKey(providerId: String, apiKey: String) {
+    /**
+     * Bulletproof save (Phase 10 crash fix): validation first, every
+     * Keystore/IO failure mapped to an honest outcome. NEVER throws —
+     * the owner crashed to the home screen tapping Save Key in rc1,
+     * where an uncaught Keystore/IO exception escaped the click handler.
+     */
+    fun saveKey(providerId: String, apiKey: String): KeySaveOutcome {
+        validateApiKey(apiKey)?.let { return it }
         val trimmed = apiKey.trim()
-        require(trimmed.isNotEmpty()) { "API key is empty" }
-        val blob = SecretCrypto.encrypt(keystoreKey(), trimmed)
-        keyFile(providerId).writeText(Base64.encodeToString(blob, Base64.NO_WRAP))
-        hintFile(providerId).writeText("…" + trimmed.takeLast(4))
+        return try {
+            val blob = SecretCrypto.encrypt(keystoreKey(), trimmed)
+            // Write ciphertext first, hint second; a hint failure must
+            // not lose a saved key.
+            keyFile(providerId).writeText(Base64.encodeToString(blob, Base64.NO_WRAP))
+            runCatching { hintFile(providerId).writeText("…" + trimmed.takeLast(4)) }
+            KeySaveOutcome.Saved
+        } catch (e: Exception) {
+            keySaveFailure(e)
+        }
     }
 
     /** Returns the plaintext key, or null if absent/unreadable. Never throws to UI. */
     fun readKey(providerId: String): String? {
-        val file = keyFile(providerId)
+        val file = runCatching { keyFile(providerId) }.getOrNull() ?: return null
         if (!file.exists()) return null
         return try {
             val blob = Base64.decode(file.readText().trim(), Base64.NO_WRAP)
@@ -68,8 +86,8 @@ class SecureKeyStore(context: Context) {
     }
 
     fun deleteKey(providerId: String) {
-        keyFile(providerId).delete()
-        hintFile(providerId).delete()
+        runCatching { keyFile(providerId).delete() }
+        runCatching { hintFile(providerId).delete() }
     }
 
     /** Privacy wipe: remove every stored key + hint (Phase 9 danger zone). */

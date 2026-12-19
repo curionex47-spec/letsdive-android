@@ -8,11 +8,12 @@ package app.letsdive.domain
  * mirrors the project-worker pipeline so no migration of meaning is needed.
  */
 enum class TaskStatus {
-    DRAFT, RECEIVED, PAUSED, BLOCKED, COMPLETED, CANCELLED, FAILED;
+    DRAFT, RECEIVED, RUNNING, PAUSED, BLOCKED, COMPLETED, CANCELLED, FAILED;
 
     val label: String get() = when (this) {
         DRAFT -> "Draft"
-        RECEIVED -> "Received — not started"
+        RECEIVED -> "Not started"
+        RUNNING -> "Running"
         PAUSED -> "Paused"
         BLOCKED -> "Blocked"
         COMPLETED -> "Completed"
@@ -36,4 +37,7 @@ data class TaskItem(
     val attachments: List<AttachmentRef>,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    /** Plain-language why (Phase 10): never a bare "not started". */
+    val statusReason: String? = null,
+    val resultSummary: String? = null,
 )

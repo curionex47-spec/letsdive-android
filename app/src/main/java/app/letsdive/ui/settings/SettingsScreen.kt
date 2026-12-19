@@ -1,42 +1,49 @@
 package app.letsdive.ui.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import app.letsdive.data.AppSettings
 import app.letsdive.data.ThemeChoice
 import app.letsdive.ui.automation.AutomationSettings
-import app.letsdive.ui.designsystem.DiveColors
-import app.letsdive.ui.designsystem.DiveSpacing
-import app.letsdive.ui.designsystem.SectionTitle
-import app.letsdive.ui.designsystem.StateRow
+import app.letsdive.ui.designsystem.Entrance
+import app.letsdive.ui.designsystem.GlassButton
+import app.letsdive.ui.designsystem.GlassCard
+import app.letsdive.ui.designsystem.GlassSectionTitle
+import app.letsdive.ui.designsystem.ScreenTitle
+import app.letsdive.ui.designsystem.StatusChip
+import kotlinx.coroutines.launch
 
 /**
- * Settings (spec §2.9M), grouped. Only settings that do something real are switches; future categories state their phase honestly
- * instead of presenting dead controls.
+ * Settings (Phase 10): grouped glass cards, icons in labels, one-line
+ * descriptions. Nothing here is a dead control.
  */
 @Composable
 fun SettingsScreen(
@@ -54,134 +61,187 @@ fun SettingsScreen(
     onOpenSelfTest: () -> Unit = {},
     onOpenObservation: () -> Unit = {},
     onOpenProviders: () -> Unit = {},
+    onOpenProjects: () -> Unit = {},
+    onOpenSkills: () -> Unit = {},
 ) {
     var confirmZeroSpendOff by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var wipeMessage by remember { mutableStateOf<String?>(null) }
-    val settingsContext = androidx.compose.ui.platform.LocalContext.current
-    val settingsScope = androidx.compose.runtime.rememberCoroutineScope()
-    // LazyColumn: only visible sections compose (Settings lag fix).
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
     LazyColumn(
         modifier = modifier.fillMaxSize()
-            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-      item {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall)
-
-        SectionTitle("Appearance")
-        ThemeChoice.entries.forEach { choice ->
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .selectable(
-                        selected = settings.themeChoice == choice,
-                        onClick = { onThemeChoice(choice) },
-                        role = Role.RadioButton,
-                    )
-                    .padding(vertical = DiveSpacing.sm)
-                    .semantics { contentDescription = "Theme: ${choice.label}" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = settings.themeChoice == choice, onClick = null)
-                Text(choice.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = DiveSpacing.md))
+        item {
+            Entrance(0) { ScreenTitle("Settings") }
+        }
+        item {
+            Entrance(1) {
+                Column {
+                    GlassSectionTitle("✦  AI providers")
+                    GlassCard(Modifier.fillMaxWidth(), onClick = onOpenProviders) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Providers & free keys",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "OpenRouter free · 50 requests/day",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text("›", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        GlassCard(Modifier.weight(1f), onClick = onOpenProjects) {
+                            Text("🗂  Projects", fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge)
+                        }
+                        GlassCard(Modifier.weight(1f), onClick = onOpenSkills) {
+                            Text("✦  Skills", fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
             }
         }
-        SwitchRow(
-            title = "Reduced motion",
-            detail = "Replaces non-essential animation with instant state changes.",
-            checked = settings.reducedMotion,
-            onCheckedChange = onReducedMotion,
-        )
-
-      }
-      item {
-        SectionTitle("Zero-Spend")
-        SwitchRow(
-            title = "Zero-Spend Firewall",
-            detail = if (settings.zeroSpendEnabled) {
-                "ON — paid and unknown-price AI routes are blocked. Exhausted free quota pauses work; there is no paid fallback."
-            } else {
-                "OFF — paid routes may be used when providers are added. Unknown-price routes stay blocked."
-            },
-            checked = settings.zeroSpendEnabled,
-            onCheckedChange = { enabled ->
-                if (enabled) onZeroSpend(true) else confirmZeroSpendOff = true
-            },
-        )
-
-        SectionTitle("Voice")
-        SwitchRow(
-            title = "Silent mode",
-            detail = "Default. LETSDIVE works quietly with no speech output. Voice arrives in a later phase and stays optional.",
-            checked = settings.silentMode,
-            onCheckedChange = onSilentMode,
-        )
-
-      }
-      item {
-        FloatingSettings(
-            settings = settings,
-            onFloatingEnabled = onFloatingEnabled,
-            onFloatingPaused = onFloatingPaused,
-            onIconSizeDp = onIconSizeDp,
-            onIconOpacity = onIconOpacity,
-            onCursorEnabled = onCursorEnabled,
-        )
-
-      }
-      item {
-        AutomationSettings(settings = settings, onOpenSelfTest = onOpenSelfTest)
-
-        SectionTitle("Automation & permissions")
-        StateRow(DiveColors.Teal, "Screen observation", detail = "Phase 4: per-session Android consent, frames stay on this device, accessibility-first with vision fallback, real latency diagnostics.")
-        androidx.compose.material3.Button(onClick = onOpenObservation, modifier = Modifier.fillMaxWidth()) {
-            Text("Open screen observation & diagnostics")
+        item {
+            FloatingSettings(
+                settings = settings,
+                onFloatingEnabled = onFloatingEnabled,
+                onFloatingPaused = onFloatingPaused,
+                onIconSizeDp = onIconSizeDp,
+                onIconOpacity = onIconOpacity,
+                onCursorEnabled = onCursorEnabled,
+            )
         }
-        StateRow(DiveColors.Green, "Permissions in this build", detail = "Display-over-apps and Accessibility automation (only if you grant them in Android Settings), foreground services and notifications for the floating icon and consented capture sessions, and internet for owner-keyed provider calls to pinned official hosts only (Phase 5). Screen content and capture frames are never uploaded. The document picker grants access only to files you choose.")
-
-      }
-      item {
-        SectionTitle("Providers")
-        StateRow(DiveColors.Teal, "Provider Center", detail = "Verified-free routes only under Zero-Spend. Your API key is entered in the app, Keystore-encrypted, and sent only to the provider's official host. Unknown-price routes stay disabled.")
-        androidx.compose.material3.Button(onClick = onOpenProviders, modifier = Modifier.fillMaxWidth()) {
-            Text("Open Provider Center")
+        item {
+            AutomationSettings(settings = settings, onOpenSelfTest = onOpenSelfTest)
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Screen watching",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Only with your per-session OK. Frames stay on this phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                GlassButton("Open", onClick = onOpenObservation)
+            }
         }
-
-      }
-      item {
-        AgentSettingsSection(settings)
-      }
-      item {
-        SectionTitle("Privacy & security")
-        StateRow(DiveColors.Green, "Local-first storage", detail = "Tasks are stored in an on-device database; settings in on-device preferences. No analytics or tracking SDKs are included.")
-        StateRow(DiveColors.Green, "Secrets", detail = "LETSDIVE never asks for passwords, OTPs or payment details, and never sends them to a model.")
-
-        SectionTitle("Reliability")
-        BatteryGuidance()
-
-        SectionTitle("Danger zone")
-        StateRow(
-            DiveColors.Amber, "Delete all LETSDIVE data on this phone",
-            detail = "Wipes tasks, memory, journal, checkpoints, projects, skills, " +
-                "provider API keys, settings and the LETSDIVE_HOME pointer, and " +
-                "releases the folder permission. Files inside your LETSDIVE_HOME " +
-                "folder itself are yours and are NOT deleted. Export a backup " +
-                "first (Memory tab) if you want to keep anything. This cannot be undone.",
-        )
-        wipeMessage?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        item {
+            GlassSectionTitle("Money & voice")
+            GlassCard(Modifier.fillMaxWidth()) {
+                SwitchRow(
+                    title = "Zero-Spend",
+                    detail = "Free routes only. Never a surprise bill.",
+                    checked = settings.zeroSpendEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) onZeroSpend(true) else confirmZeroSpendOff = true
+                    },
+                )
+                SwitchRow(
+                    title = "Silent mode",
+                    detail = "No speech. Talking bubble only.",
+                    checked = settings.silentMode,
+                    onCheckedChange = onSilentMode,
+                )
+            }
+            AgentSettingsSection(settings)
         }
-        androidx.compose.material3.OutlinedButton(
-            onClick = { confirmWipe = true },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Delete all data…", color = MaterialTheme.colorScheme.error)
+        item {
+            GlassSectionTitle("Look & feel")
+            GlassCard(Modifier.fillMaxWidth()) {
+                ThemeChoice.entries.forEach { choice ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(role = Role.RadioButton) { onThemeChoice(choice) }
+                            .padding(vertical = 6.dp)
+                            .semantics { contentDescription = "Theme: ${choice.label}" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = settings.themeChoice == choice,
+                            onClick = null,
+                        )
+                        Text(
+                            choice.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(start = 10.dp),
+                        )
+                    }
+                }
+                SwitchRow(
+                    title = "Reduced motion",
+                    detail = "Calmer, instant transitions.",
+                    checked = settings.reducedMotion,
+                    onCheckedChange = onReducedMotion,
+                )
+            }
         }
-
-        SectionTitle("About")
-        StateRow(DiveColors.Teal, "LETSDIVE 1.0.0-rc1", detail = "Release candidate: agent loop, Project Worker with auto-resume, memory, skills, security hardening. Live provider and full device regression are still owner-verified steps — see README checklist.")
-
-        Spacer(Modifier.height(DiveSpacing.xl))
-      }
+        item {
+            GlassSectionTitle("Privacy")
+            GlassCard(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Local-first",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "Tasks & memory stay on this phone. No tracking.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    StatusChip("On device", Color(0xFF34D399))
+                }
+                Spacer(Modifier.height(10.dp))
+                BatteryGuidance()
+            }
+        }
+        item {
+            GlassSectionTitle("Danger zone")
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Delete everything on this phone",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Tasks, memory, keys, settings. Your LETSDIVE_HOME files stay.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                wipeMessage?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.height(12.dp))
+                GlassButton("Delete all data…", onClick = { confirmWipe = true })
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "LETSDIVE 1.1.0 · Phase 10",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(110.dp))
+        }
     }
 
     if (confirmWipe) {
@@ -190,20 +250,17 @@ fun SettingsScreen(
             title = { Text("Delete all LETSDIVE data?") },
             text = {
                 Text(
-                    "Tasks, memory, projects, skills, journal, API keys and settings " +
-                        "on this phone will be permanently deleted and automation stopped. " +
-                        "Your LETSDIVE_HOME folder files stay untouched. " +
-                        "First-launch setup will show again next launch.",
+                    "Everything on this phone goes, and setup shows again next " +
+                        "launch. Your LETSDIVE_HOME folder files stay untouched.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmWipe = false
-                    settingsScope.launch {
+                    scope.launch {
                         wipeMessage = runCatching {
-                            val r = app.letsdive.data.DataWiper.wipeAll(settingsContext)
-                            "Deleted. ${r.keysDeleted} API key(s) removed" +
-                                if (r.workspacePermissionReleased) "; workspace permission released." else "."
+                            val r = app.letsdive.data.DataWiper.wipeAll(context)
+                            "Deleted. ${r.keysDeleted} key(s) removed."
                         }.getOrElse { "Delete failed: ${it.message}" }
                     }
                 }) {
@@ -221,11 +278,7 @@ fun SettingsScreen(
             onDismissRequest = { confirmZeroSpendOff = false },
             title = { Text("Turn Zero-Spend off?") },
             text = {
-                Text(
-                    "Paid AI routes would become usable once providers are connected, " +
-                        "which can create real charges. Unknown-price routes remain blocked " +
-                        "either way. You can turn Zero-Spend back on at any time.",
-                )
+                Text("Paid routes could create real charges. You can turn it back on any time.")
             },
             confirmButton = {
                 TextButton(onClick = { confirmZeroSpendOff = false; onZeroSpend(false) }) {
@@ -233,31 +286,10 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmZeroSpendOff = false }) { Text("Keep Zero-Spend on") }
+                TextButton(onClick = { confirmZeroSpendOff = false }) {
+                    Text("Keep it on")
+                }
             },
-        )
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    title: String,
-    detail: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = DiveSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = DiveSpacing.md)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.semantics { contentDescription = "$title, ${if (checked) "on" else "off"}" },
         )
     }
 }
@@ -269,81 +301,91 @@ private val ThemeChoice.label: String
         ThemeChoice.DARK -> "Dark"
     }
 
-
 @Composable
 private fun AgentSettingsSection(settings: AppSettings) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val repository = remember { app.letsdive.data.SettingsRepository(context) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var stepLimit by remember(settings.agentStepLimit) {
         mutableStateOf(settings.agentStepLimit.toFloat())
     }
-    SectionTitle("Agent")
-    StateRow(
-        DiveColors.Teal, "Step limit: ${stepLimit.toInt()}",
-        detail = "Maximum model steps per task before the agent pauses and " +
-            "reports. Lower saves free quota; higher suits long tasks.",
-    )
-    androidx.compose.material3.Slider(
-        value = stepLimit,
-        onValueChange = { stepLimit = it },
-        onValueChangeFinished = {
-            scope.launch { repository.setAgentStepLimit(stepLimit.toInt()) }
-        },
-        valueRange = 5f..60f,
-        steps = 10,
-        modifier = Modifier.semantics { contentDescription = "Agent step limit" },
-    )
-    SwitchRow(
-        title = "Caption narration",
-        detail = "Visual step captions near the cursor. Text only — silent " +
-            "mode stays on and nothing is spoken.",
-        checked = settings.captionEnabled,
-        onCheckedChange = { scope.launch { repository.setCaptionEnabled(it) } },
-    )
+    GlassSectionTitle("Agent")
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text(
+            "Max steps per task: ${stepLimit.toInt()}",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+        )
+        Slider(
+            value = stepLimit,
+            onValueChange = { stepLimit = it },
+            onValueChangeFinished = {
+                scope.launch { repository.setAgentStepLimit(stepLimit.toInt()) }
+            },
+            valueRange = 5f..60f,
+            steps = 10,
+            modifier = Modifier.semantics { contentDescription = "Agent step limit" },
+        )
+        SwitchRow(
+            title = "Talking bubble",
+            detail = "Speech bubble that follows the cursor.",
+            checked = settings.captionEnabled,
+            onCheckedChange = { scope.launch { repository.setCaptionEnabled(it) } },
+        )
+        SwitchRow(
+            title = "Auto-resume tasks",
+            detail = "Interrupted work restarts by itself.",
+            checked = settings.autoResumeEnabled,
+            onCheckedChange = { scope.launch { repository.setAutoResumeEnabled(it) } },
+        )
+    }
 }
 
-/**
- * Battery-restriction guidance (Phase 9 interruption hardening). LETSDIVE
- * declares no battery-exemption permission and never requests exemption
- * directly; it only opens Android's battery-optimisation settings list so
- * the owner can decide. Honest copy: OEM killers may still stop background
- * work; auto-resume + watchdog recover on next trigger.
- */
 @Composable
 private fun BatteryGuidance() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     var refresh by remember { mutableStateOf(0) }
     val exempt = remember(refresh) {
         val pm = context.getSystemService(android.content.Context.POWER_SERVICE)
             as android.os.PowerManager
         pm.isIgnoringBatteryOptimizations(context.packageName)
     }
-    StateRow(
-        if (exempt) DiveColors.Green else DiveColors.Amber,
-        if (exempt) "Battery: unrestricted" else "Battery: optimised by Android",
-        detail = if (exempt) {
-            "Android will not defer LETSDIVE background work for battery saving. " +
-                "Auto-resume and the watchdog can run promptly."
-        } else {
-            "Android/OEM battery saving may delay auto-resume and the watchdog " +
-                "while the app is backgrounded. Nothing is lost — checkpoints " +
-                "persist and resume fires on launch/accessibility/overlay — but " +
-                "for prompt unattended resume, set LETSDIVE to Unrestricted in " +
-                "Android battery settings. LETSDIVE cannot change this itself."
-        },
-    )
-    androidx.compose.material3.OutlinedButton(
-        onClick = {
-            runCatching {
-                context.startActivity(
-                    android.content.Intent(
-                        android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
-                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-            refresh++
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("Open Android battery settings") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (exempt) "Battery: unrestricted" else "Battery: optimised",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                if (exempt) {
+                    "Auto-resume can run promptly."
+                } else {
+                    "Android may delay auto-resume. Set LETSDIVE to Unrestricted for prompt restarts."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        StatusChip(
+            if (exempt) "Good" else "Check",
+            if (exempt) Color(0xFF34D399) else Color(0xFFF59E0B),
+        )
+    }
+    if (!exempt) {
+        Spacer(Modifier.height(10.dp))
+        GlassButton(
+            "Open battery settings",
+            onClick = {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+                refresh++
+            },
+        )
+    }
 }

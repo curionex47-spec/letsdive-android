@@ -21,10 +21,10 @@ import androidx.compose.ui.unit.sp
 import app.letsdive.data.ThemeChoice
 
 /**
- * LETSDIVE design tokens (spec §2). "Quiet intelligence, visible control":
- * calm ink/paper neutrals, one signature dive-teal accent reserved for
- * active/important actions, semantic status colors always paired with text.
- * No gradients, no glow, no decorative cards.
+ * LETSDIVE design tokens. Phase 10 (owner directive): one aurora signature
+ * gradient (indigo -> violet -> teal) over deep navy / soft periwinkle,
+ * frosted-glass surfaces, fluid motion. See Glass.kt + docs/UI_PHASE10.md.
+ * Semantic status colors always paired with text.
  */
 object DiveColors {
     val Ink = Color(0xFF10222B)
@@ -40,39 +40,39 @@ object DiveColors {
 }
 
 private val LightScheme: ColorScheme = lightColorScheme(
-    primary = DiveColors.Teal,
+    primary = DiveGradient.Indigo,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9EEF0),
-    onPrimaryContainer = Color(0xFF06333A),
+    primaryContainer = Color(0xFFE0E7FF),
+    onPrimaryContainer = Color(0xFF312E81),
     secondary = Color(0xFF4A6572),
     onSecondary = Color.White,
-    background = DiveColors.Paper,
-    onBackground = DiveColors.Ink,
-    surface = DiveColors.PaperSurface,
-    onSurface = DiveColors.Ink,
-    surfaceVariant = Color(0xFFECE8DF),
-    onSurfaceVariant = Color(0xFF44555E),
-    outline = Color(0xFF8A9BA3),
-    outlineVariant = Color(0xFFD8D2C6),
+    background = Color(0xFFF1F4FF),
+    onBackground = Color(0xFF141433),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF141433),
+    surfaceVariant = Color(0xFFE6E9FA),
+    onSurfaceVariant = Color(0xFF4B4E6D),
+    outline = Color(0xFF9AA0C7),
+    outlineVariant = Color(0xFFD6DAF2),
     error = DiveColors.Red,
     onError = Color.White,
 )
 
 private val DarkScheme: ColorScheme = darkColorScheme(
-    primary = DiveColors.TealBright,
-    onPrimary = Color(0xFF04222A),
-    primaryContainer = Color(0xFF0B3B44),
-    onPrimaryContainer = Color(0xFFCDEFF3),
-    secondary = Color(0xFF9FB6C0),
-    onSecondary = Color(0xFF10222B),
-    background = Color(0xFF0B181F),
-    onBackground = Color(0xFFE8EDEF),
-    surface = DiveColors.InkSoft,
-    onSurface = Color(0xFFE8EDEF),
-    surfaceVariant = Color(0xFF243B47),
-    onSurfaceVariant = Color(0xFFB7C6CC),
-    outline = Color(0xFF5E7885),
-    outlineVariant = Color(0xFF2E4653),
+    primary = Color(0xFFA5B4FC),
+    onPrimary = Color(0xFF1E1B4B),
+    primaryContainer = Color(0xFF312E81),
+    onPrimaryContainer = Color(0xFFE0E7FF),
+    secondary = Color(0xFFC4B5FD),
+    onSecondary = Color(0xFF2E1065),
+    background = Color(0xFF070B1E),
+    onBackground = Color(0xFFF1F2FF),
+    surface = Color(0xFF121736),
+    onSurface = Color(0xFFF1F2FF),
+    surfaceVariant = Color(0xFF1D2350),
+    onSurfaceVariant = Color(0xFFB9BEE6),
+    outline = Color(0xFF6B72B8),
+    outlineVariant = Color(0xFF2A3170),
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF601410),
 )
@@ -133,7 +133,7 @@ fun LetsdiveTheme(
     } else {
         MotionTokens(fastMillis = 120, standardMillis = 200, emphasizedMillis = 280, settleMillis = 240)
     }
-    CompositionLocalProvider(LocalMotionTokens provides motion) {
+    CompositionLocalProvider(LocalMotionTokens provides motion, LocalIsDark provides dark) {
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,
             typography = DiveTypography,
@@ -144,8 +144,9 @@ fun LetsdiveTheme(
                 color = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.fillMaxSize(),
-                content = content,
-            )
+            ) {
+                GradientBackground(content = content)
+            }
         }
     }
 }

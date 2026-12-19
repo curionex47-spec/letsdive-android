@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0-phase10 — Glass aurora redesign + owner-feedback fixes (2026-12-19)
+
+- CRASH FIXED: Save Key crashed every time — Keystore randomized-
+  encryption forbids caller IVs; SecretCrypto now uses cipher-generated
+  IV. Save is validation-first, IO-thread, never throws.
+- STOP FIXED: pill Stop cancels the agent job, completes pending
+  review, clears bubble/pill state synchronously; idle stop settles
+  instantly. Settings stop control reflects live service state.
+- TASKS FIXED: Room v8 reason/result, RUNNING status, create-and-run
+  wired to the record, pill submissions create records, plain reason +
+  one-tap fix, detail scrollable with attachments.
+- Overlay: floating icon + white popup REMOVED. Compact glass pill
+  (status dot, gradient Ask, mic, pause, stop), draggable, position
+  remembered. Ask composer: write + attach any file + send. AI speech
+  is a talking bubble attached to the cursor (flips at edges).
+- Providers: one minimal glass card per provider (name, model dot,
+  key box, Test -> Connected, Save), human quota line + bar, details
+  behind expandable.
+- App-wide: one aurora gradient (indigo->violet->teal), frosted glass
+  cards, floating glass pill nav (Home/Tasks/Memory/Settings),
+  staggered entrances, minimal plain copy everywhere. Memory shows
+  auto-learned entries + "Shared with every provider".
+- Docs: docs/UI_PHASE10.md (inspiration, licences, root causes).
+  Device re-test NOT RUN — README step 13.
+
 ## 1.0.0-rc1 — Phase 9 security hardening, performance, release readiness (2026-12-19)
 
 - Manifest audit: all 7 permissions justified, exported components

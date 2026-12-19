@@ -11,6 +11,7 @@ import app.letsdive.domain.AttachmentRef
 import app.letsdive.domain.TaskItem
 import app.letsdive.domain.TaskStatus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 class TaskRepository(private val dao: TaskDao) {
@@ -48,6 +49,26 @@ class TaskRepository(private val dao: TaskDao) {
                 attachmentsEncoded = AttachmentCodec.encode(task.attachments),
                 createdAtMillis = task.createdAtMillis,
                 updatedAtMillis = System.currentTimeMillis(),
+                statusReason = task.statusReason,
+                resultSummary = task.resultSummary,
+            ),
+        )
+    }
+
+    /** Transition with a plain-language reason (Phase 10). */
+    suspend fun updateStatus(
+        id: Long,
+        status: TaskStatus,
+        reason: String? = null,
+        resultSummary: String? = null,
+    ) {
+        val current = dao.observeById(id).first() ?: return
+        dao.update(
+            current.copy(
+                status = status.name,
+                statusReason = reason,
+                resultSummary = resultSummary ?: current.resultSummary,
+                updatedAtMillis = System.currentTimeMillis(),
             ),
         )
     }
@@ -75,6 +96,9 @@ data class AppSettings(
     val cursorEnabled: Boolean = true,
     val overlayEdge: String = "RIGHT",
     val overlayYFraction: Float = 0.35f,
+    /** Phase 10 control-pill position (fractions of screen). */
+    val pillXFraction: Float = 0.5f,
+    val pillYFraction: Float = 0.92f,
     /** Phase 5 provider selection; only verified-free models are selectable. */
     val selectedProviderId: String = "openrouter",
     val selectedModelId: String = "openrouter/free",
@@ -111,6 +135,8 @@ class SettingsRepository(private val context: Context) {
         val cursorEnabled = booleanPreferencesKey("cursor_enabled")
         val overlayEdge = stringPreferencesKey("overlay_edge")
         val overlayYFraction = floatPreferencesKey("overlay_y_fraction")
+        val pillXFraction = floatPreferencesKey("pill_x_fraction")
+        val pillYFraction = floatPreferencesKey("pill_y_fraction")
         val selectedProviderId = stringPreferencesKey("selected_provider_id")
         val selectedModelId = stringPreferencesKey("selected_model_id")
         val providerDailyCap = intPreferencesKey("provider_daily_cap")
@@ -138,6 +164,8 @@ class SettingsRepository(private val context: Context) {
             cursorEnabled = prefs[Keys.cursorEnabled] ?: true,
             overlayEdge = prefs[Keys.overlayEdge] ?: "RIGHT",
             overlayYFraction = prefs[Keys.overlayYFraction] ?: 0.35f,
+            pillXFraction = prefs[Keys.pillXFraction] ?: 0.5f,
+            pillYFraction = prefs[Keys.pillYFraction] ?: 0.92f,
             selectedProviderId = prefs[Keys.selectedProviderId] ?: "openrouter",
             selectedModelId = prefs[Keys.selectedModelId] ?: "openrouter/free",
             providerDailyCap = prefs[Keys.providerDailyCap] ?: 20,
@@ -176,6 +204,12 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setIconOpacity(value: Float) =
         context.dataStore.edit { it[Keys.iconOpacity] = value }
+
+    suspend fun setPillPosition(xFraction: Float, yFraction: Float) =
+        context.dataStore.edit {
+            it[Keys.pillXFraction] = xFraction.coerceIn(0f, 1f)
+            it[Keys.pillYFraction] = yFraction.coerceIn(0f, 1f)
+        }
 
     suspend fun setCursorEnabled(value: Boolean) =
         context.dataStore.edit { it[Keys.cursorEnabled] = value }

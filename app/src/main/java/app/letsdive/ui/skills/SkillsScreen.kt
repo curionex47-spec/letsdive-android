@@ -35,7 +35,7 @@ import app.letsdive.data.SkillRepository
 import app.letsdive.data.WorkspaceManager
 import app.letsdive.data.toDomain
 import app.letsdive.ui.designsystem.DiveSpacing
-import app.letsdive.ui.designsystem.SectionTitle
+import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers

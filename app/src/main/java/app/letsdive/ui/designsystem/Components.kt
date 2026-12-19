@@ -30,6 +30,7 @@ fun StatusPill(status: TaskStatus, modifier: Modifier = Modifier) {
     val (bg, fg) = when (status) {
         TaskStatus.COMPLETED -> DiveColors.Green.copy(alpha = 0.14f) to DiveColors.Green
         TaskStatus.BLOCKED, TaskStatus.FAILED -> DiveColors.Red.copy(alpha = 0.12f) to DiveColors.Red
+        TaskStatus.RUNNING -> DiveColors.Green.copy(alpha = 0.14f) to DiveColors.Green
         TaskStatus.PAUSED -> DiveColors.Amber.copy(alpha = 0.16f) to DiveColors.Amber
         TaskStatus.RECEIVED -> MaterialTheme.colorScheme.primaryContainer to
             MaterialTheme.colorScheme.onPrimaryContainer

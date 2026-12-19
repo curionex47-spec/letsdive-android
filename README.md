@@ -8,7 +8,7 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: 1.0.0-rc1 (Phase 9 security/performance/release hardening, on top of 0.9.0-phase8 (Phase 8 Skills/adapters/learning, on top of 0.8.0-phase7 Project Worker +
+**Current state: 1.1.0-phase10 (Phase 10 glass redesign + owner-feedback fixes, on top of 1.0.0-rc1 (Phase 9 security/performance/release hardening, on top of 0.9.0-phase8 (Phase 8 Skills/adapters/learning, on top of 0.8.0-phase7 Project Worker +
 auto-resume, on top of 0.7.0-phase6 LETSDIVE_HOME/memory and 0.6.0-agent
 providers + agent loop).** Projects tab: assignment intake with SAF
 attachments, research planner, versioned criteria/work packages,
@@ -193,6 +193,20 @@ snapshot push, regenerate it once with any local Gradle
     onboarding shows again; (o) TalkBack pass over Home/Settings/pill.
     Merge to `main` only after this passes (owner decision 2026-12-19).
 
+13. **Phase 10 checklist (1.1.0-phase10)** — (a) Providers: paste
+    OpenRouter key, Save (must NOT crash), Test shows green Connected;
+    (b) pill: no floating icon/popup anywhere, pill small + draggable,
+    position survives restart; Ask opens composer, attach any file
+    (apk/md/txt), send creates task; (c) say "hey" in composer: cursor
+    bubble replies "Hi there!"; run a task: bubble moves WITH cursor,
+    flips at edges; (d) Stop mid-task and while idle: stops instantly,
+    bubble clears, no stuck "Stopping…"; (e) Settings after stopping:
+    no stale stop button; (f) Home/Tasks/Memory/Settings glass look,
+    bottom pill nav, smooth scroll, light + dark; (g) task without key
+    says why + Add key button; detail scrolls fully, attachments listed;
+    swipe task deletes; (h) Memory: auto-learned entry after a run,
+    "Shared with every provider" visible.
+
 ## Documentation
 
 - `PROJECT_RULES.md` — non-negotiable engineering and safety rules.
@@ -213,4 +227,5 @@ snapshot push, regenerate it once with any local Gradle
 - `CHANGELOG.md` — owner-visible changes.
 - `docs/SECURITY_AUDIT_PHASE9.md` — Phase 9 audit findings + fixes.
 - `docs/SBOM.md` — dependency inventory + licences.
+- `docs/UI_PHASE10.md` — Phase 10 design system, inspiration, licences, bug root causes.
 - `docs/RELEASE.md` — signing, install/update/backup/uninstall, iOS assessment.

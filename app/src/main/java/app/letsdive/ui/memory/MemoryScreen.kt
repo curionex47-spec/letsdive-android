@@ -5,7 +5,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import app.letsdive.agent.AgentRunner
 import app.letsdive.core.memory.BackupArchive
@@ -40,7 +43,12 @@ import app.letsdive.data.toDomain
 import app.letsdive.domain.TaskItem
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.EmptyState
-import app.letsdive.ui.designsystem.SectionTitle
+import app.letsdive.ui.designsystem.GlassButton
+import app.letsdive.ui.designsystem.GlassCard
+import app.letsdive.ui.designsystem.GlassSectionTitle
+import app.letsdive.ui.designsystem.GradientButton
+import app.letsdive.ui.designsystem.ScreenTitle
+import app.letsdive.ui.designsystem.StatusChip
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -154,11 +162,17 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg),
     ) {
         item {
-            Text("Memory", style = MaterialTheme.typography.headlineSmall)
+            ScreenTitle("Memory", "I learn as I work — and remember for you.")
+            Spacer(Modifier.height(10.dp))
+            StatusChip(
+                "Shared with every provider",
+                androidx.compose.ui.graphics.Color(0xFF34D399),
+            )
+            Spacer(Modifier.height(6.dp))
             Text(
-                "Your memory belongs to LETSDIVE, not to any provider. " +
-                    "Review, correct or delete anything here.",
-                style = MaterialTheme.typography.bodyMedium,
+                "Switch AI providers any time — your memory stays, and every " +
+                    "provider understands it. Secrets are never stored.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             message?.let {
@@ -169,12 +183,10 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 )
             }
 
-            SectionTitle("LETSDIVE_HOME workspace")
+            GlassSectionTitle("📁  Workspace folder")
             Text(wsStatus.detail, style = MaterialTheme.typography.bodyMedium)
             Text(
-                "Private indexes, checkpoints and encrypted keys stay in " +
-                    "app-private storage; exports/backups go to this folder. " +
-                    "Uninstalling may remove app-private data — keep a backup.",
+                "Exports and backups land here. Keep a backup before uninstalling.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -197,9 +209,9 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             }
 
             if (latestCheckpoint != null && ResumePolicy.canResume(latestCheckpoint)) {
-                SectionTitle("Interrupted task")
-                Card(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.sm)) {
-                    Column(Modifier.padding(DiveSpacing.md)) {
+                GlassSectionTitle("↻  Interrupted task")
+                GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.sm)) {
+                    Column {
                         Text(latestCheckpoint.task, style = MaterialTheme.typography.titleSmall)
                         Text(
                             "Stopped at step ${latestCheckpoint.step} " +
@@ -226,7 +238,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 }
             }
 
-            SectionTitle("Backup & restore")
+            GlassSectionTitle("💾  Backup & restore")
             Row(Modifier.padding(vertical = DiveSpacing.sm)) {
                 Button(onClick = {
                     exportLauncher.launch("letsdive-backup.zip")
@@ -250,10 +262,9 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 }) { Text("Backup to LETSDIVE_HOME") }
             }
 
-            SectionTitle("Provider handoff")
+            GlassSectionTitle("⇄  Switch provider")
             Text(
-                "Generate an explicit state summary to continue a task on " +
-                    "another provider. Hidden reasoning is never transferred.",
+                "Carry a task to another provider with a clean summary.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -271,9 +282,9 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                     }
                 },
                 modifier = Modifier.padding(vertical = DiveSpacing.sm),
-            ) { Text("Generate handoff summary") }
+            ) { Text("Create handoff") }
             handoffText?.let {
-                Card(Modifier.fillMaxWidth()) {
+                GlassCard(Modifier.fillMaxWidth()) {
                     Text(
                         it, style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(DiveSpacing.md),
@@ -290,7 +301,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 )
             }
 
-            SectionTitle("Stored memory (${entries.size})")
+            GlassSectionTitle("✦  What I remember (${entries.size})")
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text("Search memory") },
@@ -305,7 +316,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 EmptyState(
                     title = if (entries.isEmpty()) "No memory yet" else "No matches",
                     body = if (entries.isEmpty()) {
-                        "Add a preference or project fact, or run an agent task — outcomes are remembered here."
+                        "Run a task and I will remember the outcome here, automatically."
                     } else {
                         "Try different words."
                     },
@@ -313,16 +324,17 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             }
         }
         items(visible, key = { it.id }) { entry ->
-            Card(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
-                Column(Modifier.padding(DiveSpacing.md)) {
+            GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
+                Column {
                     Text(entry.title, style = MaterialTheme.typography.titleSmall)
                     Text(entry.body, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "${entry.kind.name.lowercase()} · source: ${entry.provenance}" +
-                            (if (entry.userConfirmed) " · owner-confirmed" else " · inferred") +
+                        (if (entry.provenance == "agent-task") "✦ learned automatically"
+                         else if (entry.userConfirmed) "✓ added by you" else "inferred") +
                             (if (entry.project.isNotBlank()) " · ${entry.project}" else "") +
-                            " · " + DateFormat.getDateInstance()
-                                .format(Date(entry.updatedAtMillis)),
+                            " · " + app.letsdive.core.ui.humanTime(
+                                entry.updatedAtMillis, System.currentTimeMillis(),
+                            ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -333,6 +345,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 }
             }
         }
+        item { Spacer(Modifier.height(110.dp)) }
     }
 
     if (showAdd || editing != null) {
@@ -342,7 +355,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             onSave = { entry ->
                 scope.launch {
                     repo.saveEntry(entry)
-                    message = "Memory saved (secrets are scrubbed before storage)."
+                    message = "Saved. Shared with every provider."
                 }
                 showAdd = false; editing = null
             },
@@ -439,7 +452,7 @@ private fun MemoryEditDialog(
                     }
                 }
                 Text(
-                    "Never enter passwords, OTPs or payment details — they are scrubbed and refused storage as secrets.",
+                    "Never add passwords or OTPs — secrets are scrubbed automatically.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

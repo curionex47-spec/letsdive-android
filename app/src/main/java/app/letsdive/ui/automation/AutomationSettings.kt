@@ -39,7 +39,7 @@ import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.overlay.OverlayPermission
 import app.letsdive.ui.designsystem.DiveColors
 import app.letsdive.ui.designsystem.DiveSpacing
-import app.letsdive.ui.designsystem.SectionTitle
+import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
 import app.letsdive.ui.designsystem.StateRow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -116,43 +116,43 @@ fun AutomationSettings(
         dotColor = if (overlayGranted) DiveColors.Green else DiveColors.Amber,
         label = if (overlayGranted) "Display over other apps — granted"
         else "Display over other apps — not granted",
-        detail = "Floating icon and cursor layer. Managed in Floating assistant above.",
+        detail = "Control pill and cursor over other apps.",
     )
     StateRow(
         dotColor = if (notificationsGranted) DiveColors.Green else DiveColors.Amber,
         label = if (notificationsGranted) "Notifications — allowed"
         else "Notifications — not allowed",
-        detail = "Ongoing pause/stop notification while the floating icon runs.",
+        detail = "Pause/stop notification while the pill runs.",
     )
     StateRow(
         dotColor = if (settings.zeroSpendEnabled) DiveColors.Green else DiveColors.Amber,
         label = if (settings.zeroSpendEnabled) "Zero-Spend Firewall — on"
         else "Zero-Spend Firewall — off",
-        detail = "Paid/unknown-price AI routes blocked. No provider is connected yet (Phase 5).",
+        detail = "Free routes only — never a surprise bill.",
     )
     StateRow(
         dotColor = DiveColors.Green,
         label = if (settings.silentMode) "Silent mode — on (default)" else "Silent mode — off",
-        detail = "No speech output. Voice remains optional and unimplemented.",
+        detail = "Talking bubble only, no speech.",
     )
 
     if (!accessibilityEnabled) {
         Button(
             onClick = { showEducation = true },
             modifier = Modifier.fillMaxWidth().padding(top = DiveSpacing.sm),
-        ) { Text("Review disclosure and open Android Settings") }
+        ) { Text("Enable in Android Settings") }
     } else {
         OutlinedButton(
             onClick = { showEducation = true },
             modifier = Modifier.fillMaxWidth().padding(top = DiveSpacing.sm),
-        ) { Text("Review disclosure / turn off in Android Settings") }
+        ) { Text("Manage in Android Settings") }
     }
 
     SectionTitle("Automation checks")
     Button(
         onClick = onOpenSelfTest,
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Open automation self-test") }
+    ) { Text("Run self-test") }
     Text(
         "Controlled workflow inside LETSDIVE's own screen: automation taps a " +
             "button and types into a field, then verifies the change on a " +

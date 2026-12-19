@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
             ) app.letsdive.agent.AutoResumeManager.Trigger.NOTIFICATION_TAP
             else app.letsdive.agent.AutoResumeManager.Trigger.APP_LAUNCH,
         )
-        // Restore the floating icon after restart only if the owner left it
+        // Restore the control pill after restart only if the owner left it
         // enabled AND Android still grants display-over-apps (live check).
         lifecycleScope.launch {
             val current = settingsRepository.settings.first()
@@ -85,8 +85,32 @@ class MainActivity : ComponentActivity() {
                     onIconSizeDp = { lifecycleScope.launch { settingsRepository.setIconSizeDp(it) } },
                     onIconOpacity = { lifecycleScope.launch { settingsRepository.setIconOpacity(it) } },
                     onCursorEnabled = { lifecycleScope.launch { settingsRepository.setCursorEnabled(it) } },
-                    onRunAgent = { task ->
-                        app.letsdive.agent.AgentRunner.start(applicationContext, task)
+                    onRunAgent = { title, objective, attachments ->
+                        // Create + run as one operation so the task record
+                        // tracks the run (Phase 10 bug 11/12).
+                        lifecycleScope.launch {
+                            val id = taskRepository.createTask(title, objective, attachments)
+                            if (app.letsdive.overlay.OverlayPermission
+                                    .canDraw(applicationContext)
+                            ) {
+                                app.letsdive.overlay.FloatingAssistantService
+                                    .start(applicationContext)
+                            }
+                            app.letsdive.agent.AgentRunner.start(
+                                applicationContext, objective, id,
+                            )
+                        }
+                    },
+                    onRunExistingTask = { task ->
+                        if (app.letsdive.overlay.OverlayPermission
+                                .canDraw(applicationContext)
+                        ) {
+                            app.letsdive.overlay.FloatingAssistantService
+                                .start(applicationContext)
+                        }
+                        app.letsdive.agent.AgentRunner.start(
+                            applicationContext, task.objective, task.id,
+                        )
                     },
                 )
             }

@@ -41,7 +41,7 @@ import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.RoomJournalStore
 import app.letsdive.ui.designsystem.DiveColors
 import app.letsdive.ui.designsystem.DiveSpacing
-import app.letsdive.ui.designsystem.SectionTitle
+import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
 import app.letsdive.ui.designsystem.StateRow
 import kotlinx.coroutines.launch
 import java.util.UUID

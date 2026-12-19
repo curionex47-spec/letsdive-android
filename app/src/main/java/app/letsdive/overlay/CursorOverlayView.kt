@@ -17,6 +17,8 @@ import app.letsdive.core.overlay.DemoStep
 import app.letsdive.core.overlay.Easing
 import app.letsdive.core.overlay.Freehand
 import app.letsdive.core.overlay.Pt
+import app.letsdive.core.ui.BubbleSide
+import app.letsdive.core.ui.placeBubble
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -44,6 +46,7 @@ class CursorOverlayView(context: Context) : View(context) {
     private var cursorFrom: Pt? = null
     private var lastCursor: Pt? = null
     private var caption = CaptionState()
+    private var bubbleAnchor: Pt? = null
     private var demoMode: Boolean = true
     private var demoSteps: List<DemoStep>? = null
     private var demoIndex: Int = 0
@@ -236,6 +239,10 @@ class CursorOverlayView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val current = primitive
         if (current == null) {
+            // Talking bubble rides the cursor even between actions
+            // (conversational replies: "hey" -> cursor + "Hi there!").
+            val anchor = bubbleAnchor ?: Pt(width * 0.72f, height * 0.30f)
+            if (caption.visible) drawCursor(canvas, anchor, 1f, 255)
             drawCaption(canvas, 1f)
             return
         }
@@ -328,6 +335,7 @@ class CursorOverlayView(context: Context) : View(context) {
 
         drawCursor(canvas, cursorPos, pressScale, alpha)
         lastCursor = cursorPos
+        bubbleAnchor = cursorPos
         if (demoMode) drawDemoTag(canvas, cursorPos, alpha)
         drawCaption(canvas, fade)
         postInvalidateOnAnimation()
@@ -449,29 +457,80 @@ class CursorOverlayView(context: Context) : View(context) {
         canvas.drawPath(path, cursorOutline)
     }
 
+    /**
+     * Speech bubble ATTACHED TO THE CURSOR (Phase 10, reference video):
+     * moves with the pointer, flips side near edges, tail points at the
+     * cursor tip. Wrapped text, dark glass fill, violet edge.
+     */
     private fun drawCaption(canvas: Canvas, fade: Float) {
         if (!caption.visible || width == 0) return
         val text = caption.text ?: return
-        val maxW = width - 80f * density
-        var shown = text
-        while (chipText.measureText(shown) > maxW && shown.length > 4) {
-            shown = shown.dropLast(2)
+        val anchor = bubbleAnchor ?: Pt(width * 0.72f, height * 0.30f)
+        val maxTextW = min(width * 0.62f, 280f * density)
+        // Word-wrap to at most 3 lines.
+        val lines = mutableListOf<String>()
+        var line = ""
+        for (word in text.split(" ")) {
+            val candidate = if (line.isEmpty()) word else "$line $word"
+            if (chipText.measureText(candidate) <= maxTextW || line.isEmpty()) {
+                line = candidate
+            } else {
+                lines += line; line = word
+                if (lines.size == 3) break
+            }
         }
-        if (shown != text) shown = shown.trimEnd() + "…"
-        val chipW = chipText.measureText(shown) + 46f * density
-        val chipH = 38f * density
-        val left = (width - chipW) / 2f
-        val top = 56f * density
-        rect.set(left, top, left + chipW, top + chipH)
-        chipPaint.alpha = (235 * fade).toInt()
-        canvas.drawRoundRect(rect, chipH / 2, chipH / 2, chipPaint)
-        fillPaint.alpha = (255 * fade).toInt()
-        fillPaint.color = tealBright
-        canvas.drawCircle(left + 18f * density, top + chipH / 2, 4f * density, fillPaint)
-        chipText.alpha = (255 * fade).toInt()
-        canvas.drawText(
-            shown, left + 30f * density,
-            top + chipH / 2 + chipText.textSize * 0.36f, chipText,
+        if (lines.size < 3 && line.isNotEmpty()) lines += line
+        if (lines.size == 3) {
+            var last = lines[2]
+            while (chipText.measureText("$last…") > maxTextW && last.length > 4) {
+                last = last.dropLast(2)
+            }
+            lines[2] = last.trimEnd() + "…"
+        }
+        val textW = lines.maxOfOrNull { chipText.measureText(it) } ?: 0f
+        val padX = 14f * density
+        val padY = 10f * density
+        val lineH = chipText.textSize * 1.35f
+        val bubbleW = textW + padX * 2
+        val bubbleH = lineH * lines.size + padY * 2
+        val placed = placeBubble(
+            cursorX = anchor.x, cursorY = anchor.y,
+            bubbleWidth = bubbleW, bubbleHeight = bubbleH,
+            screenWidth = width.toFloat(), screenHeight = height.toFloat(),
+            gap = 22f * density, margin = 10f * density,
         )
+        rect.set(placed.x, placed.y, placed.x + bubbleW, placed.y + bubbleH)
+        val radius = 16f * density
+        // Tail: small triangle from bubble corner toward cursor tip.
+        val tailBaseX = when (placed.side) {
+            BubbleSide.ABOVE_RIGHT, BubbleSide.BELOW_RIGHT -> placed.x + 14f * density
+            BubbleSide.ABOVE_LEFT, BubbleSide.BELOW_LEFT -> placed.x + bubbleW - 14f * density
+        }
+        val tailBaseY = when (placed.side) {
+            BubbleSide.ABOVE_RIGHT, BubbleSide.ABOVE_LEFT -> placed.y + bubbleH
+            BubbleSide.BELOW_RIGHT, BubbleSide.BELOW_LEFT -> placed.y
+        }
+        path.reset()
+        path.moveTo(tailBaseX - 7f * density, tailBaseY)
+        path.lineTo(anchor.x, anchor.y)
+        path.lineTo(tailBaseX + 7f * density, tailBaseY)
+        path.close()
+        chipPaint.color = Color.argb(242, 0x10, 0x14, 0x33)
+        chipPaint.alpha = (242 * fade).toInt()
+        canvas.drawPath(path, chipPaint)
+        canvas.drawRoundRect(rect, radius, radius, chipPaint)
+        strokePaint.color = Color.rgb(0x93, 0x33, 0xEA)
+        strokePaint.alpha = (200 * fade).toInt()
+        strokePaint.strokeWidth = 1.2f * density
+        canvas.drawRoundRect(rect, radius, radius, strokePaint)
+        strokePaint.color = tealBright
+        chipText.alpha = (255 * fade).toInt()
+        lines.forEachIndexed { i, l ->
+            canvas.drawText(
+                l, placed.x + padX,
+                placed.y + padY + chipText.textSize + i * lineH - 2f * density,
+                chipText,
+            )
+        }
     }
 }

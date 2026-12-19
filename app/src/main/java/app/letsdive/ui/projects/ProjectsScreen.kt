@@ -40,7 +40,7 @@ import app.letsdive.data.toAssignment
 import app.letsdive.project.ProjectWorkerRunner
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.EmptyState
-import app.letsdive.ui.designsystem.SectionTitle
+import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
 import kotlinx.coroutines.launch
 
 /**

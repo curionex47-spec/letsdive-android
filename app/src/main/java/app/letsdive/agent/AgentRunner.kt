@@ -33,6 +33,8 @@ import app.letsdive.core.provider.ChatResult
 import app.letsdive.core.provider.DataSensitivity
 import app.letsdive.core.risk.ActionKind
 import app.letsdive.data.AppSettings
+import app.letsdive.data.TaskRepository
+import app.letsdive.domain.TaskStatus
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.RoomJournalStore
 import app.letsdive.data.SecureKeyStore
@@ -93,6 +95,8 @@ object AgentRunner {
     // state immediately (auto-resume must never override the owner).
     @Volatile private var currentRunId: String? = null
     @Volatile private var currentTask: String? = null
+    @Volatile private var currentTaskId: Long? = null
+    @Volatile private var pendingReview: CompletableDeferred<ReviewDecision>? = null
     @Volatile private var currentStep: Int = 0
     @Volatile private var currentHistory: List<String> = emptyList()
     @Volatile private var currentProviderId: String = ""
@@ -108,7 +112,8 @@ object AgentRunner {
     fun hasKey(context: Context, settings: AppSettings): Boolean =
         SecureKeyStore(context).hasKey(settings.selectedProviderId)
 
-    fun start(context: Context, task: String) = startInternal(context, task, null)
+    fun start(context: Context, task: String, taskId: Long? = null) =
+        startInternal(context, task, null, taskId)
 
     /** Resume a persisted checkpoint after process death / interruption. */
     fun resumeCheckpoint(context: Context, checkpoint: AgentCheckpoint) {
@@ -126,11 +131,13 @@ object AgentRunner {
 
     private fun startInternal(
         context: Context, task: String, resumeFrom: AgentCheckpoint?,
+        taskId: Long? = null,
     ) {
         if (job?.isActive == true) return
         val appContext = context.applicationContext
         appContextRef = appContext
         currentTask = task
+        currentTaskId = taskId
         controls.reset()
         job = scope.launch {
             val settings = SettingsRepository(appContext).settings.first()
@@ -142,9 +149,14 @@ object AgentRunner {
                     task, running = false,
                 )
                 captionHook?.invoke("Add your free key in Provider Center")
+                updateTaskRecord(
+                    appContext, TaskStatus.BLOCKED,
+                    "No API key yet — add your free key to run this.",
+                )
                 return@launch
             }
             _status.value = Status(AgentState.OBSERVING, "Connecting…", task, running = true)
+            updateTaskRecord(appContext, TaskStatus.RUNNING, "Working on it now")
             pillHook?.invoke(true)
             val memory = MemoryRepository(
                 LetsdiveDatabase.get(appContext).memoryDao(),
@@ -170,6 +182,10 @@ object AgentRunner {
             val result: AgentRunResult = try {
                 buildLoop(appContext, settings, task, memory, runId, liveHistory)
                     .run(task, history)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Owner stop cancels the job: that is STOPPED, never FAILED,
+                // and never overwrites STOPPED_BY_OWNER with a failure.
+                AgentRunResult(AgentState.STOPPED, "Stopped by you.", emptyList())
             } catch (e: Exception) {
                 AgentRunResult(
                     AgentState.FAILED,
@@ -179,7 +195,8 @@ object AgentRunner {
             }
             // Persist final checkpoint + episodic memory + handoff so a
             // provider switch or process death preserves task state (§7).
-            runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+              runCatching {
                 memory.saveCheckpoint(
                     AgentCheckpoint(
                         runId, task, result.finalState.name,
@@ -213,14 +230,50 @@ object AgentRunner {
                         ).save(draft)
                     }
                 }
+              }
             }
             _status.value = Status(result.finalState, result.summary, task, running = false)
+            if (result.finalState == AgentState.STOPPED) captionHook?.invoke(null)
+            updateTaskRecord(
+                appContext,
+                when (result.finalState) {
+                    AgentState.DONE -> TaskStatus.COMPLETED
+                    AgentState.STOPPED -> TaskStatus.PAUSED
+                    AgentState.PAUSED -> TaskStatus.PAUSED
+                    else -> TaskStatus.FAILED
+                },
+                when (result.finalState) {
+                    AgentState.DONE -> "Done"
+                    AgentState.STOPPED -> "Stopped by you — resume any time"
+                    else -> result.summary
+                },
+                result.summary,
+            )
+            pillHook?.invoke(false)
+        }
+    }
+
+    /** Keep the task record truthful (Phase 10 bug 11/12). */
+    private fun updateTaskRecord(
+        context: Context, status: TaskStatus, reason: String?, summary: String? = null,
+    ) {
+        val id = currentTaskId ?: return
+        scope.launch {
+            runCatching {
+                TaskRepository(LetsdiveDatabase.get(context).taskDao())
+                    .updateStatus(id, status, reason, summary)
+            }
         }
     }
 
     fun pause() {
         controls.pauseRequested = true
         persistOwnerState("PAUSED_BY_OWNER")
+        if (_status.value.running) {
+            _status.value = _status.value.copy(
+                state = AgentState.PAUSED, message = "Paused",
+            )
+        }
     }
 
     fun resume() {
@@ -228,10 +281,27 @@ object AgentRunner {
         persistOwnerState("RUNNING")
     }
 
+    /**
+     * Stop lands immediately (Phase 10 bug 3): flag + job cancellation +
+     * status/caption cleared synchronously, so the pill can never sit on
+     * "Stopping…" while a provider call blocks. Works when idle too.
+     */
     fun stop() {
         controls.stopRequested = true
         controls.pauseRequested = false
         persistOwnerState("STOPPED_BY_OWNER")
+        pendingReview?.complete(ReviewDecision.Stopped)
+        pendingReview = null
+        job?.cancel()
+        job = null
+        appContextRef?.let {
+            updateTaskRecord(it, TaskStatus.PAUSED, "Stopped by you — resume any time")
+        }
+        pillHook?.invoke(false)
+        _status.value = Status(
+            AgentState.STOPPED, "Stopped", currentTask ?: "", running = false,
+        )
+        captionHook?.invoke(null)
     }
 
     /**
@@ -283,9 +353,14 @@ object AgentRunner {
                 ReviewDecision.Stopped
             } else {
                 val deferred = CompletableDeferred<ReviewDecision>()
-                withContext(Dispatchers.Main) { hook(summary, deferred) }
-                withTimeoutOrNull(REVIEW_TIMEOUT_MILLIS) { deferred.await() }
-                    ?: ReviewDecision.Stopped
+                pendingReview = deferred
+                try {
+                    withContext(Dispatchers.Main) { hook(summary, deferred) }
+                    withTimeoutOrNull(REVIEW_TIMEOUT_MILLIS) { deferred.await() }
+                        ?: ReviewDecision.Stopped
+                } finally {
+                    if (pendingReview === deferred) pendingReview = null
+                }
             }
         }
         val skillContext = runCatching {

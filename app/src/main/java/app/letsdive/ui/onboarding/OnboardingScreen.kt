@@ -19,7 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,11 +91,7 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
         },
     )
 
-    Surface(
-        color = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-        modifier = modifier.fillMaxSize(),
-    ) {
+    Box(modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.xl),
@@ -109,7 +105,7 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        "Silent by default · Zero-Spend on · Local first",
+                        "Your phone, on autopilot",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -117,15 +113,13 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(DiveSpacing.xl))
             Text(
-                "You give the assignment once.\nLETSDIVE owns the process.",
+                "Give the assignment once.\nI handle the rest.",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Spacer(Modifier.height(DiveSpacing.sm))
             Text(
-                "Grant what you're comfortable with — each card opens the real " +
-                    "Android screen, and you can change your mind there any time. " +
-                    "Skipping is fine; everything stays available in Settings.",
+                "Three quick permissions. Skip any — change them later in Settings.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -148,23 +142,19 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(DiveSpacing.lg))
             PermissionCard(
                 title = "Display over other apps",
-                detail = "The tiny floating icon, cursor and control pill over " +
-                    "other apps. It cannot read or tap other apps by itself.",
+                detail = "The control pill and cursor over other apps.",
                 granted = overlayGranted,
                 onEnable = { context.startActivity(OverlayPermission.settingsIntent(context)) },
             )
             PermissionCard(
                 title = "Accessibility automation",
-                detail = "Lets LETSDIVE read supported app screens and perform " +
-                    "policy-approved taps, swipes and typing for your tasks. " +
-                    "Password fields are never read or acted on.",
+                detail = "Lets me read screens and tap/type for your tasks. Passwords are never read.",
                 granted = accessibilityGranted,
                 onEnable = { context.startActivity(AccessibilityBridge.settingsIntent()) },
             )
             PermissionCard(
                 title = "Notifications",
-                detail = "The ongoing pause/stop notification while the floating " +
-                    "assistant runs. No marketing, ever.",
+                detail = "Pause/stop controls while I work. No marketing.",
                 granted = notificationsGranted,
                 onEnable = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -176,28 +166,23 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
             )
             PermissionCard(
                 title = "Screen capture — later, per session",
-                detail = "Not a toggle: Android asks for consent each session, " +
-                    "only if semantic reading isn't enough. Frames stay on this phone.",
+                detail = "Android asks each session, only if needed. Frames stay on this phone.",
                 granted = null,
                 onEnable = null,
             )
 
             Spacer(Modifier.height(DiveSpacing.md))
             StateRow(
-                DiveColors.Teal, "Honest limits",
-                detail = "LETSDIVE cannot bypass Android permission prompts, " +
-                    "biometrics, MFA or CAPTCHAs, and never asks for passwords " +
-                    "or OTPs. Sending, posting, paying or deleting always stops " +
-                    "for your review first.",
+                DiveColors.Teal, "You're always in control",
+                detail = "Sending, posting, paying or deleting always waits for your review.",
             )
 
             Spacer(Modifier.height(DiveSpacing.xl))
-            Button(onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    if (progress.allGranted) "Start using LETSDIVE"
-                    else "Continue — I'll finish setup in Settings",
-                )
-            }
+            app.letsdive.ui.designsystem.GradientButton(
+                text = if (progress.allGranted) "Start using LETSDIVE" else "Continue",
+                onClick = onFinish,
+                modifier = Modifier.fillMaxWidth(),
+            )
             TextButton(onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
                 Text("Skip for now")
             }
@@ -218,14 +203,10 @@ private fun PermissionCard(
     granted: Boolean?,
     onEnable: (() -> Unit)?,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.large,
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs),
+    app.letsdive.ui.designsystem.GlassCard(
+        Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs),
     ) {
-        Column(Modifier.padding(DiveSpacing.lg)) {
+        Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     title,
@@ -235,7 +216,7 @@ private fun PermissionCard(
                 )
                 Text(
                     when (granted) {
-                        true -> "Granted"
+                        true -> "✓ Granted"
                         false -> "Not granted"
                         null -> "Per session"
                     },

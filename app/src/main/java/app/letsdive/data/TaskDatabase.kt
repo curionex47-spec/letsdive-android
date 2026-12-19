@@ -35,6 +35,8 @@ data class TaskEntity(
     val attachmentsEncoded: String,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    val statusReason: String? = null,
+    val resultSummary: String? = null,
 )
 
 @Dao
@@ -55,7 +57,7 @@ interface TaskDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class], version = 7, exportSchema = false)
+@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class], version = 8, exportSchema = false)
 abstract class LetsdiveDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun actionJournalDao(): ActionJournalDao
@@ -73,7 +75,7 @@ abstract class LetsdiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 LetsdiveDatabase::class.java,
                 "letsdive.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
         }
     }
 }
@@ -86,6 +88,8 @@ fun TaskEntity.toDomain(): TaskItem = TaskItem(
     attachments = AttachmentCodec.decode(attachmentsEncoded),
     createdAtMillis = createdAtMillis,
     updatedAtMillis = updatedAtMillis,
+    statusReason = statusReason,
+    resultSummary = resultSummary,
 )
 
 /**
@@ -123,5 +127,13 @@ object AttachmentCodec {
             )
         }
         return result
+    }
+}
+
+/** Phase 10: task reason/result so "not started" always explains itself. */
+val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE tasks ADD COLUMN statusReason TEXT")
+        db.execSQL("ALTER TABLE tasks ADD COLUMN resultSummary TEXT")
     }
 }

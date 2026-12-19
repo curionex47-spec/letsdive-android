@@ -1,7 +1,5 @@
 package app.letsdive.overlay
 
-import android.animation.ValueAnimator
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,103 +14,89 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.letsdive.MainActivity
 import app.letsdive.R
+import app.letsdive.agent.AgentRunner
+import app.letsdive.core.agent.AgentState
+import app.letsdive.core.agent.ReviewDecision
 import app.letsdive.core.overlay.CursorPrimitive
-import app.letsdive.core.overlay.DockEdge
-import app.letsdive.core.overlay.OverlayEvent
-import app.letsdive.core.overlay.OverlayGeometry
-import app.letsdive.core.overlay.OverlayPosition
-import app.letsdive.core.overlay.OverlayStateMachine
-import app.letsdive.core.overlay.OverlaySurface
+import app.letsdive.core.overlay.PillState
+import app.letsdive.core.overlay.Pt
+import app.letsdive.core.ui.PillRunState
+import app.letsdive.core.ui.PillStopMachine
 import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.SettingsRepository
-import app.letsdive.agent.AgentRunner
-import app.letsdive.core.agent.ReviewDecision
-import app.letsdive.core.overlay.PillState
-import app.letsdive.core.overlay.Pt
 import app.letsdive.data.TaskRepository
+import app.letsdive.domain.AttachmentRef
 import kotlinx.coroutines.CompletableDeferred
-import app.letsdive.domain.TaskStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Phase 2 floating assistant (Prompt §2.9E, §3.3, §16 Phase 2; Roadmap
- * Phase 1 completion). A user-started foreground service hosting two
- * separate overlay windows:
- *  1. the tiny brand icon, expanding to a compact control surface;
- *  2. the non-touchable cursor/annotation layer (demo-driven for now).
- *
- * It performs NO automation: no Accessibility, no screen capture, no taps
- * in other apps. Those arrive in Phases 3-4 behind their own consent.
- * Classic Views (not Compose) keep the overlay lightweight and free of
- * lifecycle-owner plumbing; all decisions live in core/overlay logic.
+ * Phase 10 overlay: the control pill is the ONLY surface (floating icon
+ * and white popup removed at owner's request). Compact glass pill —
+ * status dot, Ask, mic, pause/resume, stop — draggable, position
+ * remembered. Ask opens a glass composer (write + attach anything +
+ * send). AI speech rides the cursor as a talking bubble
+ * (CursorOverlayView). Stop always lands: agent cancelled, bubble
+ * cleared, pill state settled via PillStopMachine.
  */
 class FloatingAssistantService : Service() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var settingsRepository: SettingsRepository
-    private lateinit var taskRepository: TaskRepository
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
 
     private var settings = AppSettings()
-    private var surface: OverlaySurface = OverlaySurface.HIDDEN
-    private var position: OverlayPosition = OverlayPosition.DEFAULT
-    private var latestTaskText: String = "No tasks yet"
-
-    private var container: FrameLayout? = null
-    private lateinit var iconView: BrandIconView
-    private lateinit var panelView: LinearLayout
-    private lateinit var panelStatus: TextView
-    private lateinit var panelTask: TextView
-    private lateinit var pauseButton: Button
-    private var windowParams: WindowManager.LayoutParams? = null
-
     private var cursorView: CursorOverlayView? = null
     private var pillView: LinearLayout? = null
     private var pillParams: WindowManager.LayoutParams? = null
     private var pillState = PillState()
-    private var pillPauseButton: Button? = null
-    private var pillMicButton: Button? = null
+    private var runState: PillRunState = PillRunState.IDLE
+    private var statusDot: View? = null
+    private var pauseIcon: PillIconView? = null
+    private var micIcon: PillIconView? = null
+    private var composerView: LinearLayout? = null
+    private var composerInput: EditText? = null
+    private var attachLabel: TextView? = null
+    private var pendingAttachments: List<AttachmentRef> = emptyList()
     private var reviewView: LinearLayout? = null
     private var windowsAdded = false
-    private var dockAnimator: ValueAnimator? = null
+    private var latestTaskText: String = "Ready"
 
     private val permissionWatch = object : Runnable {
         override fun run() {
             if (!OverlayPermission.canDraw(this@FloatingAssistantService)) {
-                // Graceful revocation: hide, stop, main app stays usable.
-                surface = OverlayStateMachine.transition(surface, OverlayEvent.PERMISSION_LOST)
-                stopSelf()
+                stopFloating()
                 return
             }
             handler.postDelayed(this, PERMISSION_CHECK_MS)
@@ -125,11 +109,9 @@ class FloatingAssistantService : Service() {
         super.onCreate()
         windowManager = getSystemService(WindowManager::class.java)
         settingsRepository = SettingsRepository(applicationContext)
-        taskRepository = TaskRepository(LetsdiveDatabase.get(applicationContext).taskDao())
         createNotificationChannel()
         observeState()
         registerAgentHooks()
-        // Auto-resume trigger: overlay (re)start can resume interrupted work.
         app.letsdive.agent.AutoResumeManager.trigger(
             applicationContext,
             app.letsdive.agent.AutoResumeManager.Trigger.OVERLAY_START,
@@ -137,23 +119,14 @@ class FloatingAssistantService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Foreground first, promptly, with a truthful ongoing notification.
         startForegroundWithNotification()
         when (intent?.action) {
             ACTION_STOP -> {
-                AgentRunner.stop()
-                scope.launch { settingsRepository.setFloatingEnabled(false) }
-                stopSelf()
+                stopFloating()
                 return START_NOT_STICKY
             }
-            ACTION_PAUSE -> {
-                AgentRunner.pause()
-                scope.launch { settingsRepository.setFloatingPaused(true) }
-            }
-            ACTION_RESUME -> {
-                AgentRunner.resume()
-                scope.launch { settingsRepository.setFloatingPaused(false) }
-            }
+            ACTION_PAUSE -> pauseAgent()
+            ACTION_RESUME -> resumeAgent()
             ACTION_DEMO_SEQUENCE -> playDemoSequence()
             ACTION_TOGGLE_PILL -> togglePill()
             ACTION_DEMO_CURSOR -> playDemoCursor(
@@ -161,101 +134,79 @@ class FloatingAssistantService : Service() {
                     ?.let { runCatching { CursorPrimitive.valueOf(it) }.getOrNull() }
                     ?: CursorPrimitive.TAP_PULSE,
             )
-            else -> Unit // ACTION_SHOW / restart
+            else -> Unit
         }
         if (!OverlayPermission.canDraw(this)) {
-            // Never add a window without the owner's Android grant.
             stopSelf()
             return START_NOT_STICKY
         }
         ensureWindows()
-        if (surface == OverlaySurface.HIDDEN) {
-            surface = OverlayStateMachine.transition(surface, OverlayEvent.SHOW)
-            applySurface()
-        }
+        showPill()
         handler.removeCallbacks(permissionWatch)
         handler.postDelayed(permissionWatch, PERMISSION_CHECK_MS)
-        isRunning = true
+        setRunning(true)
         return START_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Rotation: restore from the persisted edge + y-fraction.
-        if (windowsAdded) placeWindow(dock = true)
+        if (windowsAdded) placePill()
     }
 
     override fun onDestroy() {
-        isRunning = false
+        setRunning(false)
         AgentRunner.visualiseHook = null
         AgentRunner.captionHook = null
         AgentRunner.reviewHook = null
         AgentRunner.pillHook = null
         handler.removeCallbacks(permissionWatch)
-        dockAnimator?.cancel()
         removeWindows()
         scope.cancel()
         super.onDestroy()
     }
 
-    // ---- state -----------------------------------------------------------
+    /** One unified stop: agent + bubble + pill + service + setting. */
+    private fun stopFloating() {
+        AgentRunner.stop()
+        runState = PillStopMachine.onStopped(runState)
+        cursorView?.stop()
+        hideComposer()
+        scope.launch { settingsRepository.setFloatingEnabled(false) }
+        stopSelf()
+    }
 
     private fun observeState() {
         scope.launch {
             settingsRepository.settings.collectLatest { updated ->
-                val wasPaused = settings.floatingPaused
                 settings = updated
-                position = OverlayGeometry.restore(updated.overlayEdge, updated.overlayYFraction)
                 if (!updated.floatingEnabled && windowsAdded) {
+                    AgentRunner.stop()
                     stopSelf()
                     return@collectLatest
                 }
-                if (windowsAdded) {
-                    if (updated.floatingPaused != wasPaused) {
-                        surface = OverlayStateMachine.transition(
-                            surface,
-                            if (updated.floatingPaused) OverlayEvent.PAUSE else OverlayEvent.RESUME,
-                        )
-                    }
-                    applySurface()
-                    updateNotification()
-                }
+                if (windowsAdded) updateNotification()
             }
         }
         scope.launch {
-            taskRepository.observeTasks().collectLatest { tasks ->
-                val active = tasks.firstOrNull {
-                    it.status != TaskStatus.COMPLETED && it.status != TaskStatus.CANCELLED
-                } ?: tasks.firstOrNull()
-                latestTaskText = if (active == null) {
-                    "No tasks yet — open LETSDIVE to create one."
-                } else {
-                    "${active.title} · ${active.status.label}"
+            AgentRunner.status.collectLatest { status ->
+                latestTaskText = status.message
+                runState = when {
+                    status.running && status.state == AgentState.PAUSED ->
+                        PillRunState.PAUSED
+                    status.running -> PillRunState.RUNNING
+                    status.state == AgentState.STOPPED -> PillRunState.STOPPED
+                    else -> PillRunState.IDLE
                 }
-                if (windowsAdded) {
-                    panelTask.text = latestTaskText
-                    updateNotification()
-                }
+                updatePillUi()
+                if (windowsAdded) updateNotification()
             }
         }
     }
 
-    // ---- windows ---------------------------------------------------------
+    // ---- windows -----------------------------------------------------------
 
     private fun ensureWindows() {
         if (windowsAdded) return
-        buildViews()
-        val sizePx = dp(OverlayGeometry.clampIconDp(settings.iconSizeDp))
-        windowParams = WindowManager.LayoutParams(
-            sizePx, sizePx,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.START }
-        placeWindow(dock = true)
-        windowManager.addView(container, windowParams)
-
         cursorView = CursorOverlayView(this)
         val cursorParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -269,117 +220,18 @@ class FloatingAssistantService : Service() {
         windowManager.addView(cursorView, cursorParams)
         buildPill()
         windowsAdded = true
-        applySurface()
     }
 
     private fun removeWindows() {
         if (!windowsAdded) return
-        runCatching { windowManager.removeView(container) }
         runCatching { windowManager.removeView(cursorView) }
         pillView?.let { runCatching { windowManager.removeView(it) } }
+        composerView?.let { runCatching { windowManager.removeView(it) } }
         reviewView?.let { runCatching { windowManager.removeView(it) } }
         pillView = null
+        composerView = null
         reviewView = null
         windowsAdded = false
-    }
-
-    private fun buildViews() {
-        iconView = BrandIconView(this).apply {
-            contentDescription = "LETSDIVE floating assistant. Tap to expand, drag to move."
-            setOnTouchListener(DragTouchListener())
-        }
-        panelStatus = TextView(this).apply { textSize = 13f; setTextColor(INK) }
-        panelTask = TextView(this).apply { textSize = 14f; setTextColor(INK) }
-        pauseButton = panelButton("Pause") {
-            scope.launch { settingsRepository.setFloatingPaused(!settings.floatingPaused) }
-        }
-        panelView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.rgb(0xF7, 0xF5, 0xF0))
-                setStroke(dp(1), Color.rgb(0xD8, 0xD2, 0xC6))
-            }
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            addView(TextView(context).apply {
-                text = getString(R.string.app_name)
-                textSize = 15f
-                setTextColor(INK)
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            })
-            addView(panelStatus)
-            addView(panelTask)
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(pauseButton)
-                addView(panelButton("Open app") { openApp() })
-                addView(panelButton("Collapse") {
-                    surface = OverlayStateMachine.transition(surface, OverlayEvent.COLLAPSE)
-                    applySurface()
-                })
-            })
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(panelButton("Demo sequence") { playDemoSequence() })
-                addView(panelButton("Freehand draw") { playDemoCursor(CursorPrimitive.FREEHAND_DRAW) })
-            })
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(panelButton("Control pill") { togglePill() })
-                addView(panelButton("Test cursor (demo)") { playDemoCursor(CursorPrimitive.TAP_PULSE) })
-                addView(panelButton("Stop") {
-                    surface = OverlayStateMachine.transition(surface, OverlayEvent.STOP)
-                    scope.launch { settingsRepository.setFloatingEnabled(false) }
-                    stopSelf()
-                })
-            })
-            visibility = View.GONE
-        }
-        container = FrameLayout(this).apply {
-            addView(iconView)
-            addView(panelView)
-        }
-    }
-
-    private fun panelButton(label: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            isAllCaps = false
-            textSize = 13f
-            minHeight = dp(48)
-            contentDescription = label
-            setOnClickListener { onClick() }
-        }
-
-    /** Apply surface + settings to the window. Local and immediate (§5.1).
-     *  Panel copy is English-only in this phase (i18n is a later pass). */
-    @SuppressLint("SetTextI18n")
-    private fun applySurface() {
-        if (!windowsAdded) return
-        val params = windowParams ?: return
-        val expanded = surface == OverlaySurface.EXPANDED
-        iconView.visibility = if (expanded) View.GONE else View.VISIBLE
-        panelView.visibility = if (expanded) View.VISIBLE else View.GONE
-        iconView.paused = surface == OverlaySurface.PAUSED_ICON || settings.floatingPaused
-        iconView.alpha = OverlayGeometry.clampOpacity(settings.iconOpacity)
-        panelStatus.text = when {
-            settings.floatingPaused -> "Paused — global pause is on."
-            !OverlayPermission.canDraw(this) -> "Overlay permission needed."
-            else -> "Ready. Silent mode ${if (settings.silentMode) "on" else "off"} · Zero-Spend ${if (settings.zeroSpendEnabled) "on" else "off"}"
-        }
-        panelTask.text = latestTaskText
-        pauseButton.text = if (settings.floatingPaused) "Resume" else "Pause"
-
-        if (expanded) {
-            params.width = dp(292)
-            params.height = WindowManager.LayoutParams.WRAP_CONTENT
-        } else {
-            val sizePx = dp(OverlayGeometry.clampIconDp(settings.iconSizeDp))
-            params.width = sizePx
-            params.height = sizePx
-        }
-        placeWindow(dock = !expanded)
-        runCatching { windowManager.updateViewLayout(container, params) }
     }
 
     private fun screenSize(): Pair<Int, Int> =
@@ -391,109 +243,364 @@ class FloatingAssistantService : Service() {
             metrics.widthPixels to metrics.heightPixels
         }
 
-    private fun placeWindow(dock: Boolean) {
-        val params = windowParams ?: return
-        val (screenW, screenH) = screenSize()
-        val width = if (params.width > 0) params.width else dp(48)
-        val height = if (params.height > 0) params.height else dp(48)
-        if (dock) {
-            params.x = OverlayGeometry.dockedX(position.edge, screenW, width, dp(8))
-        } else {
-            params.x = OverlayGeometry.clampCoordinate(params.x, screenW, width)
+    // ---- control pill --------------------------------------------------------
+
+    private fun glassBg(radiusDp: Int, alpha: Int = 232): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(Color.argb(alpha, 0x10, 0x14, 0x33))
+            setStroke(dp(1), Color.argb(90, 0xA5, 0xB4, 0xFC))
         }
-        params.y = OverlayGeometry.yFromFraction(position.yFraction, screenH, height)
+
+    private fun buildPill() {
+        statusDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(0x34, 0xD3, 0x99))
+            }
+            contentDescription = "LETSDIVE status"
+        }
+        val askButton = PillIconView(this, PillIconView.Kind.ASK).apply {
+            contentDescription = "Ask LETSDIVE"
+            setOnClickListener { toggleComposer() }
+        }
+        micIcon = PillIconView(this, PillIconView.Kind.MIC).apply {
+            contentDescription = "Microphone (optional, voice coming later)"
+            setOnClickListener {
+                pillState = pillState.toggleMic()
+                cursorView?.setCaption(
+                    if (pillState.micOptedIn) {
+                        "Voice is coming later — typing works fully, silently."
+                    } else {
+                        "Mic off. Silent mode."
+                    },
+                )
+                updatePillUi()
+            }
+        }
+        pauseIcon = PillIconView(this, PillIconView.Kind.PAUSE).apply {
+            contentDescription = "Pause or resume"
+            setOnClickListener {
+                if (runState == PillRunState.PAUSED) resumeAgent() else pauseAgent()
+            }
+        }
+        val stopButton = PillIconView(this, PillIconView.Kind.STOP).apply {
+            contentDescription = "Stop task"
+            setOnClickListener { stopTask() }
+        }
+        pillView = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glassBg(28)
+            setPadding(dp(12), dp(6), dp(8), dp(6))
+            elevation = dp(10).toFloat()
+            addView(
+                statusDot,
+                LinearLayout.LayoutParams(dp(9), dp(9)).apply {
+                    marginEnd = dp(8)
+                },
+            )
+            addView(askButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+            addView(micIcon, LinearLayout.LayoutParams(dp(40), dp(44)))
+            addView(pauseIcon, LinearLayout.LayoutParams(dp(40), dp(44)))
+            addView(stopButton, LinearLayout.LayoutParams(dp(40), dp(44)))
+            visibility = View.GONE
+            setOnTouchListener(PillDragListener())
+        }
+        pillParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        windowManager.addView(pillView, pillParams)
+        placePill()
     }
 
-    private inner class DragTouchListener : View.OnTouchListener {
+    private fun placePill() {
+        val params = pillParams ?: return
+        val (screenW, screenH) = screenSize()
+        val pillW = dp(196)
+        val pillH = dp(56)
+        params.x = ((screenW - pillW) * settings.pillXFraction).toInt()
+            .coerceIn(dp(8), (screenW - pillW - dp(8)).coerceAtLeast(dp(8)))
+        params.y = ((screenH - pillH) * settings.pillYFraction).toInt()
+            .coerceIn(dp(24), (screenH - pillH - dp(24)).coerceAtLeast(dp(24)))
+        pillView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
+    }
+
+    private fun updatePillUi() {
+        val color = when (runState) {
+            PillRunState.RUNNING -> Color.rgb(0x34, 0xD3, 0x99)
+            PillRunState.PAUSED -> Color.rgb(0xF5, 0x9E, 0x0B)
+            PillRunState.STOPPING -> Color.rgb(0xF5, 0x9E, 0x0B)
+            PillRunState.STOPPED, PillRunState.IDLE -> Color.rgb(0x94, 0xA3, 0xB8)
+        }
+        (statusDot?.background as? GradientDrawable)?.setColor(color)
+        pauseIcon?.kind =
+            if (runState == PillRunState.PAUSED) PillIconView.Kind.PLAY
+            else PillIconView.Kind.PAUSE
+        pauseIcon?.invalidate()
+        micIcon?.active = pillState.micOptedIn
+        micIcon?.invalidate()
+    }
+
+    private fun showPill() {
+        ensureWindows()
+        pillState = pillState.show()
+        pillView?.visibility = View.VISIBLE
+        updatePillUi()
+    }
+
+    private fun hidePill() {
+        pillState = pillState.hide()
+        pillView?.visibility = View.GONE
+        hideComposer()
+    }
+
+    private fun togglePill() {
+        if (!OverlayPermission.canDraw(this)) {
+            Toast.makeText(this, "Allow display over other apps first.", Toast.LENGTH_SHORT)
+                .show()
+            return
+        }
+        ensureWindows()
+        if (pillState.visible) hidePill() else showPill()
+    }
+
+    private inner class PillDragListener : View.OnTouchListener {
         private var downRawX = 0f
         private var downRawY = 0f
         private var startX = 0
         private var startY = 0
         private var dragging = false
-        private val slop = ViewConfiguration.get(this@FloatingAssistantService).scaledTouchSlop.toFloat()
+        private val slop =
+            ViewConfiguration.get(this@FloatingAssistantService).scaledTouchSlop.toFloat()
 
         override fun onTouch(view: View, event: MotionEvent): Boolean {
-            val params = windowParams ?: return false
+            val params = pillParams ?: return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    dockAnimator?.cancel()
                     downRawX = event.rawX; downRawY = event.rawY
                     startX = params.x; startY = params.y
                     dragging = false
-                    view.alpha = 1f
-                    return true
+                    return false // let buttons receive their clicks
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (!dragging && OverlayGeometry.isDrag(dx, dy, slop)) dragging = true
+                    if (!dragging && abs(dx) + abs(dy) > slop * 1.6f) dragging = true
                     if (dragging) {
                         val (screenW, screenH) = screenSize()
-                        params.x = OverlayGeometry.clampCoordinate(
-                            startX + dx.toInt(), screenW, params.width,
-                        )
-                        params.y = OverlayGeometry.clampCoordinate(
-                            startY + dy.toInt(), screenH, params.height,
-                        )
-                        runCatching { windowManager.updateViewLayout(container, params) }
+                        params.x = (startX + dx.toInt())
+                            .coerceIn(dp(4), screenW - dp(200))
+                        params.y = (startY + dy.toInt())
+                            .coerceIn(dp(16), screenH - dp(80))
+                        runCatching { windowManager.updateViewLayout(pillView, params) }
+                        return true
                     }
-                    return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    iconView.alpha = OverlayGeometry.clampOpacity(settings.iconOpacity)
-                    if (dragging && event.actionMasked == MotionEvent.ACTION_UP) {
-                        dockOnRelease(params)
-                    } else if (!dragging && event.actionMasked == MotionEvent.ACTION_UP) {
-                        view.performClick()
-                        surface = OverlayStateMachine.transition(surface, OverlayEvent.TAP_ICON)
-                        applySurface()
-                    } else {
-                        placeWindow(dock = true)
-                        runCatching { windowManager.updateViewLayout(container, params) }
+                    if (dragging) {
+                        val (screenW, screenH) = screenSize()
+                        val xFrac = params.x.toFloat() / (screenW - dp(196)).coerceAtLeast(1)
+                        val yFrac = params.y.toFloat() / (screenH - dp(56)).coerceAtLeast(1)
+                        scope.launch {
+                            settingsRepository.setPillPosition(xFrac, yFrac)
+                        }
+                        dragging = false
+                        return true
                     }
-                    dragging = false
-                    return true
                 }
             }
             return false
         }
     }
 
-    private fun dockOnRelease(params: WindowManager.LayoutParams) {
-        val (screenW, screenH) = screenSize()
-        val edge = OverlayGeometry.dockEdge(params.x + params.width / 2f, screenW)
-        position = OverlayPosition(
-            edge,
-            OverlayGeometry.yFraction(params.y, screenH, params.height),
-        )
-        scope.launch {
-            settingsRepository.setOverlayPosition(position.edge.name, position.yFraction)
+    // ---- agent control -------------------------------------------------------
+
+    private fun pauseAgent() {
+        AgentRunner.pause()
+        runState = PillStopMachine.onPause(runState)
+        scope.launch { settingsRepository.setFloatingPaused(true) }
+        updatePillUi()
+    }
+
+    private fun resumeAgent() {
+        AgentRunner.resume()
+        runState = PillStopMachine.onResume(runState)
+        scope.launch { settingsRepository.setFloatingPaused(false) }
+        updatePillUi()
+    }
+
+    /** Stop task: always lands, idle or running (Phase 10 bug 3). */
+    private fun stopTask() {
+        runState = PillStopMachine.onStop(runState)
+        AgentRunner.stop()
+        runState = PillStopMachine.onStopped(runState)
+        cursorView?.stop()
+        hideComposer()
+        updatePillUi()
+        cursorView?.setCaption("Stopped.")
+        handler.postDelayed({ cursorView?.setCaption(null) }, 1400)
+    }
+
+    // ---- composer --------------------------------------------------------------
+
+    private fun toggleComposer() {
+        if (composerView?.visibility == View.VISIBLE) hideComposer() else showComposer()
+    }
+
+    private fun showComposer() {
+        ensureWindows()
+        if (composerView == null) buildComposer()
+        composerView?.visibility = View.VISIBLE
+        composerInput?.requestFocus()
+    }
+
+    private fun hideComposer() {
+        composerView?.visibility = View.GONE
+    }
+
+    private fun buildComposer() {
+        composerInput = EditText(this).apply {
+            hint = "Ask anything…"
+            setHintTextColor(Color.argb(160, 255, 255, 255))
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            maxLines = 4
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            background = null
+            contentDescription = "Task for LETSDIVE"
+            setPadding(dp(6), dp(8), dp(6), dp(8))
         }
-        val targetX = OverlayGeometry.dockedX(edge, screenW, params.width, dp(8))
-        if (settings.reducedMotion || params.x == targetX) {
-            params.x = targetX
-            runCatching { windowManager.updateViewLayout(container, params) }
+        attachLabel = TextView(this).apply {
+            textSize = 12.5f
+            setTextColor(Color.argb(200, 255, 255, 255))
+            visibility = View.GONE
+            setPadding(dp(6), 0, dp(6), dp(4))
+        }
+        fun chip(label: String, gradient: Boolean, onClick: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                contentDescription = label
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    if (gradient) intArrayOf(
+                        Color.rgb(0x4F, 0x46, 0xE5),
+                        Color.rgb(0x93, 0x33, 0xEA),
+                        Color.rgb(0x14, 0xB8, 0xA6),
+                    ) else intArrayOf(
+                        Color.argb(60, 255, 255, 255),
+                        Color.argb(60, 255, 255, 255),
+                    ),
+                ).apply { cornerRadius = dp(50).toFloat() }
+                setPadding(dp(18), dp(10), dp(18), dp(10))
+                setOnClickListener { onClick() }
+            }
+        composerView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassBg(24, alpha = 242)
+            setPadding(dp(16), dp(12), dp(16), dp(14))
+            elevation = dp(14).toFloat()
+            addView(composerInput)
+            addView(attachLabel)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                addView(chip("Attach", gradient = false) { pickAttachments() })
+                addView(View(context), LinearLayout.LayoutParams(dp(10), 1))
+                addView(chip("Send", gradient = true) { sendComposer() })
+            })
+            visibility = View.GONE
+        }
+        val (screenW, _) = screenSize()
+        val params = WindowManager.LayoutParams(
+            screenW - dp(28), WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(84)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        }
+        windowManager.addView(composerView, params)
+    }
+
+    private fun pickAttachments() {
+        AttachActivity.onPicked = { refs ->
+            handler.post {
+                pendingAttachments = pendingAttachments + refs
+                attachLabel?.apply {
+                    visibility = View.VISIBLE
+                    text = pendingAttachments.joinToString("  ·  ") {
+                        "📎 ${it.displayName}"
+                    }
+                }
+                showComposer()
+            }
+        }
+        startActivity(
+            Intent(this, AttachActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    private fun sendComposer() {
+        val text = composerInput?.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty() && pendingAttachments.isEmpty()) return
+        val attachments = pendingAttachments
+        pendingAttachments = emptyList()
+        attachLabel?.visibility = View.GONE
+        composerInput?.text = null
+        hideComposer()
+        showPill()
+        // Conversational fast path: a greeting gets a talking-bubble reply.
+        if (attachments.isEmpty() && isGreeting(text)) {
+            cursorView?.setCaption("Hi there! What should I do for you?")
+            handler.postDelayed({ cursorView?.setCaption(null) }, 4200)
             return
         }
-        // Gentle settle to the edge, interruptible by the next touch (§3.3).
-        dockAnimator = ValueAnimator.ofInt(params.x, targetX).apply {
-            duration = 200L
-            addUpdateListener { animator ->
-                params.x = animator.animatedValue as Int
-                runCatching { windowManager.updateViewLayout(container, params) }
-            }
-            start()
+        val objective = if (attachments.isEmpty()) text else {
+            text.ifEmpty { "Work with the attached files." } +
+                "\n\nAttachments: " + attachments.joinToString(", ") { it.displayName }
+        }
+        cursorView?.setCaption("On it…")
+        scope.launch {
+            val taskId = runCatching {
+                TaskRepository(LetsdiveDatabase.get(applicationContext).taskDao())
+                    .createTask(
+                        title = objective.lineSequence().first().take(80),
+                        objective = objective,
+                        attachments = attachments,
+                    )
+            }.getOrNull()
+            AgentRunner.start(applicationContext, objective, taskId)
         }
     }
 
-    private fun playDemoCursor(primitive: CursorPrimitive) {
-        if (!demoAllowed()) return
-        // Demo only: labelled in the UI and on the overlay itself. This is
-        // not an automation action and touches nothing in other apps.
-        cursorView?.play(primitive, settings.reducedMotion)
+    private fun isGreeting(text: String): Boolean {
+        val t = text.lowercase().trim().trimEnd('.', '!', '?')
+        return t in setOf(
+            "hey", "hi", "hello", "hii", "heyy", "yo", "namaste",
+            "hey there", "hi there", "hello there", "good morning",
+            "good afternoon", "good evening",
+        )
     }
 
-    // ---- agent hooks, control pill, review card ---------------------------
+    // ---- hooks / demo ------------------------------------------------------------
 
     private fun registerAgentHooks() {
         AgentRunner.visualiseHook = { primitive, target, label ->
@@ -503,204 +610,50 @@ class FloatingAssistantService : Service() {
             }
         }
         AgentRunner.captionHook = { text ->
-            handler.post {
-                if (windowsAdded) cursorView?.setCaption(text)
-            }
+            handler.post { if (windowsAdded) cursorView?.setCaption(text) }
         }
         AgentRunner.pillHook = { show ->
-            handler.post { if (show) showPill() }
+            handler.post { if (show) showPill() else if (!AgentRunner.isRunning) hideComposer() }
         }
         AgentRunner.reviewHook = { summary, deferred ->
             handler.post { showReviewCard(summary, deferred) }
         }
     }
 
+    private fun playDemoCursor(primitive: CursorPrimitive) {
+        if (!demoAllowed()) return
+        cursorView?.play(primitive, settings.reducedMotion)
+    }
+
     private fun playDemoSequence() {
         if (!demoAllowed()) return
         showPill()
-        cursorView?.onDemoFinished = { /* pill stays for the owner */ }
         cursorView?.playDemoSequence(settings.reducedMotion)
     }
 
     private fun demoAllowed(): Boolean {
         if (!OverlayPermission.canDraw(this)) {
-            Toast.makeText(this, "Overlay permission is not granted.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Allow display over other apps first.", Toast.LENGTH_SHORT)
+                .show()
             return false
         }
         ensureWindows()
+        showPill()
         if (!settings.cursorEnabled) {
-            Toast.makeText(this, "Cursor is disabled in LETSDIVE Settings.", Toast.LENGTH_SHORT).show()
-            return false
-        }
-        if (settings.floatingPaused) {
-            Toast.makeText(this, "LETSDIVE is paused. Resume to run the demo.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Cursor is off in Settings.", Toast.LENGTH_SHORT).show()
             return false
         }
         return true
     }
 
-    private fun buildPill() {
-        val input = EditText(this).apply {
-            hint = "Ask LETSDIVE…"
-            setHintTextColor(Color.rgb(0x9F, 0xB6, 0xC0))
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            background = null
-            contentDescription = "Task for LETSDIVE"
-            setOnEditorActionListener { view, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND) {
-                    val text = view.text.toString().trim()
-                    if (text.isNotEmpty()) {
-                        view.text = ""
-                        AgentRunner.start(this@FloatingAssistantService, text)
-                    }
-                    true
-                } else {
-                    false
-                }
-            }
-        }
-        pillMicButton = pillButton("Mic", Color.rgb(0x24, 0x3B, 0x47)) {
-            pillState = pillState.toggleMic()
-            cursorView?.setCaption(
-                if (pillState.micOptedIn) {
-                    "Voice is optional and not in this build yet — typing works fully, silently."
-                } else {
-                    "Mic off. Silent mode: type your task."
-                },
-            )
-            updatePillButtons()
-        }
-        pillPauseButton = pillButton("Pause", Color.rgb(0x24, 0x3B, 0x47)) {
-            if (AgentRunner.status.value.running) {
-                if (pillState.paused) AgentRunner.resume() else AgentRunner.pause()
-                pillState = pillState.togglePause()
-            } else {
-                scope.launch { settingsRepository.setFloatingPaused(!settings.floatingPaused) }
-            }
-            updatePillButtons()
-        }
-        val stopButton = pillButton("Stop", Color.rgb(0xB3, 0x26, 0x1E)) {
-            AgentRunner.stop()
-            cursorView?.setCaption("Stopping…")
-        }
-        val dragHandle = TextView(this).apply {
-            text = "≡"
-            textSize = 18f
-            setTextColor(Color.rgb(0x9F, 0xB6, 0xC0))
-            contentDescription = "Drag to move the control pill"
-            setPadding(dp(8), dp(10), dp(4), dp(10))
-            setOnTouchListener(PillDragListener())
-        }
-        pillView = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(28).toFloat()
-                setColor(Color.argb(242, 0x10, 0x22, 0x2B))
-                setStroke(dp(1), Color.rgb(0x2E, 0x46, 0x53))
-            }
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            addView(dragHandle)
-            addView(pillMicButton)
-            addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(pillPauseButton)
-            addView(stopButton)
-            visibility = View.GONE
-        }
-        val (screenW, _) = screenSize()
-        pillParams = WindowManager.LayoutParams(
-            screenW - dp(24), WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = dp(20)
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-        }
-        windowManager.addView(pillView, pillParams)
-    }
-
-    private fun pillButton(label: String, bg: Int, onClick: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            isAllCaps = false
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            minHeight = dp(44)
-            minWidth = dp(56)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(22).toFloat()
-                setColor(bg)
-            }
-            contentDescription = label
-            setOnClickListener { onClick() }
-        }
-
-    private fun updatePillButtons() {
-        pillMicButton?.text = if (pillState.micOptedIn) "Mic on" else "Mic"
-        pillPauseButton?.text = if (pillState.paused) "Resume" else "Pause"
-    }
-
-    private fun showPill() {
-        ensureWindows()
-        pillState = pillState.show()
-        pillView?.visibility = View.VISIBLE
-        if (!AgentRunner.status.value.running) {
-            cursorView?.setCaption("How can I help?")
-        }
-    }
-
-    private fun togglePill() {
-        if (!OverlayPermission.canDraw(this)) {
-            Toast.makeText(this, "Overlay permission is not granted.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        ensureWindows()
-        if (pillState.visible) {
-            pillState = pillState.hide()
-            pillView?.visibility = View.GONE
-            cursorView?.setCaption(null)
-        } else {
-            showPill()
-        }
-    }
-
-    private inner class PillDragListener : View.OnTouchListener {
-        private var downY = 0f
-        private var startY = 0
-        override fun onTouch(view: View, event: MotionEvent): Boolean {
-            val params = pillParams ?: return false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downY = event.rawY
-                    startY = params.y
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    // Gravity is BOTTOM: dragging up increases y offset.
-                    params.y = (startY + (downY - event.rawY).toInt())
-                        .coerceIn(dp(8), screenSize().second / 2)
-                    runCatching { windowManager.updateViewLayout(pillView, params) }
-                    return true
-                }
-            }
-            return false
-        }
-    }
-
-    /** Exact-content review card: Approve / Edit / Stop. */
+    /** Exact-content review card: Approve / Edit / Stop, glass styled. */
     private fun showReviewCard(summary: String, deferred: CompletableDeferred<ReviewDecision>) {
         ensureWindows()
         reviewView?.let { runCatching { windowManager.removeView(it) } }
         val editField = EditText(this).apply {
             hint = "Edited text"
-            setTextColor(INK)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.argb(160, 255, 255, 255))
             textSize = 15f
             visibility = View.GONE
             contentDescription = "Edit the exact text before approving"
@@ -710,31 +663,43 @@ class FloatingAssistantService : Service() {
             reviewView = null
             if (!deferred.isCompleted) deferred.complete(decision)
         }
+        fun chip(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            contentDescription = label
+            background = GradientDrawable().apply {
+                cornerRadius = dp(50).toFloat()
+                setColor(Color.argb(70, 255, 255, 255))
+            }
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { onClick() }
+        }
         reviewView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(Color.rgb(0xF7, 0xF5, 0xF0))
-                setStroke(dp(1), Color.rgb(0xD8, 0xD2, 0xC6))
-            }
+            background = glassBg(24, alpha = 246)
             setPadding(dp(18), dp(16), dp(18), dp(16))
+            elevation = dp(14).toFloat()
             addView(TextView(context).apply {
                 text = "Review before this goes out"
                 textSize = 17f
-                setTextColor(INK)
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
             })
             addView(TextView(context).apply {
                 text = summary
-                textSize = 14f
-                setTextColor(INK)
-                setPadding(0, dp(8), 0, dp(8))
+                textSize = 14.5f
+                setTextColor(Color.argb(230, 255, 255, 255))
+                setPadding(0, dp(8), 0, dp(12))
             })
             addView(editField)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(panelButton("Approve") { finish(ReviewDecision.Approved) })
-                addView(panelButton("Edit") {
+                addView(chip("Approve") { finish(ReviewDecision.Approved) })
+                addView(View(context), LinearLayout.LayoutParams(dp(8), 1))
+                addView(chip("Edit") {
                     if (editField.visibility == View.GONE) {
                         editField.visibility = View.VISIBLE
                     } else {
@@ -742,11 +707,12 @@ class FloatingAssistantService : Service() {
                         if (edited.isNotEmpty()) finish(ReviewDecision.Edited(edited))
                     }
                 })
-                addView(panelButton("Stop") { finish(ReviewDecision.Stopped) })
+                addView(View(context), LinearLayout.LayoutParams(dp(8), 1))
+                addView(chip("Stop") { finish(ReviewDecision.Stopped) })
             })
         }
         val params = WindowManager.LayoutParams(
-            dp(320), WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(330), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -758,25 +724,14 @@ class FloatingAssistantService : Service() {
         windowManager.addView(reviewView, params)
     }
 
-    private fun openApp() {
-        surface = OverlayStateMachine.transition(surface, OverlayEvent.OPEN_APP)
-        applySurface()
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
-    }
-
-    // ---- notification ------------------------------------------------------
+    // ---- notification ------------------------------------------------------------
 
     private fun createNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_ID,
-                "Floating assistant",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "Shows while the LETSDIVE floating icon is on screen." },
+                CHANNEL_ID, "Floating assistant", NotificationManager.IMPORTANCE_LOW,
+            ).apply { description = "Shows while the LETSDIVE control pill is on screen." },
         )
     }
 
@@ -794,10 +749,10 @@ class FloatingAssistantService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val paused = settings.floatingPaused
+        val paused = runState == PillRunState.PAUSED
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(if (paused) "LETSDIVE paused" else "LETSDIVE floating assistant on")
+            .setContentTitle(if (paused) "LETSDIVE paused" else "LETSDIVE is with you")
             .setContentText(latestTaskText)
             .setContentIntent(openIntent)
             .setOngoing(true)
@@ -831,37 +786,17 @@ class FloatingAssistantService : Service() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    /** Tiny brand icon: ink disc, teal route mark, paused bars when paused. */
-    class BrandIconView(context: Context) : View(context) {
-        var paused: Boolean = false
-            set(value) {
-                field = value
-                contentDescription = if (value) {
-                    "LETSDIVE floating assistant, paused. Tap to expand, drag to move."
-                } else {
-                    "LETSDIVE floating assistant. Tap to expand, drag to move."
-                }
-                invalidate()
-            }
+    /** Compact drawn icon button: gradient Ask, mic, pause/play, stop. */
+    class PillIconView(context: Context, initialKind: Kind) : View(context) {
+        enum class Kind { ASK, MIC, PAUSE, PLAY, STOP }
 
-        private val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = INK
-        }
-        private val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            color = TEAL_BRIGHT
-        }
-        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = TEAL_BRIGHT
-        }
-        private val reusablePath = Path()
-        private val pausePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.rgb(0xF2, 0xB8, 0x35) // amber paused marker, paired with text elsewhere
-        }
+        var kind: Kind = initialKind
+        var active: Boolean = false
+
+        private val density = resources.displayMetrics.density
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        private val rect = RectF()
 
         init {
             isClickable = true
@@ -869,24 +804,85 @@ class FloatingAssistantService : Service() {
         }
 
         override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            canvas.drawCircle(w / 2, h / 2, minOf(w, h) / 2f - 1f, discPaint)
-            val stroke = w * 0.09f
-            routePaint.strokeWidth = stroke
-            reusablePath.reset()
-            reusablePath.moveTo(w * 0.30f, h * 0.32f)
-            reusablePath.lineTo(w * 0.52f, h * 0.32f)
-            reusablePath.cubicTo(w * 0.68f, h * 0.32f, w * 0.68f, h * 0.46f, w * 0.68f, h * 0.58f)
-            canvas.drawPath(reusablePath, routePaint)
-            canvas.drawCircle(w * 0.30f, h * 0.32f, stroke * 0.62f, dotPaint)
-            canvas.drawCircle(w * 0.68f, h * 0.72f, w * 0.10f, routePaint)
-            if (paused) {
-                val barW = w * 0.07f
-                val barH = h * 0.24f
-                val top = h - barH - h * 0.10f
-                canvas.drawRect(w * 0.16f, top, w * 0.16f + barW, top + barH, pausePaint)
-                canvas.drawRect(w * 0.28f, top, w * 0.28f + barW, top + barH, pausePaint)
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = minOf(width, height) / 2f - 3f * density
+            when (kind) {
+                Kind.ASK -> {
+                    paint.shader = android.graphics.LinearGradient(
+                        cx - r, cy - r, cx + r, cy + r,
+                        intArrayOf(
+                            Color.rgb(0x4F, 0x46, 0xE5),
+                            Color.rgb(0x93, 0x33, 0xEA),
+                            Color.rgb(0x14, 0xB8, 0xA6),
+                        ), null, android.graphics.Shader.TileMode.CLAMP,
+                    )
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(cx, cy, r, paint)
+                    paint.shader = null
+                    // Four-point sparkle.
+                    paint.color = Color.WHITE
+                    val s = r * 0.52f
+                    path.reset()
+                    path.moveTo(cx, cy - s)
+                    path.quadTo(cx, cy, cx + s, cy)
+                    path.quadTo(cx, cy, cx, cy + s)
+                    path.quadTo(cx, cy, cx - s, cy)
+                    path.quadTo(cx, cy, cx, cy - s)
+                    canvas.drawPath(path, paint)
+                }
+                Kind.STOP -> {
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.rgb(0xDC, 0x26, 0x26)
+                    canvas.drawCircle(cx, cy, r, paint)
+                    paint.color = Color.WHITE
+                    val s = r * 0.34f
+                    rect.set(cx - s, cy - s, cx + s, cy + s)
+                    canvas.drawRoundRect(rect, 2.5f * density, 2.5f * density, paint)
+                }
+                Kind.PAUSE -> {
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.argb(46, 255, 255, 255)
+                    canvas.drawCircle(cx, cy, r, paint)
+                    paint.color = Color.WHITE
+                    val bw = 3.4f * density
+                    val bh = 13f * density
+                    rect.set(cx - bw - 2.6f * density, cy - bh / 2, cx - 2.6f * density, cy + bh / 2)
+                    canvas.drawRoundRect(rect, bw / 2, bw / 2, paint)
+                    rect.set(cx + 2.6f * density, cy - bh / 2, cx + bw + 2.6f * density, cy + bh / 2)
+                    canvas.drawRoundRect(rect, bw / 2, bw / 2, paint)
+                }
+                Kind.PLAY -> {
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.argb(46, 255, 255, 255)
+                    canvas.drawCircle(cx, cy, r, paint)
+                    paint.color = Color.WHITE
+                    val s = 8f * density
+                    path.reset()
+                    path.moveTo(cx - s * 0.7f, cy - s)
+                    path.lineTo(cx + s, cy)
+                    path.lineTo(cx - s * 0.7f, cy + s)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
+                Kind.MIC -> {
+                    paint.style = Paint.Style.FILL
+                    paint.color = if (active) Color.argb(90, 0x93, 0x33, 0xEA)
+                    else Color.argb(46, 255, 255, 255)
+                    canvas.drawCircle(cx, cy, r, paint)
+                    paint.color = Color.WHITE
+                    // Capsule mic + arc + stem.
+                    val mw = 5.5f * density
+                    val mh = 11f * density
+                    rect.set(cx - mw / 2, cy - mh / 2 - 2f * density, cx + mw / 2, cy + mh / 2 - 2f * density)
+                    canvas.drawRoundRect(rect, mw / 2, mw / 2, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2f * density
+                    paint.strokeCap = Paint.Cap.ROUND
+                    rect.set(cx - 7f * density, cy - 7f * density, cx + 7f * density, cy + 7f * density)
+                    canvas.drawArc(rect, 15f, 150f, false, paint)
+                    canvas.drawLine(cx, cy + 7f * density, cx, cy + 10.5f * density, paint)
+                }
             }
         }
 
@@ -900,8 +896,6 @@ class FloatingAssistantService : Service() {
         private const val CHANNEL_ID = "floating_assistant"
         private const val NOTIFICATION_ID = 2001
         private const val PERMISSION_CHECK_MS = 3_000L
-        private val INK = Color.rgb(0x10, 0x22, 0x2B)
-        private val TEAL_BRIGHT = Color.rgb(0x35, 0xB6, 0xC2)
 
         const val ACTION_SHOW = "app.letsdive.action.SHOW_FLOATING"
         const val ACTION_PAUSE = "app.letsdive.action.PAUSE_FLOATING"
@@ -912,9 +906,19 @@ class FloatingAssistantService : Service() {
         const val ACTION_TOGGLE_PILL = "app.letsdive.action.TOGGLE_PILL"
         const val EXTRA_PRIMITIVE = "primitive"
 
+        private val _runningFlow = MutableStateFlow(false)
+
+        /** Live service state for Settings (Phase 10 bug 5). */
+        val runningFlow: StateFlow<Boolean> = _runningFlow
+
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        private fun setRunning(value: Boolean) {
+            isRunning = value
+            _runningFlow.value = value
+        }
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
@@ -924,6 +928,7 @@ class FloatingAssistantService : Service() {
         }
 
         fun stop(context: Context) {
+            AgentRunner.stop()
             context.stopService(Intent(context, FloatingAssistantService::class.java))
         }
 

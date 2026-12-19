@@ -21,10 +21,16 @@ object SecretCrypto {
     private const val TAG_BITS = 128
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
-    fun encrypt(key: SecretKey, plaintext: String, random: SecureRandom = SecureRandom()): ByteArray {
-        val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
+    fun encrypt(key: SecretKey, plaintext: String, @Suppress("UNUSED_PARAMETER") random: SecureRandom = SecureRandom()): ByteArray {
+        // Phase 10 crash root cause: Android Keystore keys are generated
+        // with setRandomizedEncryptionRequired(true), so the Keystore
+        // FORBIDS caller-supplied IVs ("Caller-provided IV not permitted")
+        // and every Save Key crashed. Let the cipher generate the IV and
+        // read it back; wire format unchanged, decrypt unchanged.
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        require(iv != null && iv.size == IV_BYTES) { "cipher generated no IV" }
         val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
         return byteArrayOf(VERSION) + iv + ciphertext
     }

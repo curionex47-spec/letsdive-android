@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (1.0.0-rc1 Phase 9, local staging; 0.9.0-phase8 pushed at `fb015ff` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (1.1.0-phase10 glass redesign, local staging; 1.0.0-rc1 pushed at `a4cdc17` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -35,6 +35,17 @@ Last updated: 2026-12-19 (1.0.0-rc1 Phase 9, local staging; 0.9.0-phase8 pushed 
 Execution order follows the prompt (brand/shell first, overlay next),
 which satisfies both documents. Phase 2 completes Roadmap Phase 1;
 Phase 3 is Roadmap Phase 2.
+
+## Done in 1.1.0-phase10 — owner-feedback redesign (2026-12-19, staging)
+
+Glass aurora UI (indigo->violet->teal, frosted cards, floating glass
+pill nav), pill-only overlay with Ask composer + cursor talking
+bubble, minimal provider cards, plain copy. Critical fixes: Save Key
+crash (Keystore IV), pill Stop lands, live Settings stop state, task
+reason/RUNNING wiring (Room v8). Details: docs/UI_PHASE10.md.
+Evidence: compile PASS, 169/169 unit tests PASS via JUnitCore
+(159 + 10 new Phase10Logic), lint + APK below. Device re-test
+NOT RUN — README step 13.
 
 ## Done in 1.0.0-rc1 — Phase 9 (2026-12-19, staging, not yet pushed)
 

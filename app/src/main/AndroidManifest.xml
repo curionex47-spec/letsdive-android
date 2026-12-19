@@ -13,13 +13,13 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Floating icon + cursor windows; owner grants in Android Settings. -->
+    <!-- Control pill + cursor windows; owner grants in Android Settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- User-started foreground service hosting the floating assistant. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Required type permission for specialUse on Android 14+ (targetSdk 36). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- Ongoing notification with Pause/Stop while the icon is visible. -->
+    <!-- Ongoing notification with Pause/Stop while the pill is visible. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Required type permission for mediaProjection FGS (Android 14+ / targetSdk 36). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -62,13 +62,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Transparent file-picker trampoline for the pill composer. -->
+        <activity
+            android:name=".overlay.AttachActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service
             android:name=".overlay.FloatingAssistantService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-enabled floating assistant icon and cursor overlay that must stay visible over other apps at the owner's request, with pause/stop controls in its ongoing notification." />
+                android:value="User-enabled floating control pill and cursor overlay that must stay visible over other apps at the owner's request, with pause/stop controls in its ongoing notification." />
         </service>
         <!--
           Accessibility bridge (Phase 3). Exported with
