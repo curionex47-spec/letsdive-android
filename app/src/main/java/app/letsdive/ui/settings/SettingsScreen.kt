@@ -52,6 +52,7 @@ fun SettingsScreen(
     onCursorEnabled: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onOpenSelfTest: () -> Unit = {},
+    onOpenObservation: () -> Unit = {},
 ) {
     var confirmZeroSpendOff by remember { mutableStateOf(false) }
     Column(
@@ -118,8 +119,11 @@ fun SettingsScreen(
         AutomationSettings(settings = settings, onOpenSelfTest = onOpenSelfTest)
 
         SectionTitle("Automation & permissions")
-        StateRow(DiveColors.Amber, "Screen capture", detail = "Not enabled yet — Phase 4, only with Android consent. Nothing is captured.")
-        StateRow(DiveColors.Green, "Permissions in this build", detail = "Display-over-apps and Accessibility automation (only if you grant them in Android Settings), foreground service and notifications for the floating icon. No internet permission; no network calls. The document picker grants access only to files you choose.")
+        StateRow(DiveColors.Teal, "Screen observation", detail = "Phase 4: per-session Android consent, frames stay on this device, accessibility-first with vision fallback, real latency diagnostics.")
+        androidx.compose.material3.Button(onClick = onOpenObservation, modifier = Modifier.fillMaxWidth()) {
+            Text("Open screen observation & diagnostics")
+        }
+        StateRow(DiveColors.Green, "Permissions in this build", detail = "Display-over-apps and Accessibility automation (only if you grant them in Android Settings), foreground services and notifications for the floating icon and consented capture sessions. No internet permission; no network calls; frames never leave the device. The document picker grants access only to files you choose.")
 
         SectionTitle("Providers")
         StateRow(DiveColors.Amber, "No provider connected", detail = "Provider registry and the first verified-free route arrive in Phase 5. No API keys are stored and no network calls are made.")
@@ -129,7 +133,7 @@ fun SettingsScreen(
         StateRow(DiveColors.Green, "Secrets", detail = "LETSDIVE never asks for passwords, OTPs or payment details, and never sends them to a model.")
 
         SectionTitle("About")
-        StateRow(DiveColors.Teal, "LETSDIVE 0.3.0-phase3", detail = "Phase 3: Accessibility bridge, safe basic automation with risk gating and a persisted action journal, plus an in-app self-test. Cross-app control is not yet device-proven. Screen capture and providers are not in this build.")
+        StateRow(DiveColors.Teal, "LETSDIVE 0.4.0-phase4", detail = "Phase 4: consented screen observation, adaptive sampling, accessibility-first/vision-fallback policy, validated pattern cache and real latency diagnostics. Providers are not in this build; device capture is not yet proven.")
 
         Spacer(Modifier.height(DiveSpacing.xl))
     }

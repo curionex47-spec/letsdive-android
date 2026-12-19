@@ -130,6 +130,7 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
             val results = mutableListOf<ActionReport>()
             for (step in steps) {
+                val stepStarted = android.os.SystemClock.elapsedRealtime()
                 val report = engine.run(step) { request, _ ->
                     // Suspend until the owner answers the dialog.
                     kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
@@ -138,6 +139,13 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         }
                     }
                 }
+                // Real dispatch->verify latency for diagnostics (Phase 4).
+                app.letsdive.data.ObservationRepository(
+                    LetsdiveDatabase.get(context).observationDao(),
+                ).record(
+                    app.letsdive.core.observation.MetricNames.ACTION_DISPATCH_VERIFY,
+                    android.os.SystemClock.elapsedRealtime() - stepStarted,
+                )
                 results += report
                 reports = results.toList()
                 if (report.outcome != ActionOutcome.COMPLETED) break

@@ -1,6 +1,6 @@
 # LETSDIVE Security Model
 
-## Current posture (Phase 3)
+## Current posture (Phase 4)
 
 - **Permissions:** display-over-apps, foreground service, notifications
   (Phase 2) and the owner-enabled Accessibility service (Phase 3), each
@@ -55,7 +55,10 @@ External content is untrusted data, never instructions.
 
 Archive quarantine/scanning, file signature validation, dependency
 vulnerability scanning, SBOM, secret storage (Keystore), provider data
-routes, screen-capture safeguards — these arrive with their phases
+routes — these arrive with their phases. Screen capture (Phase 4) is
+per-session consented, visible (ongoing notification + Android
+indicators), in-memory by default, password-guarded on save, and
+cannot leave the device (no INTERNET permission)
 (spec §12, Phases 4–9). No malware scan has run on this
 codebase; it is **not scanned**, not "clean". The app is not claimed
 virus-free or guaranteed secure.

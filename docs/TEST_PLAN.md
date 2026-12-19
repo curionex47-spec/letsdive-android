@@ -53,3 +53,17 @@ that breaks onboarding, task history or app startup.
 | Self-test workflow | Tap/type/confirm inside LETSDIVE UI on device | NOT RUN (README step 6) |
 | Cross-app automation | Reversible workflows in ordinary apps on Realme 15T | NOT RUN — not claimed proven |
 | Revocation | Disable service → honest refusal, app usable | NOT RUN (README step 6) |
+
+## Phase 4 acceptance matrix
+
+| Area | Evidence required | Status |
+|---|---|---|
+| Consent lifecycle | Education before dialog; per-session consent; denied ⇒ CONSENT_DENIED, nothing captured; system stop ⇒ EXPIRED, fresh consent required | Unit tests PASS (state machine); device NOT RUN (README step 7) |
+| Transparency | Ongoing notification with Stop for whole session; in-app state always visible | Implemented; device NOT RUN |
+| Selective capture | Idle sampling 0 fps; adaptive cap; over-rate frames dropped; downscale 720 | Unit tests PASS |
+| Accessibility-first | Resolved semantic target ⇒ no screenshot; partial/unsupported/ambiguous ⇒ fallback | Unit tests PASS |
+| Frame handling | In-memory bounded queue; explicit save app-private + delete; password-present save refused | Unit tests PASS (guard); device NOT RUN |
+| Metrics | Real samples only, P50/P95, empty state; no FPS claims | Unit tests PASS (aggregation); device values NOT RUN |
+| Pattern cache | Exact context match, TTL, invalidation on package/window change | Unit tests PASS |
+| OCR | ML Kit evaluated; not bundled | NOT RUN (port seam, labelled in-app) |
+| Permissions | FOREGROUND_SERVICE_MEDIA_PROJECTION justified; still no INTERNET | aapt2 check at build |

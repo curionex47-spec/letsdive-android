@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (Phase 3 milestone, local staging build; Phase 2 pushed at `f8b1215` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (Phase 4 milestone, local staging build; Phase 3 pushed at `32ff2a8` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -24,7 +24,7 @@ Last updated: 2026-12-19 (Phase 3 milestone, local staging build; Phase 2 pushed
 | Brand, design system, app shell | part of Phase 1 | Phase 1 | **Done (this build)** |
 | Floating icon + cursor overlay | part of Phase 1 | Phase 2 | **Done in staging (this build); device test NOT RUN** |
 | Accessibility automation | Phase 2 | Phase 3 | **Done in staging (this build); device test NOT RUN** |
-| Screen observation | later | Phase 4 | Not started |
+| Screen observation | later | Phase 4 | **Done in staging (this build); device capture NOT RUN** |
 | Providers + Zero-Spend enforcement | later | Phase 5 | Policy logic + tests only; no provider |
 | LETSDIVE_HOME / memory | later | Phase 6 | Room/DataStore foundation only |
 | Project Worker | later | Phase 7 | State machine + tests only |
@@ -32,6 +32,64 @@ Last updated: 2026-12-19 (Phase 3 milestone, local staging build; Phase 2 pushed
 Execution order follows the prompt (brand/shell first, overlay next),
 which satisfies both documents. Phase 2 completes Roadmap Phase 1;
 Phase 3 is Roadmap Phase 2.
+
+## Done in Phase 4 (2026-12-19, staging, not yet pushed)
+
+- MediaProjection with modern lifecycle (targetSdk 36): education
+  dialog before Android's per-session consent (single-use token, owner
+  chooses share scope), `mediaProjection` foreground service started
+  before projection use, callback registered before
+  `createVirtualDisplay`, single VirtualDisplay + ImageReader(2),
+  captured-content resize handling, `onStop` ⇒ EXPIRED (fresh consent
+  required, never silent restart), ongoing notification with Stop plus
+  in-app Stop. Explicit start/stop UI; visible state at all times;
+  no hidden or idle capture.
+- Selective capture: on-demand single frame; adaptive sampling
+  controller (idle 0 fps, CHANGING 2 / UNCERTAIN 8 capped at 10,
+  sufficient semantics halve, BLOCKED 0), bounded frame queue (2,
+  drop-counted), idle/over-rate frames dropped unread, downscale to
+  720px max dimension for analysis.
+- Accessibility-first / vision-fallback policy (pure, tested): resolved
+  semantic target ⇒ SEMANTIC (no screenshot); ambiguous/missing/
+  PARTIAL/UNSUPPORTED ⇒ VISION_FALLBACK with reason; no snapshot ⇒
+  BLOCKED. Route + reason shown in-app.
+- Frames in memory only by default; explicit save of one frame to
+  app-private `files/captures/` with delete, refused when a password
+  field is present or no snapshot exists to check. No INTERNET
+  permission added; no provider upload exists in this phase.
+- Latency instrumentation from real operations only:
+  `time_to_first_local_feedback`, `observation_latency`,
+  `capture_cost`, `action_dispatch_verify` (self-test steps),
+  `screenshot_count`; bounded Room samples (200/metric), P50/P95/mean
+  diagnostics screen with honest empty states and clear control.
+  No FPS claims.
+- Validated screen-pattern cache: pure logic + Room (signature =
+  package+window+selector keys; exact context match, 10-min TTL,
+  package/window change invalidation). Stores selector keys/bounds
+  only — never screen text or frames.
+- OCR: ML Kit on-device evaluated — artifacts absent from the offline
+  toolchain and bundled-model APK growth; **not added, not faked**.
+  `OcrPort`/`UnavailableOcr` seam, labelled NOT RUN in-app and docs.
+- Room schema v3, additive `MIGRATION_2_3`. Version 0.4.0-phase4
+  (versionCode 4). New permission only
+  `FOREGROUND_SERVICE_MEDIA_PROJECTION`, justified in
+  ANDROID_PERMISSIONS.md; still no INTERNET.
+
+### Phase 4 evidence (local staging, 2026-12-19)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Compile (main + unit tests) | PASS | `compileDebugUnitTestKotlin` BUILD SUCCESSFUL (2 pre-existing deprecation warnings) |
+| Unit tests (77) | PASS | Direct JUnitCore: `OK (77 tests)` — 63 prior + 14 new observation. One initial failure was a wrong test expectation (324×720 is correct for 720 max-dimension), fixed in the test, 76/77 → 77/77 |
+| `testDebugUnitTest` via Gradle executor | BLOCKED (sandbox) | Same localhost-TCP worker limitation as Phases 1-3; CI runs it normally |
+| Lint | PASS | `lintDebug` BUILD SUCCESSFUL; 0 errors, 1 pre-existing warning (ObsoleteSdkInt). 2 new UseKtx warnings found and fixed |
+| Debug APK | PASS | `assembleDebug` BUILD SUCCESSFUL; size/hash recorded in the staging report to parent (APK is a build output, excluded from VCS) |
+| APK metadata/permissions | PASS | aapt2: `app.letsdive`, versionCode 4, `0.4.0-phase4`, minSdk 26, targetSdk 36; permissions = prior set + `FOREGROUND_SERVICE_MEDIA_PROJECTION` + AndroidX signature. No INTERNET |
+| Room migration v2→v3 on device | NOT RUN | Additive SQL reviewed; needs owner upgrade install |
+| Capture consent/session/save-refusal on Realme 15T | NOT RUN | Owner procedure in README step 7 |
+| OCR | NOT RUN | Not bundled (see above); port seam only |
+| GitHub Actions run | NOT RUN | Workflow push still blocked (403, App lacks workflows permission) |
+
 
 ## Done in Phase 3 (2026-12-19, staging, not yet pushed)
 
@@ -193,11 +251,12 @@ build output, excluded from version control.
 
 ## Known limitations
 
-- Tasks are stored, not executed by the Project Worker yet. No screen
-  capture, provider, voice or workspace browser in this build. The
-  cursor is demo-driven only and labelled as such in-app and on-overlay.
-  Accessibility automation exists but cross-app control is not yet
-  device-proven; the self-test validates only LETSDIVE's own screen.
+- Tasks are stored, not executed by the Project Worker yet. No
+  provider, voice or workspace browser in this build. Screen capture
+  exists but frames go nowhere yet (no model sees them until Phase 5)
+  and device capture is not yet proven. The cursor is demo-driven only
+  and labelled as such. Accessibility automation exists but cross-app
+  control is not yet device-proven.
 - `applicationId` `app.letsdive` is a placeholder pending final store
   identity confirmation.
 - Attachment contents are inventoried, not inspected/scanned.
@@ -207,9 +266,8 @@ build output, excluded from version control.
 
 ## Next concrete step
 
-Push Phase 3 to `muse/phase-0-1-shell` after review; owner installs on
-the Realme 15T and runs README step 6 (enable Accessibility, inspect,
-self-test incl. declining the medium-risk confirmation, journal
-persistence across force-stop, revocation honesty), then a read-only
-inspect in an ordinary app. Then Prompt Phase 4 (screen observation)
-only after the Phase 3 device gate is honestly assessed.
+Push Phase 4 to `muse/phase-0-1-shell` after review; owner installs on
+the Realme 15T and runs README steps 6-7 (Accessibility self-test, then
+capture consent/decline/stop/save-refusal/diagnostics). Then Prompt
+Phase 5 (provider registry + Zero-Spend) only after device gates are
+honestly assessed.

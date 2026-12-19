@@ -1,6 +1,6 @@
 # LETSDIVE Architecture
 
-## Shape (Phase 3)
+## Shape (Phase 4)
 
 Single Gradle module (`:app`) with package-level boundaries per spec
 §15.1. Dozens of modules now would add build complexity without benefit;
@@ -10,6 +10,8 @@ split out when a subsystem (overlay, accessibility, providers) lands.
 ```
 app.letsdive
 ├── MainActivity / LetsdiveApplication   entry + manual composition
+├── capture/                             Phase 4 platform layer
+│   └── ScreenCapture.kt                 MediaProjection FGS + controller
 ├── accessibility/                       Phase 3 platform layer
 │   ├── LetsdiveAccessibilityService      minimal config, debounced invalidation
 │   └── AccessibilityBridge               live state, snapshotter, executor
@@ -39,9 +41,11 @@ calls (there are none yet); core task logic never imports Compose.
 
 - **Room/SQLite** for tasks and the action journal (spec §7.3, §4.5):
   structured, queryable records that must survive process death.
-  Database `letsdive.db`, schema v2 (`tasks` + `action_journal`,
-  additive `MIGRATION_1_2`; journal rows are redacted by construction —
-  no field can hold a text payload or password contents).
+  Database `letsdive.db`, schema v3 (`tasks` + `action_journal` +
+  `metric_samples` + `screen_patterns`, additive `MIGRATION_1_2` and
+  `MIGRATION_2_3`; journal rows are redacted by construction — no field
+  can hold a text payload or password contents; patterns store selector
+  keys/bounds only, never screen text or frames).
   Attachments are a compact length-prefixed encoding (`AttachmentCodec`,
   unit-tested) until the file workspace phase gives them their own table.
 - **DataStore Preferences** for small typed settings: onboarding flag,
@@ -141,9 +145,42 @@ reference-repository code copied (see REFERENCE_REPOS.md). Layers:
   Cross-app automation in ordinary apps is implemented behind the same
   engine but is **NOT device-proven** until the owner pass.
 
+## Screen observation + low-latency engine (Phase 4)
+
+Clean-room against spec §4.4/§5/§14. `core/observation` (pure, tested)
+decides: adaptive sampling (idle = 0 fps, uncertainty raises a capped
+rate, sufficient semantics halve it), accessibility-first/vision-fallback
+routing (resolved semantic target ⇒ no screenshot; partial/unsupported/
+ambiguous/missing ⇒ one-frame fallback, honestly labelled), bounded
+frame queue with drop counting, downscale-to-720 analysis frames,
+capture-session state machine (consent denied/expired are first-class),
+frame-save password guard, latency aggregation (P50/P95 from bounded
+real samples), and the validated screen-pattern cache (exact
+package+window+signature match, TTL, context-change invalidation).
+
+`capture/ScreenCaptureService` executes it: per-session Android consent
+(single-use token), `mediaProjection` foreground service started before
+projection use, callback registered before `createVirtualDisplay`,
+single VirtualDisplay + ImageReader (2 images), resize handling,
+`onStop` ⇒ EXPIRED with fresh consent required, ongoing notification
+with Stop. Frames are in-memory only; idle/over-rate frames are dropped
+unread. Saving one frame is explicit, app-private, password-guarded and
+deletable. No INTERNET permission: nothing can be uploaded.
+
+Metrics (`time_to_first_local_feedback`, `observation_latency`,
+`capture_cost`, `action_dispatch_verify`, `screenshot_count`) are
+recorded from real operations into Room and shown in Settings → Screen
+observation & diagnostics; empty states say so. No FPS claims are made.
+
+OCR: ML Kit on-device was evaluated; its artifacts are absent from the
+offline toolchain and it would bundle a model into the APK, so it is
+**not added and not faked** — `OcrPort`/`UnavailableOcr` is the seam,
+labelled NOT RUN in-app.
+
 ## Phase boundaries (what is NOT here)
 
-No MediaProjection/screen capture, provider adapter, network stack or
-analytics SDK exists in this build. The cursor primitives remain
-demo-driven and labelled as such. Vision fallback, app adapters and the
-Project Worker loop arrive in Phases 4-7.
+No provider adapter, network stack or analytics SDK exists in this
+build. Vision fallback produces local frames only — no model sees them
+yet (Phase 5). App adapters and the Project Worker loop arrive in
+Phases 5-7. Device capture behaviour is NOT RUN until the owner pass
+(README step 7).

@@ -8,7 +8,7 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: Phase 3 (Accessibility bridge + safe basic automation).**
+**Current state: Phase 4 (Screen observation + low-latency engine).**
 This build contains the Phase 0/1 shell and Phase 2 floating icon/cursor,
 plus: a minimally-configured Accessibility service (owner-enabled in
 Android Settings after an in-app disclosure; password fields never read
@@ -18,10 +18,13 @@ manual-only by default), ambiguity refusal, idempotency and
 postcondition verification, a redacted Room action journal that survives
 restart, a Full Autopilot readiness checklist with live states, a
 read-only screen inspect view, and a controlled self-test that automates
-only LETSDIVE's own screen. Cross-app automation is implemented behind
-the same engine but is **not yet device-proven** — run step 6 below
-before trusting it in ordinary apps. Screen capture, AI providers and
-the Project Worker loop are Phases 4-7. There is still no INTERNET
+only LETSDIVE's own screen, plus Phase 4: per-session consented
+MediaProjection capture (frames stay on-device, in memory by default),
+adaptive sampling with zero idle rate, accessibility-first/vision-fallback
+routing, a validated screen-pattern cache, and real latency diagnostics.
+Cross-app automation and device capture are **not yet device-proven** —
+run steps 6-7 below before trusting them in ordinary apps. AI providers
+and the Project Worker loop are Phases 5-7. There is still no INTERNET
 permission and the app makes no network calls. See
 `docs/ANDROID_PERMISSIONS.md`.
 
@@ -87,6 +90,21 @@ snapshot push, regenerate it once with any local Gradle
    must refuse honestly, and the rest of the app must keep working.
    Only after this passes, try Inspect in an ordinary app (e.g. Settings
    or a browser) and report what capability it shows.
+
+7. Phase 4 checks: Settings → Screen observation & diagnostics → read
+   the education dialog → Start capture session → in Android's dialog,
+   share the screen (or a single app) → state must show ACTIVE and the
+   ongoing notification must offer Stop. Capture one frame — a
+   downscaled preview must appear. Switch to another app, capture again,
+   then Stop from the notification — state must show stopped and the
+   frame must be gone. Start again and decline Android's consent —
+   state must show CONSENT_DENIED and nothing captured. Save a frame,
+   confirm the saved note, then Delete saved frame. Open a password
+   field in any app, capture, and try Save — it must be refused.
+   Check Diagnostics: capture/observation metrics must show real
+   counts; OCR must honestly say NOT RUN. Record results + Android
+   version. Note: Android may show its own capture indicators; LETSDIVE
+   must never capture without the consent dialog appearing first.
 
 ## Documentation
 

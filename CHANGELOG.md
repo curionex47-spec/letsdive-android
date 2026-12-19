@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.0-phase4 — Screen observation + low-latency engine (2026-12-19)
+
+- MediaProjection capture with modern lifecycle for targetSdk 36:
+  education before Android's per-session consent dialog (single-use
+  token, owner chooses what to share), `mediaProjection` foreground
+  service with ongoing Stop notification, callback-before-VirtualDisplay,
+  single VirtualDisplay/ImageReader, resize handling, system-stop ⇒
+  EXPIRED with fresh consent required. Never hidden, never idle.
+- Selective capture: on-demand single frame plus adaptive sampling
+  (idle = 0 fps, uncertainty raises a capped rate, sufficient
+  accessibility semantics halve it; bounded queue, over-rate frames
+  dropped unread, downscale to 720px for analysis).
+- Accessibility-first / vision-fallback decision logic: resolved
+  semantic target never triggers a screenshot; partial/unsupported/
+  ambiguous/missing targets justify one local frame, honestly labelled.
+- Frames in memory only by default; optional explicit save of one frame
+  to app-private storage with delete, refused when a password field is
+  present. No INTERNET permission; nothing is uploaded to any provider.
+- Latency instrumentation from real operations (local feedback,
+  observation, capture cost, action dispatch→verify, screenshot count),
+  persisted as bounded Room samples with P50/P95 diagnostics screen;
+  empty states instead of invented numbers. No FPS claims.
+- Validated screen-pattern cache (Room + pure logic): exact
+  package/window/signature match, TTL, context-change invalidation.
+- OCR evaluated: ML Kit not in offline toolchain / bundled-model size —
+  not added, not faked; `OcrPort` seam labelled NOT RUN.
+- Room schema v3 (additive migration). Version 0.4.0-phase4.
+- Not device-proven yet: capture consent/session behaviour on the
+  Realme 15T (README step 7). Not in this build: providers, Project
+  Worker execution, LETSDIVE_HOME workspace.
+
 ## 0.3.0-phase3 — Accessibility bridge + safe basic automation (2026-12-19)
 
 - Accessibility service with minimal config (window events only,
