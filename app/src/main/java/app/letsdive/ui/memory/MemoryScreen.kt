@@ -128,7 +128,11 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             scope.launch {
                 val bytes = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.readBytes()
+                        context.contentResolver.openInputStream(uri)?.use {
+                            app.letsdive.core.security.BoundedRead.bytes(
+                                it, BackupArchive.MAX_TOTAL_BYTES + BackupArchive.MAX_ENTRY_BYTES.toLong(),
+                            )
+                        }
                     }.getOrNull()
                 }
                 if (bytes == null) {

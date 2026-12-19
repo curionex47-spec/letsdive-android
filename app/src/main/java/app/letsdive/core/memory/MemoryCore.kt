@@ -3,6 +3,8 @@ package app.letsdive.core.memory
 import app.letsdive.core.provider.ChatJson
 import app.letsdive.core.provider.JsonParser
 import app.letsdive.core.provider.Redactor
+import app.letsdive.core.security.BoundedRead
+import app.letsdive.core.security.UnsafeFileGuard
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
@@ -302,26 +304,38 @@ object BackupArchive {
         val problems = mutableListOf<String>()
         val contents = linkedMapOf<String, String>()
         var total = 0L
+        if (bytes.size > MAX_TOTAL_BYTES + MAX_ENTRY_BYTES) {
+            problems += "archive file too large"
+            return Preview(-1, 0L, emptyList(), bytes.size.toLong(), false, problems) to emptyMap()
+        }
         try {
             ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
                     val name = entry.name
+                    val guard = UnsafeFileGuard.checkArchiveEntry(
+                        name, entry.size.takeIf { it >= 0 }, MAX_ENTRY_BYTES.toLong(),
+                    )
                     when {
                         contents.size >= MAX_ENTRIES ->
                             problems += "too many entries"
-                        name.contains("..") || name.startsWith("/") ||
-                            name.contains('\\') ->
-                            problems += "unsafe path rejected: $name"
+                        name in contents ->
+                            problems += "duplicate entry rejected: $name"
+                        !guard.safe ->
+                            problems += "unsafe entry rejected: $name (${guard.reason})"
                         else -> {
-                            val data = zip.readBytes()
-                            total += data.size
-                            if (data.size > MAX_ENTRY_BYTES) {
+                            // Bounded read: a zip bomb never materialises
+                            // beyond the cap before rejection (Phase 9).
+                            val data = BoundedRead.bytes(zip, MAX_ENTRY_BYTES.toLong())
+                            if (data == null) {
                                 problems += "entry too large: $name"
-                            } else if (total > MAX_TOTAL_BYTES) {
-                                problems += "archive too large"
                             } else {
-                                contents[name] = data.toString(Charsets.UTF_8)
+                                total += data.size
+                                if (total > MAX_TOTAL_BYTES) {
+                                    problems += "archive too large"
+                                } else {
+                                    contents[name] = data.toString(Charsets.UTF_8)
+                                }
                             }
                         }
                     }

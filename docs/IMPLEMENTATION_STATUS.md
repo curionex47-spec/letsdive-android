@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (0.9.0-phase8, local staging; 0.8.0-phase7 pushed at `d7254cf` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (1.0.0-rc1 Phase 9, local staging; 0.9.0-phase8 pushed at `fb015ff` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -30,10 +30,67 @@ Last updated: 2026-12-19 (0.9.0-phase8, local staging; 0.8.0-phase7 pushed at `d
 | LETSDIVE_HOME / memory | later | Phase 6 | **Done in staging (0.7.0-phase6); device NOT RUN** |
 | Project Worker + auto-resume | later | Phase 7 | **Done (0.8.0-phase7); device NOT RUN** |
 | Skills, adapters, learning | later | Phase 8 | **Done in staging (0.9.0-phase8); device NOT RUN** |
+| Security, performance, release | later | Phase 9 | **Done in staging (1.0.0-rc1); device regression NOT RUN** |
 
 Execution order follows the prompt (brand/shell first, overlay next),
 which satisfies both documents. Phase 2 completes Roadmap Phase 1;
 Phase 3 is Roadmap Phase 2.
+
+## Done in 1.0.0-rc1 — Phase 9 (2026-12-19, staging, not yet pushed)
+
+Security hardening, performance, release readiness. Details:
+docs/SECURITY_AUDIT_PHASE9.md, docs/SBOM.md, docs/RELEASE.md.
+
+- Manifest/permission audit: 7 permissions all justified, exported
+  components reviewed; cloud backup + device transfer DISABLED
+  (allowBackup=false; was including Room DB + DataStore).
+- Secret scan (keys/tokens/private-key patterns + hardcoded assignments):
+  0 hits; no Log/println in main; keystore gitignored; provider-id
+  filename validation.
+- UnsafeFileGuard + BoundedRead: executable/double-extension/MIME-spoof/
+  traversal/duplicate/oversize rejection in backup restore + attachment
+  intake; bounded reads on backup/skill-import/extraction/provider
+  response (zip-bomb OOM fixed).
+- Privacy: Settings Danger zone wipe (Room, keys, settings, workspace
+  pointer+permission, captures; LETSDIVE_HOME files kept). Battery
+  guidance via Android settings only, no exemption permission.
+- Performance: StrictMode log-only in debuggable builds; overlay
+  invalidation audit (animating-only); no FPS claimed.
+- Release: R8 minify + shrink; signing only from owner
+  keystore.properties, unsigned otherwise (verified DOES NOT VERIFY —
+  honest, not faked). Install/update/backup/uninstall + iOS assessment
+  in docs/RELEASE.md. Consolidated RC checklist README step 12.
+
+### Evidence (local staging, 2026-12-19)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Compile debug+release+unit-test | PASS | Gradle offline in-process (2 real errors found/fixed: Properties import shadowing, DataWiper package shadowing; BuildConfig dropped for FLAG_DEBUGGABLE) |
+| Unit tests | PASS | **159/159** via JUnitCore (152 prior + 7 UnsafeFileGuard). First runs exposed classpath gaps + duplicate-zip test construction, fixed; 1 existing assertion updated for stricter message |
+| Lint | PASS | 0 errors, 10 warnings, 7 hints; lintVitalRelease PASS |
+| assembleDebug | PASS | APK 13,115,304 bytes, SHA-256 d6dc575716f61fca4eef2754ed95bb4e1c33b38cb8c15e92e250d6d9b8eec434, apksigner verify OK (debug key) |
+| assembleRelease | PASS (unsigned) | APK 1,708,312 bytes (R8+shrink), SHA-256 1b503424365b180bb601dea5f13eb208b3e91f51d1f4877b8c9bbcfda090d0e2, apksigner DOES NOT VERIFY (no owner keystore — by design) |
+| aapt2 both | PASS | app.letsdive vc10 1.0.0-rc1 min26 target36; same 7 permissions + AndroidX signature, both variants |
+| Device regression/profiling/TalkBack | NOT RUN | README step 12, Realme 15T |
+| Live provider / CVE scan / Actions | NOT RUN | Owner key / offline / workflow permission |
+
+## Final per-phase verdict (honest, 2026-12-19)
+
+| Phase | Build/tests | Device | Verdict |
+|---|---|---|---|
+| 0 Repo/baseline/build | PASS | n/a | PASS (Actions BLOCKED: workflow permission) |
+| 1 Brand/shell | PASS | Partial (owner screenshots; onboarding fixed after) | PASS pending RC checklist |
+| 2 Floating icon/cursor | PASS | Partial (ripple seen; cursor/pill re-test pending) | NOT RUN full |
+| 3 Accessibility automation | PASS | NOT RUN | NOT RUN |
+| 4 Screen observation | PASS | NOT RUN | NOT RUN |
+| 5 Providers/Zero-Spend | PASS | NOT RUN | Live call BLOCKED on owner key |
+| 6 LETSDIVE_HOME/memory | PASS | NOT RUN | NOT RUN |
+| 7 Project Worker + auto-resume | PASS | NOT RUN | NOT RUN |
+| 8 Skills/adapters/learning | PASS | NOT RUN | NOT RUN |
+| 9 Security/perf/release | PASS | NOT RUN | RC ready; signed release BLOCKED on owner keystore |
+
+Nothing above claims device, provider, store or merge readiness. Merge
+to `main` only after owner RC checklist passes (owner decision).
 
 ## Done in 0.9.0-phase8 (2026-12-19, staging, not yet pushed)
 

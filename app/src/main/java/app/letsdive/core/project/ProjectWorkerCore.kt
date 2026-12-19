@@ -3,6 +3,7 @@ package app.letsdive.core.project
 import app.letsdive.core.idempotency.AttemptOutcome
 import app.letsdive.core.idempotency.GuardDecision
 import app.letsdive.core.memory.MemoryRedactor
+import app.letsdive.core.security.UnsafeFileGuard
 import java.security.MessageDigest
 
 /**
@@ -52,7 +53,15 @@ object AttachmentInventory {
         return inputs.mapIndexed { index, input ->
             val key = "${input.displayName.lowercase()}|${input.sizeBytes ?: -1}"
             val dup = seen.putIfAbsent(key, input.displayName)
+            val guard = UnsafeFileGuard.check(
+                input.displayName, input.mimeType, null, MAX_EXTRACT_BYTES,
+            )
             when {
+                !guard.safe -> InventoriedAttachment(
+                    input, InspectionState.UNINSPECTED,
+                    "Unsafe file rejected (${guard.reason}); recorded, never read or executed.",
+                    duplicateOf = dup,
+                )
                 index >= MAX_ATTACHMENTS -> InventoriedAttachment(
                     input, InspectionState.UNINSPECTED,
                     "Over the $MAX_ATTACHMENTS-attachment intake limit; recorded, not read.",

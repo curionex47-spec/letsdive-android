@@ -209,6 +209,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAutoResumeWindowHours(value: Int) =
         context.dataStore.edit { it[Keys.autoResumeWindowHours] = value.coerceIn(1, 168) }
 
+    /** Privacy wipe: reset every setting incl. workspace pointer. */
+    suspend fun clearAll() = context.dataStore.edit { it.clear() }
+
     suspend fun setOverlayPosition(edge: String, yFraction: Float) =
         context.dataStore.edit {
             it[Keys.overlayEdge] = edge

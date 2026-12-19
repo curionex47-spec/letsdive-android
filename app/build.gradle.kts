@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -16,16 +18,49 @@ android {
         applicationId = "app.letsdive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9.0-phase8"
+        versionCode = 10
+        versionName = "1.0.0-rc1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
 
+    // Release signing (Phase 9): NEVER faked and never committed. If the
+    // owner creates keystore.properties + a keystore (docs/RELEASE.md),
+    // assembleRelease signs with it; otherwise the release APK is unsigned
+    // and Android will refuse to install it over a debug build — that is
+    // the honest state, not a silent debug-key fallback.
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.exists()) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+    val hasReleaseSigning = keystoreProps.getProperty("storeFile") != null &&
+        rootProject.file(keystoreProps.getProperty("storeFile")).exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+        debug {
+            // StrictMode is enabled in LetsdiveApplication for debug only.
+            isMinifyEnabled = false
         }
     }
     compileOptions {

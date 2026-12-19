@@ -92,7 +92,9 @@ class OpenAiCompatibleAdapter(
                 // Drain a bounded error body for classification only; its
                 // contents are never surfaced verbatim (may echo input).
                 runCatching {
-                    connection.errorStream?.use { it.readBytes() }
+                    connection.errorStream?.use {
+                        app.letsdive.core.security.BoundedRead.bytes(it, 65_536)
+                    }
                 }
                 return ChatResult.Failure(
                     ErrorClassifier.fromHttpStatus(
@@ -101,8 +103,17 @@ class OpenAiCompatibleAdapter(
                 )
             }
             val text = connection.inputStream.use {
-                val bytes = it.readBytes()
-                String(bytes.copyOf(minOf(bytes.size, MAX_RESPONSE_BYTES)), Charsets.UTF_8)
+                // Bounded: an oversized/hostile response cannot OOM the app.
+                val bytes = app.letsdive.core.security.BoundedRead.bytes(
+                    it, MAX_RESPONSE_BYTES.toLong(),
+                ) ?: return ChatResult.Failure(
+                    ProviderFailure(
+                        ProviderErrorKind.BAD_REQUEST,
+                        "Provider response exceeded $MAX_RESPONSE_BYTES bytes; refused.",
+                        status,
+                    ),
+                )
+                String(bytes, Charsets.UTF_8)
             }
             ChatJson.parseResponse(text, latency)
         } catch (e: IOException) {

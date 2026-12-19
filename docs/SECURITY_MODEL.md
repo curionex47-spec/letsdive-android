@@ -92,3 +92,10 @@ mandatory QUARANTINED state until owner approval, stale/draft/disabled
 never injected into prompts. Learned drafts are redacted (MemoryRedactor)
 and never auto-activated. Skills cannot execute code; the verified agent
 loop and review card remain the only action path.
+
+## Phase 9 hardening (1.0.0-rc1)
+Full audit: docs/SECURITY_AUDIT_PHASE9.md. Cloud backup/device transfer
+disabled; secret scan 0 hits; UnsafeFileGuard + bounded reads on every
+import path (zip-bomb/duplicate/executable/double-extension rejection);
+one-confirm data wipe in Settings; release minified, signing owner-only.
+Dependency CVE scan and device regression NOT RUN — not claimed clean.

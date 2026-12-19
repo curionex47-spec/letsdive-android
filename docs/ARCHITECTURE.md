@@ -239,3 +239,13 @@ repository), `ui/skills/SkillsScreen` (quarantine review, import/export,
 adapter revalidation). AgentLoop gains bounded `skillContext`; AgentRunner
 matches intent, records selector hit/miss per step, drafts learned skills
 on DONE. See docs/SKILLS_AND_ADAPTERS.md.
+
+## Phase 9 hardening (1.0.0-rc1)
+
+`core/security` (UnsafeFileGuard + BoundedRead, pure/JVM-tested) gates
+every import path; `data/DataWiper` backs the Settings danger zone.
+Release build: R8 minify + resource shrink, signing only from owner
+`keystore.properties` (gitignored), unsigned otherwise. Cloud backup and
+device transfer disabled. StrictMode log-only in debuggable builds.
+Audit/SBOM/release docs: docs/SECURITY_AUDIT_PHASE9.md, docs/SBOM.md,
+docs/RELEASE.md.

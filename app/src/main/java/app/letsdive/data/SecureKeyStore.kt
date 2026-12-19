@@ -29,8 +29,15 @@ class SecureKeyStore(context: Context) {
 
     private val dir: File = File(context.noBackupFilesDir, "secrets").apply { mkdirs() }
 
-    private fun keyFile(providerId: String) = File(dir, "$providerId.key")
-    private fun hintFile(providerId: String) = File(dir, "$providerId.hint")
+    // Provider ids are internal constants; validate anyway so a future
+    // caller can never turn an id into a path traversal (Phase 9 audit).
+    private fun safeId(providerId: String): String {
+        require(providerId.matches(Regex("[a-z0-9_-]{1,64}"))) { "bad provider id" }
+        return providerId
+    }
+
+    private fun keyFile(providerId: String) = File(dir, "${safeId(providerId)}.key")
+    private fun hintFile(providerId: String) = File(dir, "${safeId(providerId)}.hint")
 
     fun hasKey(providerId: String): Boolean = keyFile(providerId).exists()
 
@@ -63,6 +70,15 @@ class SecureKeyStore(context: Context) {
     fun deleteKey(providerId: String) {
         keyFile(providerId).delete()
         hintFile(providerId).delete()
+    }
+
+    /** Privacy wipe: remove every stored key + hint (Phase 9 danger zone). */
+    fun deleteAllKeys(): Int {
+        val files = dir.listFiles()?.filter {
+            it.name.endsWith(".key") || it.name.endsWith(".hint")
+        } ?: emptyList()
+        files.forEach { it.delete() }
+        return files.count { it.name.endsWith(".key") }
     }
 
     private fun keystoreKey(): SecretKey {

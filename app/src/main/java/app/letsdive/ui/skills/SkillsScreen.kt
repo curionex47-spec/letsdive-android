@@ -69,7 +69,9 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
         if (uri != null) scope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                    context.contentResolver.openInputStream(uri)?.use {
+                        app.letsdive.core.security.BoundedRead.text(it, 1_000_000)
+                    }
                 }.getOrNull()
             }
             message = if (text == null) "Could not read that file."

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Phase 5 manifest. Every permission/service below is justified in
+  Phase 9 manifest audit: allowBackup=false — memory/tasks/journal never
+  go to cloud backup or device transfer; owner backup is the explicit
+  checksum-verified export in the Memory tab. Every permission/service
+  below is justified in
   docs/ANDROID_PERMISSIONS.md. INTERNET is used only for owner-keyed
   provider calls to pinned official hosts (Phase 5); capture frames and
   screen content are never uploaded.
@@ -40,7 +43,7 @@
 
     <application
         android:name=".LetsdiveApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"

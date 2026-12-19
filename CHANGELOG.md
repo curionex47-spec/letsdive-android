@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.0-rc1 — Phase 9 security hardening, performance, release readiness (2026-12-19)
+
+- Manifest audit: all 7 permissions justified, exported components
+  reviewed (launcher, accessibility under BIND_ACCESSIBILITY_SERVICE,
+  boot receiver for protected broadcasts). Cloud backup/device transfer
+  DISABLED (`allowBackup=false`, extraction rules exclude everything) —
+  memory/journal never leave the phone silently.
+- Secret scan of source/docs/gradle: 0 hits; no Log/println in main
+  sources; keystore files gitignored; provider-id filename validation.
+- Unsafe-file guard: executable/script + double extensions, MIME
+  spoofing, traversal/absolute archive paths, duplicate zip entries and
+  oversize rejected in backup restore + attachment intake; bounded
+  reads everywhere (zip bomb cannot OOM): backup, skill import,
+  extraction, provider response.
+- Privacy: Settings Danger zone one-confirm wipe (Room, keys, settings,
+  workspace pointer + permission, captures; LETSDIVE_HOME files kept).
+  Battery guidance opens Android settings only (no exemption permission).
+- Performance: StrictMode log-only in debug; overlay invalidates only
+  while animating (verified in code); no FPS claimed (not measured).
+- Release: R8 minify + resource shrink; signing only via owner
+  keystore.properties (docs/RELEASE.md), unsigned otherwise — never
+  faked. SBOM + audit + consolidated RC checklist documented.
+- Evidence: see docs/IMPLEMENTATION_STATUS.md Phase 9. Device regression,
+  live provider, CVE scan NOT RUN.
+
 ## 0.9.0-phase8 — Skills, app adapters and learning (2026-12-19)
 
 - Versioned skill schema (id/version/triggers/preconditions/steps/

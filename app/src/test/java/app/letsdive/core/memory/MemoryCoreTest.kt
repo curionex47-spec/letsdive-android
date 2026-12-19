@@ -115,7 +115,7 @@ class MemoryCoreTest {
         val (evilPreview, evilRestored) = BackupArchive.inspect(evil)
         assertFalse(evilPreview.checksumsOk)
         assertTrue(evilRestored.isEmpty())
-        assertTrue(evilPreview.problems.any { it.contains("unsafe path") })
+        assertTrue(evilPreview.problems.any { it.contains("unsafe entry") })
 
         val (garbagePreview, _) = BackupArchive.inspect(byteArrayOf(1, 2, 3))
         assertFalse(garbagePreview.checksumsOk)

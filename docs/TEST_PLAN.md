@@ -67,3 +67,18 @@ that breaks onboarding, task history or app startup.
 | Pattern cache | Exact context match, TTL, invalidation on package/window change | Unit tests PASS |
 | OCR | ML Kit evaluated; not bundled | NOT RUN (port seam, labelled in-app) |
 | Permissions | FOREGROUND_SERVICE_MEDIA_PROJECTION justified; still no INTERNET | aapt2 check at build |
+
+## Phase 9 acceptance matrix (1.0.0-rc1)
+
+| Area | Evidence required | Status |
+|---|---|---|
+| Permission/manifest audit | docs/SECURITY_AUDIT_PHASE9.md | Done; allowBackup disabled |
+| Secret scan | Pattern grep source/docs/gradle | 0 hits |
+| SBOM | docs/SBOM.md exact pins + licences | Done; CVE scan NOT RUN |
+| Archive quarantine | UnsafeFileGuardTest: executable/double-ext/traversal/duplicate/bomb | Unit tests |
+| Privacy wipe | Settings Danger zone | Implemented; device NOT RUN |
+| Battery/interruption | Guidance UI, no exemption permission | Implemented; device NOT RUN |
+| Performance | Code audit + StrictMode debug | Done; device profiling NOT RUN |
+| Release build | assembleRelease minified/shrunk, unsigned w/o owner keystore | Build evidence in IMPLEMENTATION_STATUS |
+| Full regression | All unit tests + lint + debug/release APK aapt2 | See IMPLEMENTATION_STATUS |
+| Accessibility/usability | TalkBack device pass | NOT RUN (README step 12o) |

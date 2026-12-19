@@ -56,6 +56,10 @@ fun SettingsScreen(
     onOpenProviders: () -> Unit = {},
 ) {
     var confirmZeroSpendOff by remember { mutableStateOf(false) }
+    var confirmWipe by remember { mutableStateOf(false) }
+    var wipeMessage by remember { mutableStateOf<String?>(null) }
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    val settingsScope = androidx.compose.runtime.rememberCoroutineScope()
     // LazyColumn: only visible sections compose (Settings lag fix).
     LazyColumn(
         modifier = modifier.fillMaxSize()
@@ -151,11 +155,65 @@ fun SettingsScreen(
         StateRow(DiveColors.Green, "Local-first storage", detail = "Tasks are stored in an on-device database; settings in on-device preferences. No analytics or tracking SDKs are included.")
         StateRow(DiveColors.Green, "Secrets", detail = "LETSDIVE never asks for passwords, OTPs or payment details, and never sends them to a model.")
 
+        SectionTitle("Reliability")
+        BatteryGuidance()
+
+        SectionTitle("Danger zone")
+        StateRow(
+            DiveColors.Amber, "Delete all LETSDIVE data on this phone",
+            detail = "Wipes tasks, memory, journal, checkpoints, projects, skills, " +
+                "provider API keys, settings and the LETSDIVE_HOME pointer, and " +
+                "releases the folder permission. Files inside your LETSDIVE_HOME " +
+                "folder itself are yours and are NOT deleted. Export a backup " +
+                "first (Memory tab) if you want to keep anything. This cannot be undone.",
+        )
+        wipeMessage?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        androidx.compose.material3.OutlinedButton(
+            onClick = { confirmWipe = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Delete all data…", color = MaterialTheme.colorScheme.error)
+        }
+
         SectionTitle("About")
-        StateRow(DiveColors.Teal, "LETSDIVE 0.6.0-agent", detail = "Provider registry + Zero-Spend quota ledger, travelling cursor with captions, control pill, freehand drawing, redesigned first-launch setup, and the end-to-end agent loop. Live cross-app tasks need your free key in Provider Center; device re-test pending.")
+        StateRow(DiveColors.Teal, "LETSDIVE 1.0.0-rc1", detail = "Release candidate: agent loop, Project Worker with auto-resume, memory, skills, security hardening. Live provider and full device regression are still owner-verified steps — see README checklist.")
 
         Spacer(Modifier.height(DiveSpacing.xl))
       }
+    }
+
+    if (confirmWipe) {
+        AlertDialog(
+            onDismissRequest = { confirmWipe = false },
+            title = { Text("Delete all LETSDIVE data?") },
+            text = {
+                Text(
+                    "Tasks, memory, projects, skills, journal, API keys and settings " +
+                        "on this phone will be permanently deleted and automation stopped. " +
+                        "Your LETSDIVE_HOME folder files stay untouched. " +
+                        "First-launch setup will show again next launch.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmWipe = false
+                    settingsScope.launch {
+                        wipeMessage = runCatching {
+                            val r = app.letsdive.data.DataWiper.wipeAll(settingsContext)
+                            "Deleted. ${r.keysDeleted} API key(s) removed" +
+                                if (r.workspacePermissionReleased) "; workspace permission released." else "."
+                        }.getOrElse { "Delete failed: ${it.message}" }
+                    }
+                }) {
+                    Text("Delete everything", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmWipe = false }) { Text("Keep my data") }
+            },
+        )
     }
 
     if (confirmZeroSpendOff) {
@@ -243,4 +301,49 @@ private fun AgentSettingsSection(settings: AppSettings) {
         checked = settings.captionEnabled,
         onCheckedChange = { scope.launch { repository.setCaptionEnabled(it) } },
     )
+}
+
+/**
+ * Battery-restriction guidance (Phase 9 interruption hardening). LETSDIVE
+ * declares no battery-exemption permission and never requests exemption
+ * directly; it only opens Android's battery-optimisation settings list so
+ * the owner can decide. Honest copy: OEM killers may still stop background
+ * work; auto-resume + watchdog recover on next trigger.
+ */
+@Composable
+private fun BatteryGuidance() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var refresh by remember { mutableStateOf(0) }
+    val exempt = remember(refresh) {
+        val pm = context.getSystemService(android.content.Context.POWER_SERVICE)
+            as android.os.PowerManager
+        pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+    StateRow(
+        if (exempt) DiveColors.Green else DiveColors.Amber,
+        if (exempt) "Battery: unrestricted" else "Battery: optimised by Android",
+        detail = if (exempt) {
+            "Android will not defer LETSDIVE background work for battery saving. " +
+                "Auto-resume and the watchdog can run promptly."
+        } else {
+            "Android/OEM battery saving may delay auto-resume and the watchdog " +
+                "while the app is backgrounded. Nothing is lost — checkpoints " +
+                "persist and resume fires on launch/accessibility/overlay — but " +
+                "for prompt unattended resume, set LETSDIVE to Unrestricted in " +
+                "Android battery settings. LETSDIVE cannot change this itself."
+        },
+    )
+    androidx.compose.material3.OutlinedButton(
+        onClick = {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            refresh++
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Open Android battery settings") }
 }

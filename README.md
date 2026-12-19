@@ -8,7 +8,7 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: 0.9.0-phase8 (Phase 8 Skills/adapters/learning, on top of 0.8.0-phase7 Project Worker +
+**Current state: 1.0.0-rc1 (Phase 9 security/performance/release hardening, on top of 0.9.0-phase8 (Phase 8 Skills/adapters/learning, on top of 0.8.0-phase7 Project Worker +
 auto-resume, on top of 0.7.0-phase6 LETSDIVE_HOME/memory and 0.6.0-agent
 providers + agent loop).** Projects tab: assignment intake with SAF
 attachments, research planner, versioned criteria/work packages,
@@ -170,6 +170,29 @@ snapshot push, regenerate it once with any local Gradle
     hit/miss counts. Confirm upgrading from 0.8.0 keeps data (Room
     v6→v7). Report results + Android version.
 
+12. **Consolidated RC checklist (1.0.0-rc1) — run top to bottom, record
+    PASS/FAIL + Android version for each:** (a) install over previous
+    build, data/settings/key survive, no onboarding re-show; (b) fresh
+    install: onboarding once, readable light+dark, real permission
+    toggles; (c) floating icon drag/dock/expand/collapse/pause/stop,
+    revoke overlay; (d) cursor demo: travel, ripple, annotation,
+    freehand, pill pause/stop; (e) accessibility readiness, inspect,
+    self-test incl. decline path, journal persists, revoke refuses;
+    (f) capture consent/frame/stop/decline/password-save-refusal;
+    (g) Provider Center: save free key, connection test, quota counts,
+    delete key; (h) real agent task cross-app + send-task review card
+    decline; (i) Memory: workspace pick, add/search/correct/delete,
+    backup export + restore preview checksums; (j) Project: assignment
+    progresses or BLOCKS honestly without key, QA + report files;
+    (k) auto-resume: kill mid-task resumes itself, owner-paused does
+    not, reboot resumes or notifies, force-stop blocks then launch
+    resumes; (l) Skills: built-ins list, import lands QUARANTINED,
+    approve, learned DRAFT after a task; (m) Settings scroll smooth,
+    battery guidance opens Android settings; (n) Danger zone wipe on a
+    throwaway install: data/keys gone, LETSDIVE_HOME files remain,
+    onboarding shows again; (o) TalkBack pass over Home/Settings/pill.
+    Merge to `main` only after this passes (owner decision 2026-12-19).
+
 ## Documentation
 
 - `PROJECT_RULES.md` — non-negotiable engineering and safety rules.
@@ -188,3 +211,6 @@ snapshot push, regenerate it once with any local Gradle
 - `docs/PROJECT_WORKER.md` — Phase 7 pipeline, QA/corrections, auto-resume paths + force-stop honesty.
 - `docs/REFERENCE_REPOS.md` — Freedive/CellClaw Step D decision (clean-room).
 - `CHANGELOG.md` — owner-visible changes.
+- `docs/SECURITY_AUDIT_PHASE9.md` — Phase 9 audit findings + fixes.
+- `docs/SBOM.md` — dependency inventory + licences.
+- `docs/RELEASE.md` — signing, install/update/backup/uninstall, iOS assessment.

@@ -87,10 +87,9 @@ object ProjectWorkerRunner {
                 val text = runCatching {
                     context.contentResolver.openInputStream(item.input.uri.toUri())
                         ?.use { stream ->
-                            val bytes = stream.readBytes()
-                            if (bytes.size > AttachmentInventory.MAX_EXTRACT_BYTES) {
-                                error("over extraction guard")
-                            }
+                            val bytes = app.letsdive.core.security.BoundedRead.bytes(
+                                stream, AttachmentInventory.MAX_EXTRACT_BYTES,
+                            ) ?: error("over extraction guard")
                             String(bytes, Charsets.UTF_8)
                         }
                 }.getOrNull()

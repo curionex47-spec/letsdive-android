@@ -1,6 +1,6 @@
 # Android permissions — purpose, behaviour, revocation
 
-Last updated: 2026-12-19 (0.8.0-phase7). Rule (spec §4.2): request only what
+Last updated: 2026-12-19 (1.0.0-rc1, Phase 9 audit). Rule (spec §4.2): request only what
 an enabled feature needs, explain before asking, re-check grant state
 live, and keep the app fully usable when access is denied or revoked.
 
@@ -76,3 +76,9 @@ AndroidX libraries; it grants nothing to other apps.
   refusals, with risk level and verification result.
 - Position: drag the icon; it docks to the nearest edge and the position
   (edge + vertical fraction) persists across rotation and restart.
+
+Phase 9: battery guidance (Settings → Reliability) declares **no**
+battery-exemption permission and never requests exemption directly; it
+opens Android's battery-optimisation settings list for the owner to
+decide. Cloud backup/device transfer are disabled
+(`allowBackup=false`); see docs/RELEASE.md.
