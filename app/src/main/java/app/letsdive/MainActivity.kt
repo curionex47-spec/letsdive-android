@@ -8,7 +8,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.SettingsRepository
 import app.letsdive.data.TaskRepository
@@ -38,14 +37,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
+            // Null until DataStore first emits: never flash onboarding.
             val settings by settingsRepository.settings
-                .collectAsStateWithLifecycle(initialValue = AppSettings())
+                .collectAsStateWithLifecycle(initialValue = null)
             val tasks by taskRepository.observeTasks()
                 .collectAsState(initial = null)
 
             LetsdiveTheme(
-                themeChoice = settings.themeChoice,
-                reducedMotion = settings.reducedMotion,
+                themeChoice = settings?.themeChoice ?: app.letsdive.data.ThemeChoice.SYSTEM,
+                reducedMotion = settings?.reducedMotion ?: false,
             ) {
                 AppShell(
                     settings = settings,
@@ -73,6 +73,9 @@ class MainActivity : ComponentActivity() {
                     onIconSizeDp = { lifecycleScope.launch { settingsRepository.setIconSizeDp(it) } },
                     onIconOpacity = { lifecycleScope.launch { settingsRepository.setIconOpacity(it) } },
                     onCursorEnabled = { lifecycleScope.launch { settingsRepository.setCursorEnabled(it) } },
+                    onRunAgent = { task ->
+                        app.letsdive.agent.AgentRunner.start(applicationContext, task)
+                    },
                 )
             }
         }

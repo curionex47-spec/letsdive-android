@@ -75,6 +75,17 @@ data class AppSettings(
     val cursorEnabled: Boolean = true,
     val overlayEdge: String = "RIGHT",
     val overlayYFraction: Float = 0.35f,
+    /** Phase 5 provider selection; only verified-free models are selectable. */
+    val selectedProviderId: String = "openrouter",
+    val selectedModelId: String = "openrouter/free",
+    /** Conservative local daily request cap (§8.3); below the published 50 RPD. */
+    val providerDailyCap: Int = 20,
+    /** Requests held back for essential operations (§8.3 reserve). */
+    val providerReserveRequests: Int = 2,
+    /** Agent loop step budget (owner-configurable). */
+    val agentStepLimit: Int = 30,
+    /** Caption/narration bubble on/off (visual only, silent default). */
+    val captionEnabled: Boolean = true,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "letsdive_settings")
@@ -94,6 +105,12 @@ class SettingsRepository(private val context: Context) {
         val cursorEnabled = booleanPreferencesKey("cursor_enabled")
         val overlayEdge = stringPreferencesKey("overlay_edge")
         val overlayYFraction = floatPreferencesKey("overlay_y_fraction")
+        val selectedProviderId = stringPreferencesKey("selected_provider_id")
+        val selectedModelId = stringPreferencesKey("selected_model_id")
+        val providerDailyCap = intPreferencesKey("provider_daily_cap")
+        val providerReserve = intPreferencesKey("provider_reserve_requests")
+        val agentStepLimit = intPreferencesKey("agent_step_limit")
+        val captionEnabled = booleanPreferencesKey("caption_enabled")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -112,6 +129,12 @@ class SettingsRepository(private val context: Context) {
             cursorEnabled = prefs[Keys.cursorEnabled] ?: true,
             overlayEdge = prefs[Keys.overlayEdge] ?: "RIGHT",
             overlayYFraction = prefs[Keys.overlayYFraction] ?: 0.35f,
+            selectedProviderId = prefs[Keys.selectedProviderId] ?: "openrouter",
+            selectedModelId = prefs[Keys.selectedModelId] ?: "openrouter/free",
+            providerDailyCap = prefs[Keys.providerDailyCap] ?: 20,
+            providerReserveRequests = prefs[Keys.providerReserve] ?: 2,
+            agentStepLimit = prefs[Keys.agentStepLimit] ?: 30,
+            captionEnabled = prefs[Keys.captionEnabled] ?: true,
         )
     }
 
@@ -144,6 +167,24 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setCursorEnabled(value: Boolean) =
         context.dataStore.edit { it[Keys.cursorEnabled] = value }
+
+    suspend fun setSelectedRoute(providerId: String, modelId: String) =
+        context.dataStore.edit {
+            it[Keys.selectedProviderId] = providerId
+            it[Keys.selectedModelId] = modelId
+        }
+
+    suspend fun setProviderDailyCap(value: Int) =
+        context.dataStore.edit { it[Keys.providerDailyCap] = value.coerceIn(1, 50) }
+
+    suspend fun setProviderReserve(value: Int) =
+        context.dataStore.edit { it[Keys.providerReserve] = value.coerceIn(0, 20) }
+
+    suspend fun setAgentStepLimit(value: Int) =
+        context.dataStore.edit { it[Keys.agentStepLimit] = value.coerceIn(5, 60) }
+
+    suspend fun setCaptionEnabled(value: Boolean) =
+        context.dataStore.edit { it[Keys.captionEnabled] = value }
 
     suspend fun setOverlayPosition(edge: String, yFraction: Float) =
         context.dataStore.edit {

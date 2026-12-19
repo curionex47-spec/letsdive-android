@@ -30,6 +30,9 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -45,7 +48,12 @@ import app.letsdive.core.overlay.OverlaySurface
 import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.SettingsRepository
+import app.letsdive.agent.AgentRunner
+import app.letsdive.core.agent.ReviewDecision
+import app.letsdive.core.overlay.PillState
+import app.letsdive.core.overlay.Pt
 import app.letsdive.data.TaskRepository
+import kotlinx.coroutines.CompletableDeferred
 import app.letsdive.domain.TaskStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +98,12 @@ class FloatingAssistantService : Service() {
     private var windowParams: WindowManager.LayoutParams? = null
 
     private var cursorView: CursorOverlayView? = null
+    private var pillView: LinearLayout? = null
+    private var pillParams: WindowManager.LayoutParams? = null
+    private var pillState = PillState()
+    private var pillPauseButton: Button? = null
+    private var pillMicButton: Button? = null
+    private var reviewView: LinearLayout? = null
     private var windowsAdded = false
     private var dockAnimator: ValueAnimator? = null
 
@@ -114,6 +128,7 @@ class FloatingAssistantService : Service() {
         taskRepository = TaskRepository(LetsdiveDatabase.get(applicationContext).taskDao())
         createNotificationChannel()
         observeState()
+        registerAgentHooks()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -121,12 +136,21 @@ class FloatingAssistantService : Service() {
         startForegroundWithNotification()
         when (intent?.action) {
             ACTION_STOP -> {
+                AgentRunner.stop()
                 scope.launch { settingsRepository.setFloatingEnabled(false) }
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_PAUSE -> scope.launch { settingsRepository.setFloatingPaused(true) }
-            ACTION_RESUME -> scope.launch { settingsRepository.setFloatingPaused(false) }
+            ACTION_PAUSE -> {
+                AgentRunner.pause()
+                scope.launch { settingsRepository.setFloatingPaused(true) }
+            }
+            ACTION_RESUME -> {
+                AgentRunner.resume()
+                scope.launch { settingsRepository.setFloatingPaused(false) }
+            }
+            ACTION_DEMO_SEQUENCE -> playDemoSequence()
+            ACTION_TOGGLE_PILL -> togglePill()
             ACTION_DEMO_CURSOR -> playDemoCursor(
                 intent.getStringExtra(EXTRA_PRIMITIVE)
                     ?.let { runCatching { CursorPrimitive.valueOf(it) }.getOrNull() }
@@ -158,6 +182,10 @@ class FloatingAssistantService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        AgentRunner.visualiseHook = null
+        AgentRunner.captionHook = null
+        AgentRunner.reviewHook = null
+        AgentRunner.pillHook = null
         handler.removeCallbacks(permissionWatch)
         dockAnimator?.cancel()
         removeWindows()
@@ -234,6 +262,7 @@ class FloatingAssistantService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START }
         windowManager.addView(cursorView, cursorParams)
+        buildPill()
         windowsAdded = true
         applySurface()
     }
@@ -242,6 +271,10 @@ class FloatingAssistantService : Service() {
         if (!windowsAdded) return
         runCatching { windowManager.removeView(container) }
         runCatching { windowManager.removeView(cursorView) }
+        pillView?.let { runCatching { windowManager.removeView(it) } }
+        reviewView?.let { runCatching { windowManager.removeView(it) } }
+        pillView = null
+        reviewView = null
         windowsAdded = false
     }
 
@@ -282,6 +315,12 @@ class FloatingAssistantService : Service() {
             })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
+                addView(panelButton("Demo sequence") { playDemoSequence() })
+                addView(panelButton("Freehand draw") { playDemoCursor(CursorPrimitive.FREEHAND_DRAW) })
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(panelButton("Control pill") { togglePill() })
                 addView(panelButton("Test cursor (demo)") { playDemoCursor(CursorPrimitive.TAP_PULSE) })
                 addView(panelButton("Stop") {
                     surface = OverlayStateMachine.transition(surface, OverlayEvent.STOP)
@@ -443,22 +482,275 @@ class FloatingAssistantService : Service() {
     }
 
     private fun playDemoCursor(primitive: CursorPrimitive) {
+        if (!demoAllowed()) return
+        // Demo only: labelled in the UI and on the overlay itself. This is
+        // not an automation action and touches nothing in other apps.
+        cursorView?.play(primitive, settings.reducedMotion)
+    }
+
+    // ---- agent hooks, control pill, review card ---------------------------
+
+    private fun registerAgentHooks() {
+        AgentRunner.visualiseHook = { primitive, target, label ->
+            handler.post {
+                ensureWindows()
+                cursorView?.play(primitive, settings.reducedMotion, target, label, demo = false)
+            }
+        }
+        AgentRunner.captionHook = { text ->
+            handler.post {
+                if (windowsAdded) cursorView?.setCaption(text)
+            }
+        }
+        AgentRunner.pillHook = { show ->
+            handler.post { if (show) showPill() }
+        }
+        AgentRunner.reviewHook = { summary, deferred ->
+            handler.post { showReviewCard(summary, deferred) }
+        }
+    }
+
+    private fun playDemoSequence() {
+        if (!demoAllowed()) return
+        showPill()
+        cursorView?.onDemoFinished = { /* pill stays for the owner */ }
+        cursorView?.playDemoSequence(settings.reducedMotion)
+    }
+
+    private fun demoAllowed(): Boolean {
+        if (!OverlayPermission.canDraw(this)) {
+            Toast.makeText(this, "Overlay permission is not granted.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        ensureWindows()
+        if (!settings.cursorEnabled) {
+            Toast.makeText(this, "Cursor is disabled in LETSDIVE Settings.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (settings.floatingPaused) {
+            Toast.makeText(this, "LETSDIVE is paused. Resume to run the demo.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        return true
+    }
+
+    private fun buildPill() {
+        val input = EditText(this).apply {
+            hint = "Ask LETSDIVE…"
+            setHintTextColor(Color.rgb(0x9F, 0xB6, 0xC0))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            background = null
+            contentDescription = "Task for LETSDIVE"
+            setOnEditorActionListener { view, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    val text = view.text.toString().trim()
+                    if (text.isNotEmpty()) {
+                        view.text = ""
+                        AgentRunner.start(this@FloatingAssistantService, text)
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        pillMicButton = pillButton("Mic", Color.rgb(0x24, 0x3B, 0x47)) {
+            pillState = pillState.toggleMic()
+            cursorView?.setCaption(
+                if (pillState.micOptedIn) {
+                    "Voice is optional and not in this build yet — typing works fully, silently."
+                } else {
+                    "Mic off. Silent mode: type your task."
+                },
+            )
+            updatePillButtons()
+        }
+        pillPauseButton = pillButton("Pause", Color.rgb(0x24, 0x3B, 0x47)) {
+            if (AgentRunner.status.value.running) {
+                if (pillState.paused) AgentRunner.resume() else AgentRunner.pause()
+                pillState = pillState.togglePause()
+            } else {
+                scope.launch { settingsRepository.setFloatingPaused(!settings.floatingPaused) }
+            }
+            updatePillButtons()
+        }
+        val stopButton = pillButton("Stop", Color.rgb(0xB3, 0x26, 0x1E)) {
+            AgentRunner.stop()
+            cursorView?.setCaption("Stopping…")
+        }
+        val dragHandle = TextView(this).apply {
+            text = "≡"
+            textSize = 18f
+            setTextColor(Color.rgb(0x9F, 0xB6, 0xC0))
+            contentDescription = "Drag to move the control pill"
+            setPadding(dp(8), dp(10), dp(4), dp(10))
+            setOnTouchListener(PillDragListener())
+        }
+        pillView = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.argb(242, 0x10, 0x22, 0x2B))
+                setStroke(dp(1), Color.rgb(0x2E, 0x46, 0x53))
+            }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            addView(dragHandle)
+            addView(pillMicButton)
+            addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(pillPauseButton)
+            addView(stopButton)
+            visibility = View.GONE
+        }
+        val (screenW, _) = screenSize()
+        pillParams = WindowManager.LayoutParams(
+            screenW - dp(24), WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(20)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        windowManager.addView(pillView, pillParams)
+    }
+
+    private fun pillButton(label: String, bg: Int, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            minHeight = dp(44)
+            minWidth = dp(56)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(bg)
+            }
+            contentDescription = label
+            setOnClickListener { onClick() }
+        }
+
+    private fun updatePillButtons() {
+        pillMicButton?.text = if (pillState.micOptedIn) "Mic on" else "Mic"
+        pillPauseButton?.text = if (pillState.paused) "Resume" else "Pause"
+    }
+
+    private fun showPill() {
+        ensureWindows()
+        pillState = pillState.show()
+        pillView?.visibility = View.VISIBLE
+        if (!AgentRunner.status.value.running) {
+            cursorView?.setCaption("How can I help?")
+        }
+    }
+
+    private fun togglePill() {
         if (!OverlayPermission.canDraw(this)) {
             Toast.makeText(this, "Overlay permission is not granted.", Toast.LENGTH_SHORT).show()
             return
         }
         ensureWindows()
-        if (!settings.cursorEnabled) {
-            Toast.makeText(this, "Cursor is disabled in LETSDIVE Settings.", Toast.LENGTH_SHORT).show()
-            return
+        if (pillState.visible) {
+            pillState = pillState.hide()
+            pillView?.visibility = View.GONE
+            cursorView?.setCaption(null)
+        } else {
+            showPill()
         }
-        if (settings.floatingPaused) {
-            Toast.makeText(this, "LETSDIVE is paused. Resume to run the cursor demo.", Toast.LENGTH_SHORT).show()
-            return
+    }
+
+    private inner class PillDragListener : View.OnTouchListener {
+        private var downY = 0f
+        private var startY = 0
+        override fun onTouch(view: View, event: MotionEvent): Boolean {
+            val params = pillParams ?: return false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = event.rawY
+                    startY = params.y
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    // Gravity is BOTTOM: dragging up increases y offset.
+                    params.y = (startY + (downY - event.rawY).toInt())
+                        .coerceIn(dp(8), screenSize().second / 2)
+                    runCatching { windowManager.updateViewLayout(pillView, params) }
+                    return true
+                }
+            }
+            return false
         }
-        // Demo only: labelled in the UI and on the overlay itself. This is
-        // not an automation action and touches nothing in other apps.
-        cursorView?.play(primitive, settings.reducedMotion)
+    }
+
+    /** Exact-content review card: Approve / Edit / Stop. */
+    private fun showReviewCard(summary: String, deferred: CompletableDeferred<ReviewDecision>) {
+        ensureWindows()
+        reviewView?.let { runCatching { windowManager.removeView(it) } }
+        val editField = EditText(this).apply {
+            hint = "Edited text"
+            setTextColor(INK)
+            textSize = 15f
+            visibility = View.GONE
+            contentDescription = "Edit the exact text before approving"
+        }
+        fun finish(decision: ReviewDecision) {
+            reviewView?.let { runCatching { windowManager.removeView(it) } }
+            reviewView = null
+            if (!deferred.isCompleted) deferred.complete(decision)
+        }
+        reviewView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.rgb(0xF7, 0xF5, 0xF0))
+                setStroke(dp(1), Color.rgb(0xD8, 0xD2, 0xC6))
+            }
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            addView(TextView(context).apply {
+                text = "Review before this goes out"
+                textSize = 17f
+                setTextColor(INK)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            addView(TextView(context).apply {
+                text = summary
+                textSize = 14f
+                setTextColor(INK)
+                setPadding(0, dp(8), 0, dp(8))
+            })
+            addView(editField)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(panelButton("Approve") { finish(ReviewDecision.Approved) })
+                addView(panelButton("Edit") {
+                    if (editField.visibility == View.GONE) {
+                        editField.visibility = View.VISIBLE
+                    } else {
+                        val edited = editField.text.toString().trim()
+                        if (edited.isNotEmpty()) finish(ReviewDecision.Edited(edited))
+                    }
+                })
+                addView(panelButton("Stop") { finish(ReviewDecision.Stopped) })
+            })
+        }
+        val params = WindowManager.LayoutParams(
+            dp(320), WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.CENTER
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        windowManager.addView(reviewView, params)
     }
 
     private fun openApp() {
@@ -611,6 +903,8 @@ class FloatingAssistantService : Service() {
         const val ACTION_RESUME = "app.letsdive.action.RESUME_FLOATING"
         const val ACTION_STOP = "app.letsdive.action.STOP_FLOATING"
         const val ACTION_DEMO_CURSOR = "app.letsdive.action.DEMO_CURSOR"
+        const val ACTION_DEMO_SEQUENCE = "app.letsdive.action.DEMO_SEQUENCE"
+        const val ACTION_TOGGLE_PILL = "app.letsdive.action.TOGGLE_PILL"
         const val EXTRA_PRIMITIVE = "primitive"
 
         @Volatile
@@ -626,6 +920,22 @@ class FloatingAssistantService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, FloatingAssistantService::class.java))
+        }
+
+        fun demoSequence(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, FloatingAssistantService::class.java)
+                    .setAction(ACTION_DEMO_SEQUENCE),
+            )
+        }
+
+        fun togglePill(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, FloatingAssistantService::class.java)
+                    .setAction(ACTION_TOGGLE_PILL),
+            )
         }
 
         fun demoCursor(context: Context, primitive: CursorPrimitive) {

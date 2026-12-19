@@ -8,25 +8,27 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: Phase 4 (Screen observation + low-latency engine).**
-This build contains the Phase 0/1 shell and Phase 2 floating icon/cursor,
-plus: a minimally-configured Accessibility service (owner-enabled in
-Android Settings after an in-app disclosure; password fields never read
-or acted on), semantic screen snapshots with honest capability detection,
-an automation engine enforcing risk gating (medium confirms, high is
-manual-only by default), ambiguity refusal, idempotency and
-postcondition verification, a redacted Room action journal that survives
-restart, a Full Autopilot readiness checklist with live states, a
-read-only screen inspect view, and a controlled self-test that automates
-only LETSDIVE's own screen, plus Phase 4: per-session consented
-MediaProjection capture (frames stay on-device, in memory by default),
-adaptive sampling with zero idle rate, accessibility-first/vision-fallback
-routing, a validated screen-pattern cache, and real latency diagnostics.
-Cross-app automation and device capture are **not yet device-proven** —
-run steps 6-7 below before trusting them in ordinary apps. AI providers
-and the Project Worker loop are Phases 5-7. There is still no INTERNET
-permission and the app makes no network calls. See
-`docs/ANDROID_PERMISSIONS.md`.
+**Current state: 0.6.0-agent (Phase 5 providers + owner-feedback UX +
+end-to-end agent loop).** On top of the Phase 0-4 foundation (shell,
+floating icon, Accessibility automation engine, consented capture):
+provider registry with one verified-free route (OpenRouter
+`openrouter/free`, published 20 RPM / 50 RPD, no card; Gemini/Groq
+UNKNOWN and disabled until quotas verify — `docs/PROVIDER_REGISTRY.md`),
+Zero-Spend firewall pre-flight on every request with a Room quota
+ledger (local estimate, configurable cap + reserve, safe pause, no paid
+fallback in code), Keystore-encrypted API-key storage with masked
+in-app entry, travelling white pointer cursor with captions, annotation
+and freehand drawing, bottom control pill (mic opt-in, text input,
+pause, red stop), redesigned first-launch permission setup (shown
+once), Settings performance fixes, and the full agent loop
+(observe -> model JSON action -> cursor/highlight/caption -> execute ->
+re-observe; step limit, loop/stall detection, review card only for
+send/post/submit/payment/delete — `docs/AGENT_PROTOCOL.md`).
+INTERNET permission is now used only for owner-keyed HTTPS calls to
+pinned official provider hosts; cleartext is disabled and capture
+frames are never uploaded. Live provider call, cross-app agent tasks
+and device re-test are **NOT RUN** yet — they need the owner's free key
+(step 8) and the Realme 15T checks below.
 
 ## Repository
 
@@ -61,7 +63,9 @@ snapshot push, regenerate it once with any local Gradle
 2. Verify its SHA-256 against `apk-sha256.txt` in the same artifact.
 3. Transfer the APK to the phone and install it (Android will ask to allow
    installs from that source; this is a debug build, not a store release).
-4. First launch shows onboarding. No permissions are requested. Create a
+4. First launch shows the one-time setup with real permission cards
+   (grant or skip; it must not reappear on later launches, and text must
+   be readable in light and dark). Create a
    task from Home, attach a file if you like, then force-stop and reopen
    the app — the task must still be there (Room persistence check).
 5. Phase 2 checks: Settings → Floating assistant → enable "Show floating
@@ -106,6 +110,22 @@ snapshot push, regenerate it once with any local Gradle
    version. Note: Android may show its own capture indicators; LETSDIVE
    must never capture without the consent dialog appearing first.
 
+8. Phase 5 + agent checks: get a free OpenRouter key from
+   https://openrouter.ai/keys (no card for free models), then in
+   LETSDIVE Settings → Provider Center paste it (never into chat), Save
+   key, Run connection test — it must report success with latency, or an
+   honest classified failure. Check the local quota ledger counts the
+   request. Then Settings → Floating assistant → Demo sequence: cursor
+   must travel between targets with captions, highlight, annotation,
+   freehand check-mark and the control pill visible; Stop/Pause on the
+   pill must respond. Finally give a real task from Home ("Run agent")
+   or the pill, e.g. "Open Settings and turn on airplane mode" is
+   high-risk — prefer "Open the Clock app and show alarms": watch the
+   cursor travel, captions update, and the run end with Done or an
+   honest stop. Try a send task and confirm the review card shows the
+   exact text before anything is sent; decline it and confirm nothing
+   was sent. Report results + Android version.
+
 ## Documentation
 
 - `PROJECT_RULES.md` — non-negotiable engineering and safety rules.
@@ -117,5 +137,7 @@ snapshot push, regenerate it once with any local Gradle
 - `docs/IMPLEMENTATION_STATUS.md` — done / in progress / blocked, with evidence.
 - `docs/REPOSITORY_RECONNAISSANCE.md` — Step A findings.
 - `docs/ANDROID_PERMISSIONS.md` — every permission, why, and how to revoke it.
+- `docs/PROVIDER_REGISTRY.md` — verified-free provider research + sources.
+- `docs/AGENT_PROTOCOL.md` — agent loop + JSON action protocol.
 - `docs/REFERENCE_REPOS.md` — Freedive/CellClaw Step D decision (clean-room).
 - `CHANGELOG.md` — owner-visible changes.

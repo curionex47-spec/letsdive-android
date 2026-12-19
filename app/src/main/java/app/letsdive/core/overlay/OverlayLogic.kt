@@ -108,16 +108,17 @@ object OverlayStateMachine {
 
 /** Cursor/annotation primitives (spec §2.9F). Demo-driven in Phase 2. */
 enum class CursorPrimitive {
-    TAP_PULSE, SWIPE_TRAIL, LONG_PRESS_RING, TARGET_HIGHLIGHT, ANNOTATION;
+    TAP_PULSE, SWIPE_TRAIL, LONG_PRESS_RING, TARGET_HIGHLIGHT, ANNOTATION, FREEHAND_DRAW;
 
     /** Total visible lifetime; reduced motion shortens to a brief static cue. */
     fun durationMillis(reducedMotion: Boolean): Long = when {
         reducedMotion -> 350L
-        this == TAP_PULSE -> 450L
+        this == TAP_PULSE -> 900L // travel + hover + press + ripple
         this == SWIPE_TRAIL -> 650L
         this == LONG_PRESS_RING -> 800L
         this == TARGET_HIGHLIGHT -> 900L
-        else -> 1_200L // ANNOTATION: long enough to read, then gone
+        this == FREEHAND_DRAW -> 1_600L
+        else -> 1_600L // ANNOTATION: travel + draw-on + read, then gone
     }
 }
 

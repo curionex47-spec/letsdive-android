@@ -27,8 +27,10 @@ import kotlinx.coroutines.launch
  * semantic UI tree (labels, text, bounds, focus) of the foreground app
  * and perform taps/long-presses/swipes/scrolls/text entry that its risk
  * policy allows. Password field contents are never read, stored or
- * journalled, and password fields are never acted on. Nothing leaves the
- * device: this build has no INTERNET permission. The owner can disable
+ * journalled, and password fields are never acted on. Semantic screen
+ * summaries are sent to the owner's chosen verified-free provider only
+ * while an agent task runs (Phase 5+); capture frames are never uploaded.
+ * The owner can disable
  * the service in Android Settings at any time; the app detects that live
  * and stops automating.
  *

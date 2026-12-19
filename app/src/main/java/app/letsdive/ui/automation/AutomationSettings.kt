@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -42,7 +41,6 @@ import app.letsdive.ui.designsystem.DiveColors
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.SectionTitle
 import app.letsdive.ui.designsystem.StateRow
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,7 +48,7 @@ import java.util.Locale
 /**
  * Full Autopilot readiness + Accessibility automation settings
  * (Prompt Phase 3, spec §4.2-§4.3). Every state shown is checked live
- * against Android (on resume and every 2 s while visible); nothing is
+ * against Android on resume; nothing is
  * cached or faked. Education precedes the Android Settings handoff, and
  * denial/revocation leaves the rest of LETSDIVE fully usable.
  */
@@ -85,12 +83,8 @@ fun AutomationSettings(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(2_000)
-            refresh()
-        }
-    }
+    // No polling: state refreshes on resume (returning from Android
+    // Settings) only. A 2 s poll caused visible Settings lag on device.
 
     val connected by AccessibilityBridge.connected.collectAsState()
     val latest by AccessibilityBridge.latestSnapshot.collectAsState()

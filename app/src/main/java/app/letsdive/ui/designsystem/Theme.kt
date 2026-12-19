@@ -3,7 +3,10 @@ package app.letsdive.ui.designsystem
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -134,7 +137,15 @@ fun LetsdiveTheme(
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,
             typography = DiveTypography,
-            content = content,
-        )
+        ) {
+            // Root Surface: correct background + content color in both
+            // themes on every screen (fixes dark-on-dark onboarding).
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.fillMaxSize(),
+                content = content,
+            )
+        }
     }
 }

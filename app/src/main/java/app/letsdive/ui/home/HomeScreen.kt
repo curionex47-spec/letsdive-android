@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ fun HomeScreen(
     silentMode: Boolean,
     onCreateTask: (title: String, objective: String, attachments: List<AttachmentRef>) -> Unit,
     onOpenTask: (Long) -> Unit,
+    onRunAgent: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var objective by remember { mutableStateOf("") }
@@ -122,8 +124,8 @@ fun HomeScreen(
         Text("What should be done?", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(DiveSpacing.sm))
         Text(
-            "Describe the outcome once. The task is saved on this phone immediately; " +
-                "execution arrives with the automation phases.",
+            "Describe the outcome once. Run it now with the agent (cursor, " +
+                "captions and control pill over other apps), or save it for later.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -185,21 +187,36 @@ fun HomeScreen(
                 Text("Attach", Modifier.padding(start = DiveSpacing.xs))
             }
             Spacer(Modifier.weight(1f))
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    val text = objective.trim()
+                    if (text.isEmpty()) {
+                        formError = "Describe the outcome first — one sentence is enough."
+                    } else {
+                        onCreateTask(text.lineSequence().first().take(80), text, attachments)
+                        objective = ""
+                        attachments = emptyList()
+                    }
+                },
+            ) { Text("Save") }
+            Spacer(Modifier.size(DiveSpacing.sm))
             Button(
                 onClick = {
                     val text = objective.trim()
                     if (text.isEmpty()) {
                         formError = "Describe the outcome first — one sentence is enough."
                     } else {
-                        val title = text.lineSequence().first().take(80)
-                        onCreateTask(title, text, attachments)
+                        onCreateTask(text.lineSequence().first().take(80), text, attachments)
+                        onRunAgent(text)
                         objective = ""
                         attachments = emptyList()
                     }
                 },
-            ) { Text("Save task") }
+                modifier = Modifier.semantics { contentDescription = "Run task with agent now" },
+            ) { Text("Run agent") }
         }
 
+        AgentStatusCard()
         SectionTitle("Recent tasks")
         if (tasks.isEmpty()) {
             EmptyState(
@@ -254,4 +271,51 @@ fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
     else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+
+@Composable
+private fun AgentStatusCard() {
+    val status by app.letsdive.agent.AgentRunner.status
+        .collectAsState(initial = app.letsdive.agent.AgentRunner.Status())
+    val context = LocalContext.current
+    val settings by remember {
+        app.letsdive.data.SettingsRepository(context).settings
+    }.collectAsState(initial = null)
+    val hasKey = settings?.let {
+        app.letsdive.agent.AgentRunner.hasKey(context, it)
+    }
+    SectionTitle("Agent")
+    app.letsdive.ui.designsystem.StateRow(
+        dotColor = when {
+            status.running -> app.letsdive.ui.designsystem.DiveColors.Teal
+            hasKey == false -> app.letsdive.ui.designsystem.DiveColors.Amber
+            else -> app.letsdive.ui.designsystem.DiveColors.Green
+        },
+        label = when {
+            status.running -> "Working: ${status.message}"
+            hasKey == false -> "Add your free key to run live tasks"
+            else -> "Ready — give me an assignment"
+        },
+        detail = when {
+            status.running -> "Pause or stop any time from the floating pill or notification."
+            hasKey == false ->
+                "Settings → Provider Center: paste your own free OpenRouter key " +
+                    "(never into chat). Demo sequence in Settings works without a key."
+            else -> status.message
+        },
+    )
+    if (status.running) {
+        Row {
+            androidx.compose.material3.OutlinedButton(
+                onClick = { app.letsdive.agent.AgentRunner.pause() },
+            ) { Text("Pause") }
+            Spacer(Modifier.size(DiveSpacing.sm))
+            androidx.compose.material3.OutlinedButton(
+                onClick = { app.letsdive.agent.AgentRunner.resume() },
+            ) { Text("Resume") }
+            Spacer(Modifier.size(DiveSpacing.sm))
+            Button(onClick = { app.letsdive.agent.AgentRunner.stop() }) { Text("Stop") }
+        }
+    }
 }

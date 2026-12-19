@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Phase 4 manifest. Every permission/service below is justified in
-  docs/ANDROID_PERMISSIONS.md. Still NO INTERNET: frames stay on-device.
+  Phase 5 manifest. Every permission/service below is justified in
+  docs/ANDROID_PERMISSIONS.md. INTERNET is used only for owner-keyed
+  provider calls to pinned official hosts (Phase 5); capture frames and
+  screen content are never uploaded.
   MediaProjection capture exists only inside a per-session owner-consented
   foreground service (Phase 4). The
   Accessibility service is owner-enabled in Android Settings only.
@@ -18,6 +20,18 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Required type permission for mediaProjection FGS (Android 14+ / targetSdk 36). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Phase 5: HTTPS calls to pinned official provider hosts only, with the
+         owner's own free API key, behind the Zero-Spend Firewall. Cleartext
+         is disabled app-wide via networkSecurityConfig. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Lets the agent resolve "open <app label>" to installed launcher apps. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".LetsdiveApplication"
@@ -28,6 +42,8 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.Letsdive">
         <activity
             android:name=".MainActivity"

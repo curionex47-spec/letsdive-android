@@ -29,6 +29,7 @@ import app.letsdive.ui.home.HomeScreen
 import app.letsdive.ui.automation.SelfTestScreen
 import app.letsdive.ui.observation.ObservationScreen
 import app.letsdive.ui.onboarding.OnboardingScreen
+import app.letsdive.ui.providers.ProviderCenterScreen
 import app.letsdive.ui.settings.SettingsScreen
 import app.letsdive.ui.tasks.TaskDetailScreen
 import app.letsdive.ui.tasks.TasksScreen
@@ -46,7 +47,7 @@ private enum class Destination(val label: String, val icon: ImageVector) {
  */
 @Composable
 fun AppShell(
-    settings: AppSettings,
+    settings: AppSettings?,
     tasks: List<TaskItem>?,
     onFinishOnboarding: () -> Unit,
     onCreateTask: (String, String, List<AttachmentRef>) -> Unit,
@@ -61,16 +62,29 @@ fun AppShell(
     onIconSizeDp: (Int) -> Unit,
     onIconOpacity: (Float) -> Unit,
     onCursorEnabled: (Boolean) -> Unit,
+    onRunAgent: (String) -> Unit = {},
 ) {
-    if (!settings.onboardingComplete) {
-        OnboardingScreen(onFinish = onFinishOnboarding)
-        return
+    when (app.letsdive.core.onboarding.OnboardingGate.destination(
+        settingsLoaded = settings != null,
+        onboardingComplete = settings?.onboardingComplete ?: false,
+    )) {
+        app.letsdive.core.onboarding.OnboardingGate.Destination.LOADING -> {
+            app.letsdive.ui.designsystem.LoadingState(label = "Loading LETSDIVE…")
+            return
+        }
+        app.letsdive.core.onboarding.OnboardingGate.Destination.ONBOARDING -> {
+            OnboardingScreen(onFinish = onFinishOnboarding)
+            return
+        }
+        app.letsdive.core.onboarding.OnboardingGate.Destination.HOME -> Unit
     }
+    val settings = settings!!
 
     var destination by remember { mutableStateOf(Destination.HOME) }
     var openTaskId by remember { mutableStateOf<Long?>(null) }
     var showSelfTest by remember { mutableStateOf(false) }
     var showObservation by remember { mutableStateOf(false) }
+    var showProviders by remember { mutableStateOf(false) }
     val motion = LocalMotionTokens.current
 
     Scaffold(
@@ -79,7 +93,7 @@ fun AppShell(
                 Destination.entries.forEach { dest ->
                     NavigationBarItem(
                         selected = destination == dest && openTaskId == null,
-                        onClick = { destination = dest; openTaskId = null; showSelfTest = false; showObservation = false },
+                        onClick = { destination = dest; openTaskId = null; showSelfTest = false; showObservation = false; showProviders = false },
                         icon = { Icon(dest.icon, contentDescription = dest.label) },
                         label = { Text(dest.label) },
                     )
@@ -89,7 +103,13 @@ fun AppShell(
     ) { padding ->
         val contentModifier = Modifier.padding(padding)
         val taskId = openTaskId
-        if (showObservation) {
+        if (showProviders) {
+            ProviderCenterScreen(
+                settings = settings,
+                onBack = { showProviders = false },
+                modifier = contentModifier,
+            )
+        } else if (showObservation) {
             ObservationScreen(
                 onBack = { showObservation = false },
                 modifier = contentModifier,
@@ -125,6 +145,7 @@ fun AppShell(
                             destination = Destination.TASKS
                         },
                         onOpenTask = { openTaskId = it },
+                        onRunAgent = onRunAgent,
                         modifier = contentModifier,
                     )
                     Destination.TASKS -> TasksScreen(
@@ -146,6 +167,7 @@ fun AppShell(
                         onCursorEnabled = onCursorEnabled,
                         onOpenSelfTest = { showSelfTest = true },
                         onOpenObservation = { showObservation = true },
+                        onOpenProviders = { showProviders = true },
                         modifier = contentModifier,
                     )
                 }

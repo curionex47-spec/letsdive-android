@@ -165,7 +165,7 @@ single VirtualDisplay + ImageReader (2 images), resize handling,
 `onStop` ⇒ EXPIRED with fresh consent required, ongoing notification
 with Stop. Frames are in-memory only; idle/over-rate frames are dropped
 unread. Saving one frame is explicit, app-private, password-guarded and
-deletable. No INTERNET permission: nothing can be uploaded.
+deletable. Frames are never uploaded to any provider.
 
 Metrics (`time_to_first_local_feedback`, `observation_latency`,
 `capture_cost`, `action_dispatch_verify`, `screenshot_count`) are
@@ -177,10 +177,30 @@ offline toolchain and it would bundle a model into the APK, so it is
 **not added and not faked** — `OcrPort`/`UnavailableOcr` is the seam,
 labelled NOT RUN in-app.
 
+## Providers + agent loop (Phase 5 / 0.6.0-agent)
+
+`core/provider` (pure, tested): typed registry with verified pricing
+states, capability/privacy/health routing over the Zero-Spend Firewall,
+quota math, error classification, redaction, AES-GCM secret crypto,
+hand-rolled OpenAI-compatible JSON (no new dependency). `provider/`
+executes: pinned-host HttpURLConnection adapter (no redirects with
+auth, transient-only bounded retry, 429 cooldown) and ProviderService
+orchestration (router -> key -> firewall pre-flight with fresh ledger
+count -> call -> ledger/health record; no paid fallback path exists).
+Keys: Keystore AES-GCM, ciphertext in noBackupFilesDir.
+
+`core/agent` (pure, tested): JSON action protocol + confirmation
+policy + loop orchestration over model/device/review ports (step limit,
+loop/stall detection, repair-once). `agent/AgentRunner` wires the
+provider model, Accessibility executor via AutomationEngine, overlay
+visualisation/captions/pill/review card. `core/overlay/CursorMotion`
+holds travel easing, freehand smoothing/resampling/taper, caption/pill
+state, demo sequence; `core/onboarding` the show-once gate.
+
 ## Phase boundaries (what is NOT here)
 
-No provider adapter, network stack or analytics SDK exists in this
-build. Vision fallback produces local frames only — no model sees them
-yet (Phase 5). App adapters and the Project Worker loop arrive in
-Phases 5-7. Device capture behaviour is NOT RUN until the owner pass
+No analytics SDK. Vision frames are not uploaded (verified-free route
+is text-only); OCR remains NOT RUN. LETSDIVE_HOME/memory (Phase 6) and
+Project Worker (Phase 7) are not built. Streaming provider responses
+NOT RUN. Device behaviour is NOT RUN until the owner pass
 (README step 7).

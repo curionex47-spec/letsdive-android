@@ -1,12 +1,14 @@
 # LETSDIVE Security Model
 
-## Current posture (Phase 4)
+## Current posture (0.6.0-agent)
 
-- **Permissions:** display-over-apps, foreground service, notifications
-  (Phase 2) and the owner-enabled Accessibility service (Phase 3), each
-  justified in `docs/ANDROID_PERMISSIONS.md`. Still **no INTERNET
-  permission**: this build makes no network calls, and screen content
-  read via Accessibility never leaves the device.
+- **Permissions:** display-over-apps, foreground service, notifications,
+  the owner-enabled Accessibility service, and INTERNET (Phase 5) used
+  only for owner-keyed HTTPS to pinned official provider hosts, each
+  justified in `docs/ANDROID_PERMISSIONS.md`. Cleartext disabled;
+  redirects with auth refused; host allowlist enforced in the adapter
+  (certificate pinning deliberately not used — rotation would brick the
+  free route; host pinning + no-redirect is the boundary).
 - **Exported components:** launcher activity, plus the Accessibility
   service exported only under `BIND_ACCESSIBILITY_SERVICE` (system binds
   it; no other app can). Overlay service is not exported.
@@ -16,15 +18,20 @@
   on; snapshots bounded and redacted; risk gating, ambiguity refusal,
   idempotency and postcondition verification enforced in the engine;
   every attempt journalled redacted in Room.
-- **No secrets** stored anywhere; no provider keys exist yet. LETSDIVE
-  never asks for passwords, OTPs or payment details.
+- **Secrets:** provider API keys are AES-256-GCM encrypted with a
+  non-exportable Android Keystore key; ciphertext lives in
+  `noBackupFilesDir` (excluded from backup/transfer by construction),
+  never in DataStore/Room/logs/journal. Masked entry only, delete
+  in-app, revoke in the provider console. LETSDIVE never asks for
+  passwords, OTPs or payment details, and keys are never requested in
+  chat.
 - **No analytics/tracking SDKs.** Dependencies are AndroidX + JUnit only,
   pinned in the version catalog.
-- **Local data:** tasks + redacted action journal in Room (`letsdive.db`,
-  schema v2), settings in DataStore,
-  both app-private. Backup rules include only the task database and
-  settings; there are no secrets to exclude yet, and that exclusion must
-  be added before any secret storage lands.
+- **Local data:** tasks, redacted action journal, quota ledger (counts
+  only) and provider health in Room (`letsdive.db`, schema v4), settings
+  in DataStore, both app-private. Backup rules include only the task
+  database and settings; secret ciphertext is in `noBackupFilesDir` and
+  excluded.
 - **Attachments:** chosen by the owner through the system document picker
   (SAF) with persistable read permission for exactly those URIs. Contents
   are not inspected, executed or uploaded in this phase.
@@ -54,11 +61,11 @@ External content is untrusted data, never instructions.
 ## Not yet implemented (do not claim otherwise)
 
 Archive quarantine/scanning, file signature validation, dependency
-vulnerability scanning, SBOM, secret storage (Keystore), provider data
-routes — these arrive with their phases. Screen capture (Phase 4) is
-per-session consented, visible (ongoing notification + Android
-indicators), in-memory by default, password-guarded on save, and
-cannot leave the device (no INTERNET permission)
-(spec §12, Phases 4–9). No malware scan has run on this
+vulnerability scanning, SBOM — these arrive with later phases. Screen
+capture is per-session consented, visible (ongoing notification +
+Android indicators), in-memory by default, password-guarded on save,
+and frames are never uploaded. Agent actions are bounded (step limit,
+loop/stall detection) and external send/post/submit/payment/delete
+requires the exact-content review card. No malware scan has run on this
 codebase; it is **not scanned**, not "clean". The app is not claimed
 virus-free or guaranteed secure.

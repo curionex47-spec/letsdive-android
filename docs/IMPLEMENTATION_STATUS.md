@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (Phase 4 milestone, local staging build; Phase 3 pushed at `32ff2a8` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (0.6.0-agent milestone, local staging build; Phase 4 pushed at `72f7dd9` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -25,13 +25,63 @@ Last updated: 2026-12-19 (Phase 4 milestone, local staging build; Phase 3 pushed
 | Floating icon + cursor overlay | part of Phase 1 | Phase 2 | **Done in staging (this build); device test NOT RUN** |
 | Accessibility automation | Phase 2 | Phase 3 | **Done in staging (this build); device test NOT RUN** |
 | Screen observation | later | Phase 4 | **Done in staging (this build); device capture NOT RUN** |
-| Providers + Zero-Spend enforcement | later | Phase 5 | Policy logic + tests only; no provider |
+| Providers + Zero-Spend enforcement | later | Phase 5 | **Done in staging (0.6.0-agent); live call NOT RUN (owner key)** |
+| Agent loop (owner directive, ahead of Project Worker) | later | Phase 7-adjacent | **Done in staging; device cross-app NOT RUN** |
 | LETSDIVE_HOME / memory | later | Phase 6 | Room/DataStore foundation only |
 | Project Worker | later | Phase 7 | State machine + tests only |
 
 Execution order follows the prompt (brand/shell first, overlay next),
 which satisfies both documents. Phase 2 completes Roadmap Phase 1;
 Phase 3 is Roadmap Phase 2.
+
+## Done in 0.6.0-agent (2026-12-19, staging, not yet pushed)
+
+Phase 5 providers + owner device-feedback UX + reference-video targets +
+full agent loop (owner directive override). Details: CHANGELOG
+0.6.0-agent, docs/PROVIDER_REGISTRY.md, docs/AGENT_PROTOCOL.md.
+
+- Provider research (official sources, 2026-12-19): OpenRouter
+  `openrouter/free` VERIFIED_FREE (20 RPM / 50 RPD, no card for `:free`);
+  Gemini free tier exists but exact quota unpublished => UNKNOWN
+  disabled; Groq free tier exists but official table fetched was
+  Developer-plan => UNKNOWN disabled. No quotas invented.
+- Registry/routing/firewall/quota ledger (Room v4, MIGRATION_3_4),
+  Keystore AES-GCM key storage in noBackupFilesDir, real
+  OpenAI-compatible adapter (pinned host, no auth redirects, timeouts,
+  transient-only retry, 429 cooldown), Provider Center UI, INTERNET +
+  cleartext off. Streaming NOT RUN.
+- Cursor: white pointer travels/hover/press-dip over ripple; annotation
+  draw-on + glow + arrow + label chip; freehand primitive + drawPath
+  API; caption bubble; teal highlight draw-on; bottom control pill
+  (mic opt-in, text input, pause, red stop, draggable); labelled demo
+  sequence. Clean-room, LETSDIVE identity.
+- Onboarding redesigned: contrast fixed light+dark (root Surface),
+  real permission cards launching Android flows, live resume refresh,
+  progress, skip, shown once (gate unit-tested; launch flash fixed).
+- Settings lag: LazyColumn sections, 2 s accessibility poll removed
+  (resume-only), slider persistence debounced to drag-finish
+  (floating icon, provider cap/reserve). No FPS claimed — not measured.
+- Agent loop: Home + pill intake; observe -> model JSON action ->
+  validate/repair-once -> cursor/caption -> AutomationEngine execute ->
+  re-observe; step limit default 30; loop/stall detection;
+  pause/resume/stop (pill/notification/Home); review card
+  Approve/Edit/Stop only for send/post/submit/payment/delete;
+  no-key honest state, demo still available.
+
+### Evidence (local staging, 2026-12-19)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Compile (debug + unit test) | PASS | Gradle offline in-process build |
+| Unit tests | PASS | 106 tests via JUnitCore (Gradle test executor BLOCKED in sandbox; CI runs testDebugUnitTest). New: provider 19, agent loop/protocol 10, cursor/freehand/onboarding 6 |
+| Lint | PASS | 0 errors, 9 warnings (1 pre-existing ObsoleteSdkInt; rest minor) |
+| assembleDebug | PASS | APK 12,846,302 bytes, SHA-256 df36a2a1d48fd687826f4a1e8b21c254062650600b0e4265471cc401a6284397 |
+| APK metadata/permissions | PASS | aapt2: app.letsdive vc6 0.6.0-agent min26 target36; permissions prior set + INTERNET + AndroidX signature |
+| Live provider call | NOT RUN | No owner key (never requested in chat) |
+| Device re-test (cursor/pill/onboarding/agent, Realme 15T) | NOT RUN | README step 8 procedure |
+| Room migration v3->v4 on device | NOT RUN | Additive migration, compile-verified only |
+| GitHub Actions | NOT RUN | Workflow push still blocked (App lacks workflows permission) |
+
 
 ## Done in Phase 4 (2026-12-19, staging, not yet pushed)
 

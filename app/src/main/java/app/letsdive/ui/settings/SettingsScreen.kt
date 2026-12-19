@@ -1,15 +1,14 @@
 package app.letsdive.ui.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -17,6 +16,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,12 +53,15 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onOpenSelfTest: () -> Unit = {},
     onOpenObservation: () -> Unit = {},
+    onOpenProviders: () -> Unit = {},
 ) {
     var confirmZeroSpendOff by remember { mutableStateOf(false) }
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    // LazyColumn: only visible sections compose (Settings lag fix).
+    LazyColumn(
+        modifier = modifier.fillMaxSize()
             .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg),
     ) {
+      item {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
 
         SectionTitle("Appearance")
@@ -85,6 +88,8 @@ fun SettingsScreen(
             onCheckedChange = onReducedMotion,
         )
 
+      }
+      item {
         SectionTitle("Zero-Spend")
         SwitchRow(
             title = "Zero-Spend Firewall",
@@ -107,6 +112,8 @@ fun SettingsScreen(
             onCheckedChange = onSilentMode,
         )
 
+      }
+      item {
         FloatingSettings(
             settings = settings,
             onFloatingEnabled = onFloatingEnabled,
@@ -116,6 +123,8 @@ fun SettingsScreen(
             onCursorEnabled = onCursorEnabled,
         )
 
+      }
+      item {
         AutomationSettings(settings = settings, onOpenSelfTest = onOpenSelfTest)
 
         SectionTitle("Automation & permissions")
@@ -123,19 +132,30 @@ fun SettingsScreen(
         androidx.compose.material3.Button(onClick = onOpenObservation, modifier = Modifier.fillMaxWidth()) {
             Text("Open screen observation & diagnostics")
         }
-        StateRow(DiveColors.Green, "Permissions in this build", detail = "Display-over-apps and Accessibility automation (only if you grant them in Android Settings), foreground services and notifications for the floating icon and consented capture sessions. No internet permission; no network calls; frames never leave the device. The document picker grants access only to files you choose.")
+        StateRow(DiveColors.Green, "Permissions in this build", detail = "Display-over-apps and Accessibility automation (only if you grant them in Android Settings), foreground services and notifications for the floating icon and consented capture sessions, and internet for owner-keyed provider calls to pinned official hosts only (Phase 5). Screen content and capture frames are never uploaded. The document picker grants access only to files you choose.")
 
+      }
+      item {
         SectionTitle("Providers")
-        StateRow(DiveColors.Amber, "No provider connected", detail = "Provider registry and the first verified-free route arrive in Phase 5. No API keys are stored and no network calls are made.")
+        StateRow(DiveColors.Teal, "Provider Center", detail = "Verified-free routes only under Zero-Spend. Your API key is entered in the app, Keystore-encrypted, and sent only to the provider's official host. Unknown-price routes stay disabled.")
+        androidx.compose.material3.Button(onClick = onOpenProviders, modifier = Modifier.fillMaxWidth()) {
+            Text("Open Provider Center")
+        }
 
+      }
+      item {
+        AgentSettingsSection(settings)
+      }
+      item {
         SectionTitle("Privacy & security")
         StateRow(DiveColors.Green, "Local-first storage", detail = "Tasks are stored in an on-device database; settings in on-device preferences. No analytics or tracking SDKs are included.")
         StateRow(DiveColors.Green, "Secrets", detail = "LETSDIVE never asks for passwords, OTPs or payment details, and never sends them to a model.")
 
         SectionTitle("About")
-        StateRow(DiveColors.Teal, "LETSDIVE 0.4.0-phase4", detail = "Phase 4: consented screen observation, adaptive sampling, accessibility-first/vision-fallback policy, validated pattern cache and real latency diagnostics. Providers are not in this build; device capture is not yet proven.")
+        StateRow(DiveColors.Teal, "LETSDIVE 0.6.0-agent", detail = "Provider registry + Zero-Spend quota ledger, travelling cursor with captions, control pill, freehand drawing, redesigned first-launch setup, and the end-to-end agent loop. Live cross-app tasks need your free key in Provider Center; device re-test pending.")
 
         Spacer(Modifier.height(DiveSpacing.xl))
+      }
     }
 
     if (confirmZeroSpendOff) {
@@ -190,3 +210,37 @@ private val ThemeChoice.label: String
         ThemeChoice.LIGHT -> "Light"
         ThemeChoice.DARK -> "Dark"
     }
+
+
+@Composable
+private fun AgentSettingsSection(settings: AppSettings) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val repository = remember { app.letsdive.data.SettingsRepository(context) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var stepLimit by remember(settings.agentStepLimit) {
+        mutableStateOf(settings.agentStepLimit.toFloat())
+    }
+    SectionTitle("Agent")
+    StateRow(
+        DiveColors.Teal, "Step limit: ${stepLimit.toInt()}",
+        detail = "Maximum model steps per task before the agent pauses and " +
+            "reports. Lower saves free quota; higher suits long tasks.",
+    )
+    androidx.compose.material3.Slider(
+        value = stepLimit,
+        onValueChange = { stepLimit = it },
+        onValueChangeFinished = {
+            scope.launch { repository.setAgentStepLimit(stepLimit.toInt()) }
+        },
+        valueRange = 5f..60f,
+        steps = 10,
+        modifier = Modifier.semantics { contentDescription = "Agent step limit" },
+    )
+    SwitchRow(
+        title = "Caption narration",
+        detail = "Visual step captions near the cursor. Text only — silent " +
+            "mode stays on and nothing is spoken.",
+        checked = settings.captionEnabled,
+        onCheckedChange = { scope.launch { repository.setCaptionEnabled(it) } },
+    )
+}

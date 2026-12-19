@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Phase 5 network policy: cleartext disabled everywhere. Provider calls go
+  only to the pinned official hosts in the registry (openrouter.ai,
+  api.groq.com, generativelanguage.googleapis.com) over HTTPS with system
+  trust anchors. Certificate pinning is deliberately not used: pin rotation
+  failures would brick the free route; host pinning + no-redirect handling
+  in the adapter is the enforced boundary (docs/SECURITY_MODEL.md).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">openrouter.ai</domain>
+        <domain includeSubdomains="false">api.groq.com</domain>
+        <domain includeSubdomains="false">generativelanguage.googleapis.com</domain>
+    </domain-config>
+</network-security-config>

@@ -1,6 +1,6 @@
 # Android permissions — purpose, behaviour, revocation
 
-Last updated: 2026-12-19 (Phase 4). Rule (spec §4.2): request only what
+Last updated: 2026-12-19 (0.6.0-agent). Rule (spec §4.2): request only what
 an enabled feature needs, explain before asking, re-check grant state
 live, and keep the app fully usable when access is denied or revoked.
 
@@ -12,6 +12,7 @@ live, and keep the app fully usable when access is denied or revoked.
 | `FOREGROUND_SERVICE` | Host the floating assistant in a user-started foreground service so Android does not kill it while the icon is visible | Manifest declaration; service starts only when the owner enables the icon (or on app launch if they left it enabled and the overlay grant still holds) | n/a (install-time). Stopping from Settings, the panel or the notification ends the service immediately. |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Required type permission for `foregroundServiceType="specialUse"` when targeting Android 14+ / targetSdk 36; no narrower type covers a user-enabled assistant overlay. Subtype explanation is declared in the manifest property. | Manifest declaration | n/a (install-time). |
 | `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Required type permission for the `mediaProjection` foreground service that hosts a consented screen-capture session on Android 14+ / targetSdk 36 (§4.2, Phase 4) | Manifest declaration; the service itself starts only after the owner grants Android's per-session screen-capture consent | n/a (install-time). No consent = no service, no capture. |
+| `INTERNET` | HTTPS calls to pinned official provider hosts only (`openrouter.ai`; `api.groq.com` adapter present but firewall-blocked until verified), with the owner's own free API key, behind the Zero-Spend Firewall pre-flight on every request (Phase 5). Cleartext disabled app-wide (`usesCleartextTraffic=false` + network security config); redirects with auth headers are refused; capture frames are never uploaded. Semantic screen summaries go to the provider only while an agent task runs. | Manifest declaration; no call happens until the owner saves a key in Provider Center and runs a test/task | Revoke by deleting the key in Provider Center and/or in the provider console; quota exhaustion pauses work — there is no paid fallback. |
 | `POST_NOTIFICATIONS` | Show the ongoing foreground-service notification with Pause/Resume and Stop while the icon is on screen | Runtime request (Android 13+) at the moment the owner enables the icon, with the reason stated in Settings copy | Icon still works; Android may hide the ongoing notification from the drawer (it remains in the foreground-service task manager). Pause/Stop stay available in the panel and Settings. |
 
 | Accessibility service (`LetsdiveAccessibilityService`, bound only by the system via `BIND_ACCESSIBILITY_SERVICE`) | Read the semantic UI tree of the foreground app and perform policy-approved taps/long-presses/swipes/scrolls/text entry (Prompt Phase 3, §4) | Owner enables "LETSDIVE automation" in Android Settings → Accessibility, reached only after the in-app disclosure (Settings → Full Autopilot readiness). Android shows its own warning; LETSDIVE cannot enable it programmatically. | Automation refuses honestly (service-unavailable/blocked states, journalled); inspect/self-test report BLOCKED; every other feature works. Revocation is detected live (enabled-list check + service unbind) and automation stops immediately. |
@@ -24,15 +25,16 @@ timeout. **Not requested:** touch-exploration mode, key-event filtering,
 include-not-important-views, screenshot capability. Event payloads are
 never read — events only invalidate the snapshot (150 ms debounce).
 Password field contents are dropped at capture, never displayed, stored
-or journalled, and password fields are never acted on. Screen content
-never leaves the device: there is no INTERNET permission.
+or journalled, and password fields are never acted on. Semantic screen
+summaries are sent to the owner's verified-free provider only while an
+agent task runs; capture frames never leave the device.
 
 Screen capture (Phase 4) uses MediaProjection, which is not a manifest
 permission: Android shows its own consent dialog for **every** session
 (the token is single-use), the owner chooses what to share, and LETSDIVE
 shows education before that dialog explaining exactly what is captured
-(downscaled frames), where they go (device memory only — no INTERNET
-permission, no provider upload in this phase), and how to stop (in-app
+(downscaled frames), where they go (device memory only — frames are
+never uploaded to any provider), and how to stop (in-app
 Stop or the ongoing notification's Stop action, in addition to Android's
 own indicators). Idle sampling is zero; live sampling is off by default
 and rate-capped. Saving one frame to app-private storage is an explicit
@@ -47,8 +49,6 @@ AndroidX libraries; it grants nothing to other apps.
 
 ## Deliberately NOT declared yet
 
-- `INTERNET` — no network calls in this build; providers arrive in
-  Phase 5 with the Zero-Spend Firewall in front of them.
 - Microphone — voice is optional and later; silent mode is the default.
 - Broad storage — the Storage Access Framework document picker grants
   access only to files the owner chooses.
@@ -57,8 +57,12 @@ AndroidX libraries; it grants nothing to other apps.
 
 - Settings → Floating assistant: enable/disable, global pause, icon
   size (40-64 dp), opacity (35-100%), cursor on/off, global stop.
-- Floating panel: Pause/Resume, Open app, Collapse, Test cursor (demo),
-  Stop.
+- Floating panel: Pause/Resume, Open app, Collapse, Demo sequence,
+  Freehand draw, Control pill, Test cursor (demo), Stop.
+- Control pill: mic opt-in toggle (voice not in this build), task text
+  input, Pause/Resume, red Stop; draggable by its handle.
+- Settings → Provider Center: save/delete API key, connection test,
+  local quota cap/reserve; Settings → Agent: step limit, captions.
 - Ongoing notification: Pause/Resume, Stop.
 - Android Settings → Apps → LETSDIVE → "Display over other apps": revoke
   at any time; LETSDIVE detects the loss and stops the overlay service.

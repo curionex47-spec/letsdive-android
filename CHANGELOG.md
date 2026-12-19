@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.6.0-agent — Providers, cursor/pill UX, end-to-end agent loop (2026-12-19)
+
+- Phase 5: typed provider registry (OpenRouter `openrouter/free`
+  VERIFIED_FREE 20 RPM/50 RPD no card; Gemini/Groq UNKNOWN-disabled,
+  official sources in docs/PROVIDER_REGISTRY.md), capability/privacy/
+  health routing over the Zero-Spend Firewall, Room quota ledger
+  (local estimate, cap 20 + reserve 2 defaults), Keystore AES-GCM key
+  storage (noBackup, masked entry, delete), real OpenAI-compatible
+  adapter (pinned host, no redirects with auth, timeouts, transient-only
+  bounded retry, 429 cooldown), Provider Center UI. INTERNET added,
+  cleartext disabled. Streaming NOT RUN.
+- Owner device feedback: white pointer cursor (outline+shadow) travels
+  with easing, hovers, press-dips over the tap ripple; annotation
+  draw-on with glow, arrow head and label chip; freehand drawing
+  primitive + drawPath API (smoothing/resampling/taper, cursor on pen
+  tip) with demo button; Settings lag fixes (LazyColumn sections, 2 s
+  poll removed, slider persistence debounced to drag-finish);
+  first-launch permission screen redesigned (contrast fixed in light
+  and dark, real Enable cards for overlay/accessibility/notifications,
+  capture explained per-session, progress, skip, shown once — gate
+  logic unit-tested; onboarding flash on launch fixed).
+- Reference-video targets (clean-room, LETSDIVE identity): persistent
+  travelling cursor, bottom control pill (mic opt-in/silent default,
+  text input, pause, red stop, draggable), caption narration bubble
+  (toggleable), teal rounded-rect target highlight draw-on, status
+  cards with Enable buttons, labelled demo sequence.
+- Agent loop: Home + pill intake; observe -> model JSON action ->
+  validate (repair-once, else safe stop) -> cursor/highlight/caption ->
+  execute via AutomationEngine -> re-observe; tap/long-press/swipe/
+  scroll/set-text/back/home/open-app/wait/done/fail; step limit
+  (default 30), loop + stall detection, pause/resume/stop; review card
+  (Approve/Edit/Stop, exact content) only for send/post/submit/
+  payment/delete; no-key honest state with demo still available.
+- Room v4 (quota ledger + provider health). Version 0.6.0-agent.
+- NOT RUN: live provider call (needs owner key), device re-test of
+  cursor/pill/onboarding/agent on Realme 15T, Actions CI.
+
 ## 0.4.0-phase4 — Screen observation + low-latency engine (2026-12-19)
 
 - MediaProjection capture with modern lifecycle for targetSdk 36:

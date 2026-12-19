@@ -149,25 +149,35 @@ fun FloatingSettings(
         onCheckedChange = onFloatingPaused,
     )
 
+    // Local slider state; persist only when the drag finishes (lag fix:
+    // no DataStore write + full recomposition per slider tick).
+    var iconSize by remember(settings.iconSizeDp) {
+        mutableStateOf(OverlayGeometry.clampIconDp(settings.iconSizeDp).toFloat())
+    }
+    var iconOpacity by remember(settings.iconOpacity) {
+        mutableStateOf(OverlayGeometry.clampOpacity(settings.iconOpacity))
+    }
     Text(
-        "Icon size: ${OverlayGeometry.clampIconDp(settings.iconSizeDp)} dp",
+        "Icon size: ${iconSize.roundToInt()} dp",
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.padding(top = DiveSpacing.sm),
     )
     Slider(
-        value = OverlayGeometry.clampIconDp(settings.iconSizeDp).toFloat(),
-        onValueChange = { onIconSizeDp(it.roundToInt()) },
+        value = iconSize,
+        onValueChange = { iconSize = it },
+        onValueChangeFinished = { onIconSizeDp(iconSize.roundToInt()) },
         valueRange = OverlayGeometry.MIN_ICON_DP.toFloat()..OverlayGeometry.MAX_ICON_DP.toFloat(),
         steps = 5,
         modifier = Modifier.semantics { contentDescription = "Floating icon size" },
     )
     Text(
-        "Icon opacity: ${(OverlayGeometry.clampOpacity(settings.iconOpacity) * 100).roundToInt()}%",
+        "Icon opacity: ${(iconOpacity * 100).roundToInt()}%",
         style = MaterialTheme.typography.bodyLarge,
     )
     Slider(
-        value = OverlayGeometry.clampOpacity(settings.iconOpacity),
-        onValueChange = onIconOpacity,
+        value = iconOpacity,
+        onValueChange = { iconOpacity = it },
+        onValueChangeFinished = { onIconOpacity(iconOpacity) },
         valueRange = OverlayGeometry.MIN_OPACITY..OverlayGeometry.MAX_OPACITY,
         modifier = Modifier.semantics { contentDescription = "Floating icon opacity" },
     )
@@ -200,6 +210,18 @@ fun FloatingSettings(
             }
             if (pair.size == 1) Column(Modifier.weight(1f)) {}
         }
+    }
+    Row(Modifier.fillMaxWidth()) {
+        Button(
+            onClick = { FloatingAssistantService.demoSequence(context) },
+            enabled = demoReady,
+            modifier = Modifier.weight(1f).padding(end = DiveSpacing.sm),
+        ) { Text("Demo sequence") }
+        OutlinedButton(
+            onClick = { FloatingAssistantService.togglePill(context) },
+            enabled = settings.floatingEnabled && overlayGranted,
+            modifier = Modifier.weight(1f),
+        ) { Text("Control pill") }
     }
     if (!demoReady) {
         Text(
@@ -294,4 +316,5 @@ private val CursorPrimitive.label: String
         CursorPrimitive.LONG_PRESS_RING -> "Long-press ring"
         CursorPrimitive.TARGET_HIGHLIGHT -> "Target highlight"
         CursorPrimitive.ANNOTATION -> "Annotation"
+        CursorPrimitive.FREEHAND_DRAW -> "Freehand draw"
     }

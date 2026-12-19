@@ -1,0 +1,332 @@
+package app.letsdive.agent
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.content.Intent
+import app.letsdive.accessibility.AccessibilityActionExecutor
+import app.letsdive.accessibility.AccessibilityBridge
+import app.letsdive.core.agent.AgentAction
+import app.letsdive.core.agent.AgentActionType
+import app.letsdive.core.agent.AgentControls
+import app.letsdive.core.agent.AgentDevice
+import app.letsdive.core.agent.AgentLoop
+import app.letsdive.core.agent.AgentModel
+import app.letsdive.core.agent.AgentRunResult
+import app.letsdive.core.agent.AgentState
+import app.letsdive.core.agent.ConfirmationPolicy
+import app.letsdive.core.agent.ExecuteOutcome
+import app.letsdive.core.agent.ModelReply
+import app.letsdive.core.agent.ReviewDecision
+import app.letsdive.core.agent.ReviewGate
+import app.letsdive.core.automation.ActionOutcome
+import app.letsdive.core.automation.ActionRequest
+import app.letsdive.core.automation.ActionVerb
+import app.letsdive.core.automation.AutomationEngine
+import app.letsdive.core.automation.Postcondition
+import app.letsdive.core.automation.ScreenSnapshot
+import app.letsdive.core.automation.Selector
+import app.letsdive.core.automation.SwipeDirection
+import app.letsdive.core.overlay.CursorPrimitive
+import app.letsdive.core.overlay.Pt
+import app.letsdive.core.provider.ChatMessage
+import app.letsdive.core.provider.ChatResult
+import app.letsdive.core.provider.DataSensitivity
+import app.letsdive.core.risk.ActionKind
+import app.letsdive.data.AppSettings
+import app.letsdive.data.LetsdiveDatabase
+import app.letsdive.data.RoomJournalStore
+import app.letsdive.data.SecureKeyStore
+import app.letsdive.data.SettingsRepository
+import app.letsdive.provider.ProviderService
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Android wiring for the agent loop: model = Phase 5 verified-free
+ * provider route (Zero-Spend firewall + quota ledger on every call),
+ * device = Accessibility executor through the existing AutomationEngine
+ * (journal, idempotency, risk policy, postcondition verification),
+ * visualisation + review card = floating overlay service hooks.
+ *
+ * No key saved => honest "add your free key" state; the loop never
+ * fabricates actions. Vision fallback: the verified-free route is
+ * text-only, so frames are not uploaded; semantic observation is the
+ * input and unsupported screens stop honestly.
+ */
+object AgentRunner {
+
+    data class Status(
+        val state: AgentState = AgentState.IDLE,
+        val message: String = "Idle",
+        val task: String? = null,
+        val running: Boolean = false,
+    )
+
+    private val _status = MutableStateFlow(Status())
+    val status: StateFlow<Status> = _status
+
+    val controls = AgentControls()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: Job? = null
+
+    /** Overlay hooks, registered by FloatingAssistantService while alive. */
+    @Volatile var visualiseHook: ((CursorPrimitive, Pt?, String?) -> Unit)? = null
+    @Volatile var captionHook: ((String?) -> Unit)? = null
+    @Volatile var reviewHook: ((String, CompletableDeferred<ReviewDecision>) -> Unit)? = null
+    @Volatile var pillHook: ((Boolean) -> Unit)? = null
+
+    fun hasKey(context: Context, settings: AppSettings): Boolean =
+        SecureKeyStore(context).hasKey(settings.selectedProviderId)
+
+    fun start(context: Context, task: String) {
+        if (job?.isActive == true) return
+        val appContext = context.applicationContext
+        controls.reset()
+        job = scope.launch {
+            val settings = SettingsRepository(appContext).settings.first()
+            if (!hasKey(appContext, settings)) {
+                _status.value = Status(
+                    AgentState.FAILED,
+                    "Add your free API key in Settings → Provider Center to run " +
+                        "live tasks. Demo mode still works without a key.",
+                    task, running = false,
+                )
+                captionHook?.invoke("Add your free key in Provider Center")
+                return@launch
+            }
+            _status.value = Status(AgentState.OBSERVING, "Connecting…", task, running = true)
+            pillHook?.invoke(true)
+            val result: AgentRunResult = try {
+                buildLoop(appContext, settings, task).run(task)
+            } catch (e: Exception) {
+                AgentRunResult(
+                    AgentState.FAILED,
+                    "Agent stopped: ${e.message ?: "unexpected error"}",
+                    emptyList(),
+                )
+            }
+            _status.value = Status(result.finalState, result.summary, task, running = false)
+        }
+    }
+
+    fun pause() {
+        controls.pauseRequested = true
+    }
+
+    fun resume() {
+        controls.pauseRequested = false
+    }
+
+    fun stop() {
+        controls.stopRequested = true
+        controls.pauseRequested = false
+    }
+
+    private fun buildLoop(context: Context, settings: AppSettings, task: String): AgentLoop {
+        val providerService = ProviderService(context)
+        val model = AgentModel { system, user ->
+            when (val r = providerService.chatMessages(
+                settings,
+                listOf(ChatMessage("system", system), ChatMessage("user", user)),
+                sensitivity = DataSensitivity.PERSONAL,
+            )) {
+                is ChatResult.Success -> ModelReply.Text(r.response.text)
+                is ChatResult.Failure -> ModelReply.Unavailable(
+                    "Provider unavailable (${r.failure.kind}): ${r.failure.message}",
+                )
+            }
+        }
+        val device = AndroidAgentDevice(context, settings)
+        val reviewGate = ReviewGate { _, summary ->
+            val hook = reviewHook
+            if (hook == null) {
+                // No overlay to show the exact-content card: never approve blind.
+                ReviewDecision.Stopped
+            } else {
+                val deferred = CompletableDeferred<ReviewDecision>()
+                withContext(Dispatchers.Main) { hook(summary, deferred) }
+                withTimeoutOrNull(REVIEW_TIMEOUT_MILLIS) { deferred.await() }
+                    ?: ReviewDecision.Stopped
+            }
+        }
+        return AgentLoop(
+            model = model,
+            device = device,
+            reviewGate = reviewGate,
+            controls = controls,
+            stepLimit = settings.agentStepLimit.coerceIn(5, 60),
+            onState = { state, message ->
+                _status.value = Status(state, message, task, running = true)
+            },
+        )
+    }
+
+    private const val REVIEW_TIMEOUT_MILLIS = 5 * 60_000L
+}
+
+private class AndroidAgentDevice(
+    private val context: Context,
+    private val settings: AppSettings,
+) : AgentDevice {
+
+    private val executor = AccessibilityActionExecutor()
+    private val engine = AutomationEngine(
+        executor = executor,
+        journal = RoomJournalStore(
+            LetsdiveDatabase.get(context).actionJournalDao(),
+        ),
+        verifyTimeoutMillis = 1_800,
+        verifyPollMillis = 300,
+    )
+
+    override fun observe(): ScreenSnapshot? = executor.observe()
+
+    override fun caption(text: String?) {
+        AgentRunner.captionHook?.invoke(text)
+    }
+
+    override suspend fun visualise(action: AgentAction, snapshot: ScreenSnapshot) {
+        val node = action.elementIndex?.let { idx ->
+            snapshot.nodes.firstOrNull { it.index == idx }
+        }
+        val target = node?.let {
+            Pt(it.bounds.centerX.toFloat(), it.bounds.centerY.toFloat())
+        }
+        val primitive = when (action.type) {
+            AgentActionType.TAP -> CursorPrimitive.TAP_PULSE
+            AgentActionType.LONG_PRESS -> CursorPrimitive.LONG_PRESS_RING
+            AgentActionType.SWIPE, AgentActionType.SCROLL -> CursorPrimitive.SWIPE_TRAIL
+            AgentActionType.SET_TEXT -> CursorPrimitive.TARGET_HIGHLIGHT
+            else -> CursorPrimitive.TARGET_HIGHLIGHT
+        }
+        withContext(Dispatchers.Main) {
+            AgentRunner.captionHook?.invoke(action.caption)
+            AgentRunner.visualiseHook?.invoke(primitive, target, node?.label)
+        }
+        // Let the cursor travel + hover before the action lands.
+        if (!settings.reducedMotion) delay(650)
+    }
+
+    override suspend fun execute(
+        action: AgentAction,
+        snapshot: ScreenSnapshot,
+    ): ExecuteOutcome = when (action.type) {
+        AgentActionType.BACK -> global(AccessibilityService.GLOBAL_ACTION_BACK, "back")
+        AgentActionType.HOME -> global(AccessibilityService.GLOBAL_ACTION_HOME, "home")
+        AgentActionType.OPEN_APP -> openApp(action)
+        AgentActionType.TAP, AgentActionType.LONG_PRESS, AgentActionType.SWIPE,
+        AgentActionType.SCROLL, AgentActionType.SET_TEXT,
+        -> executeOnElement(action, snapshot)
+        else -> ExecuteOutcome(false, "action ${action.type} is not executable here")
+    }
+
+    private fun global(actionId: Int, name: String): ExecuteOutcome {
+        val service = AccessibilityBridge.service()
+            ?: return ExecuteOutcome(false, "Accessibility service not connected")
+        val ok = service.performGlobalAction(actionId)
+        return ExecuteOutcome(ok, if (ok) "performed $name" else "platform refused $name")
+    }
+
+    private fun openApp(action: AgentAction): ExecuteOutcome {
+        val pm = context.packageManager
+        var intent: Intent? = action.appPackage?.let { pm.getLaunchIntentForPackage(it) }
+        if (intent == null && action.appLabel != null) {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val matches = pm.queryIntentActivities(launcher, 0).filter {
+                it.loadLabel(pm).toString().equals(action.appLabel, ignoreCase = true) ||
+                    it.loadLabel(pm).toString().contains(action.appLabel, ignoreCase = true)
+            }
+            val chosen = matches.firstOrNull {
+                it.loadLabel(pm).toString().equals(action.appLabel, ignoreCase = true)
+            } ?: matches.singleOrNull()
+            if (chosen != null) {
+                intent = pm.getLaunchIntentForPackage(chosen.activityInfo.packageName)
+            }
+        }
+        if (intent == null) {
+            return ExecuteOutcome(
+                false,
+                "app not found: ${action.appPackage ?: action.appLabel}",
+            )
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return ExecuteOutcome(true, "opened ${action.appLabel ?: action.appPackage}")
+    }
+
+    private suspend fun executeOnElement(
+        action: AgentAction,
+        snapshot: ScreenSnapshot,
+    ): ExecuteOutcome {
+        val node = action.elementIndex?.let { idx ->
+            snapshot.nodes.firstOrNull { it.index == idx }
+        } ?: return ExecuteOutcome(false, "element ${action.elementIndex} not on screen")
+        val selector = Selector(
+            viewId = node.viewId,
+            contentDescription = node.contentDescription,
+            text = node.text,
+            className = node.className,
+            coordinates = node.bounds,
+        )
+        val verb = when (action.type) {
+            AgentActionType.TAP -> ActionVerb.TAP
+            AgentActionType.LONG_PRESS -> ActionVerb.LONG_PRESS
+            AgentActionType.SWIPE -> ActionVerb.SWIPE
+            AgentActionType.SCROLL -> ActionVerb.SCROLL
+            AgentActionType.SET_TEXT -> ActionVerb.SET_TEXT
+            else -> return ExecuteOutcome(false, "unsupported verb")
+        }
+        val kind = when (action.externalEffect?.lowercase()) {
+            "send" -> ActionKind.SEND_MESSAGE
+            "post", "publish" -> ActionKind.POST_CONTENT
+            "submit" -> ActionKind.SUBMIT_PUBLIC_FORM
+            "payment" -> ActionKind.PAYMENT
+            "delete" -> ActionKind.DELETE_IMPORTANT_DATA
+            else -> if (ConfirmationPolicy.requiresReview(action, node.label)) {
+                ActionKind.SEND_MESSAGE
+            } else {
+                when (action.type) {
+                    AgentActionType.SCROLL, AgentActionType.SWIPE -> ActionKind.SCROLL
+                    AgentActionType.SET_TEXT -> ActionKind.PREPARE_LOCAL_DRAFT
+                    else -> ActionKind.NAVIGATE
+                }
+            }
+        }
+        // The loop's review card is the point-of-action confirmation for
+        // external effects; the engine still enforces its own gate, which
+        // this confirm satisfies only after that review happened.
+        val reviewed = ConfirmationPolicy.requiresReview(action, node.label)
+        val report = engine.run(
+            ActionRequest(
+                verb = verb,
+                kind = kind,
+                selector = selector,
+                textPayload = action.text,
+                direction = when (action.direction) {
+                    "down" -> SwipeDirection.DOWN
+                    "left" -> SwipeDirection.LEFT
+                    "right" -> SwipeDirection.RIGHT
+                    else -> SwipeDirection.UP
+                },
+                intendedResult = action.caption,
+                postcondition = Postcondition.ScreenReadable,
+                allowHighRiskWithConfirmation = reviewed,
+            ),
+            confirm = { _, _ -> reviewed },
+        )
+        return ExecuteOutcome(
+            success = report.outcome == ActionOutcome.COMPLETED,
+            detail = "${report.outcome}: ${report.detail}",
+        )
+    }
+}
