@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LETSDIVE one-color mark for light backgrounds (use #F7F5F0 on dark). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <path d="M38 40 L56 40 C66 40 66 50 66 58" fill="none" stroke="#10222B" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="38" cy="40" r="4.4" fill="#10222B"/>
+  <circle cx="66" cy="69.5" r="8" fill="none" stroke="#10222B" stroke-width="6.4"/>
+</svg>

@@ -1,0 +1,64 @@
+package app.letsdive
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import app.letsdive.data.AppSettings
+import app.letsdive.data.LetsdiveDatabase
+import app.letsdive.data.SettingsRepository
+import app.letsdive.data.TaskRepository
+import app.letsdive.ui.AppShell
+import app.letsdive.ui.designsystem.LetsdiveTheme
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val settingsRepository by lazy { SettingsRepository(applicationContext) }
+    private val taskRepository by lazy {
+        TaskRepository(LetsdiveDatabase.get(applicationContext).taskDao())
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val settings by settingsRepository.settings
+                .collectAsStateWithLifecycle(initialValue = AppSettings())
+            val tasks by taskRepository.observeTasks()
+                .collectAsState(initial = null)
+
+            LetsdiveTheme(
+                themeChoice = settings.themeChoice,
+                reducedMotion = settings.reducedMotion,
+            ) {
+                AppShell(
+                    settings = settings,
+                    tasks = tasks,
+                    onFinishOnboarding = {
+                        lifecycleScope.launch { settingsRepository.setOnboardingComplete(true) }
+                    },
+                    onCreateTask = { title, objective, attachments ->
+                        lifecycleScope.launch {
+                            taskRepository.createTask(title, objective, attachments)
+                        }
+                    },
+                    onSetTaskStatus = { task, status ->
+                        lifecycleScope.launch { taskRepository.setStatus(task, status) }
+                    },
+                    onDeleteTask = { task ->
+                        lifecycleScope.launch { taskRepository.deleteTask(task.id) }
+                    },
+                    onThemeChoice = { lifecycleScope.launch { settingsRepository.setThemeChoice(it) } },
+                    onZeroSpend = { lifecycleScope.launch { settingsRepository.setZeroSpend(it) } },
+                    onSilentMode = { lifecycleScope.launch { settingsRepository.setSilentMode(it) } },
+                    onReducedMotion = { lifecycleScope.launch { settingsRepository.setReducedMotion(it) } },
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,121 @@
+package app.letsdive.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import app.letsdive.domain.AttachmentRef
+import app.letsdive.domain.TaskItem
+import app.letsdive.domain.TaskStatus
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Local persistence choice (Phase 1): Room/SQLite for tasks, as directed by
+ * spec §7.3, because tasks are structured, queryable records that must
+ * survive process death and later grow stages/checkpoints/action journal
+ * tables. DataStore is used only for small typed settings (see
+ * [SettingsRepository]). Attachments are stored as a compact, versioned
+ * text encoding in this phase; they become their own table when the file
+ * workspace lands (Phase 6).
+ */
+@Entity(tableName = "tasks")
+data class TaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val objective: String,
+    val status: String,
+    /** Encoded by [AttachmentCodec]; empty string = no attachments. */
+    val attachmentsEncoded: String,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+)
+
+@Dao
+interface TaskDao {
+    @Query("SELECT * FROM tasks ORDER BY updatedAtMillis DESC")
+    fun observeAll(): Flow<List<TaskEntity>>
+
+    @Query("SELECT * FROM tasks WHERE id = :id")
+    fun observeById(id: Long): Flow<TaskEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(task: TaskEntity): Long
+
+    @Update
+    suspend fun update(task: TaskEntity)
+
+    @Query("DELETE FROM tasks WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Database(entities = [TaskEntity::class], version = 1, exportSchema = false)
+abstract class LetsdiveDatabase : RoomDatabase() {
+    abstract fun taskDao(): TaskDao
+
+    companion object {
+        @Volatile private var instance: LetsdiveDatabase? = null
+
+        fun get(context: Context): LetsdiveDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(
+                context.applicationContext,
+                LetsdiveDatabase::class.java,
+                "letsdive.db",
+            ).build().also { instance = it }
+        }
+    }
+}
+
+fun TaskEntity.toDomain(): TaskItem = TaskItem(
+    id = id,
+    title = title,
+    objective = objective,
+    status = runCatching { TaskStatus.valueOf(status) }.getOrDefault(TaskStatus.DRAFT),
+    attachments = AttachmentCodec.decode(attachmentsEncoded),
+    createdAtMillis = createdAtMillis,
+    updatedAtMillis = updatedAtMillis,
+)
+
+/**
+ * Lossless, delimiter-safe encoding for attachment references.
+ * Fields are length-prefixed so names containing separators round-trip.
+ * Pure Kotlin so it is unit-tested on the JVM.
+ */
+object AttachmentCodec {
+    fun encode(attachments: List<AttachmentRef>): String =
+        attachments.joinToString(separator = "") { a ->
+            listOf(a.uri, a.displayName, a.mimeType ?: "", a.sizeBytes?.toString() ?: "")
+                .joinToString(separator = "") { field -> "${field.length}:$field" }
+        }
+
+    fun decode(encoded: String): List<AttachmentRef> {
+        if (encoded.isBlank()) return emptyList()
+        val result = mutableListOf<AttachmentRef>()
+        var i = 0
+        while (i < encoded.length) {
+            val fields = mutableListOf<String>()
+            while (fields.size < 4) {
+                val colon = encoded.indexOf(':', i)
+                if (colon < 0) return result
+                val len = encoded.substring(i, colon).toIntOrNull() ?: return result
+                val start = colon + 1
+                if (start + len > encoded.length) return result
+                fields += encoded.substring(start, start + len)
+                i = start + len
+            }
+            result += AttachmentRef(
+                uri = fields[0],
+                displayName = fields[1],
+                mimeType = fields[2].ifEmpty { null },
+                sizeBytes = fields[3].toLongOrNull(),
+            )
+        }
+        return result
+    }
+}

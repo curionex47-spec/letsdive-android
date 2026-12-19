@@ -1,0 +1,173 @@
+package app.letsdive.ui.settings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.letsdive.data.AppSettings
+import app.letsdive.data.ThemeChoice
+import app.letsdive.ui.designsystem.DiveColors
+import app.letsdive.ui.designsystem.DiveSpacing
+import app.letsdive.ui.designsystem.SectionTitle
+import app.letsdive.ui.designsystem.StateRow
+
+/**
+ * Settings (spec §2.9M), grouped. Only settings that do something real in
+ * Phase 1 are switches; future categories state their phase honestly
+ * instead of presenting dead controls.
+ */
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    onThemeChoice: (ThemeChoice) -> Unit,
+    onZeroSpend: (Boolean) -> Unit,
+    onSilentMode: (Boolean) -> Unit,
+    onReducedMotion: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var confirmZeroSpendOff by remember { mutableStateOf(false) }
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg),
+    ) {
+        Text("Settings", style = MaterialTheme.typography.headlineSmall)
+
+        SectionTitle("Appearance")
+        ThemeChoice.entries.forEach { choice ->
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .selectable(
+                        selected = settings.themeChoice == choice,
+                        onClick = { onThemeChoice(choice) },
+                        role = Role.RadioButton,
+                    )
+                    .padding(vertical = DiveSpacing.sm)
+                    .semantics { contentDescription = "Theme: ${choice.label}" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = settings.themeChoice == choice, onClick = null)
+                Text(choice.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = DiveSpacing.md))
+            }
+        }
+        SwitchRow(
+            title = "Reduced motion",
+            detail = "Replaces non-essential animation with instant state changes.",
+            checked = settings.reducedMotion,
+            onCheckedChange = onReducedMotion,
+        )
+
+        SectionTitle("Zero-Spend")
+        SwitchRow(
+            title = "Zero-Spend Firewall",
+            detail = if (settings.zeroSpendEnabled) {
+                "ON — paid and unknown-price AI routes are blocked. Exhausted free quota pauses work; there is no paid fallback."
+            } else {
+                "OFF — paid routes may be used when providers are added. Unknown-price routes stay blocked."
+            },
+            checked = settings.zeroSpendEnabled,
+            onCheckedChange = { enabled ->
+                if (enabled) onZeroSpend(true) else confirmZeroSpendOff = true
+            },
+        )
+
+        SectionTitle("Voice")
+        SwitchRow(
+            title = "Silent mode",
+            detail = "Default. LETSDIVE works quietly with no speech output. Voice arrives in a later phase and stays optional.",
+            checked = settings.silentMode,
+            onCheckedChange = onSilentMode,
+        )
+
+        SectionTitle("Automation & permissions")
+        StateRow(DiveColors.Amber, "Floating assistant", detail = "Not enabled yet — Phase 2, with permission education first. No overlay permission is held.")
+        StateRow(DiveColors.Amber, "Accessibility automation", detail = "Not enabled yet — Phase 3. No Accessibility service is declared in this build.")
+        StateRow(DiveColors.Amber, "Screen capture", detail = "Not enabled yet — Phase 4, only with Android consent. Nothing is captured.")
+        StateRow(DiveColors.Green, "Permissions held now", detail = "None beyond normal app storage. The document picker grants access only to files you choose.")
+
+        SectionTitle("Providers")
+        StateRow(DiveColors.Amber, "No provider connected", detail = "Provider registry and the first verified-free route arrive in Phase 5. No API keys are stored and no network calls are made.")
+
+        SectionTitle("Privacy & security")
+        StateRow(DiveColors.Green, "Local-first storage", detail = "Tasks are stored in an on-device database; settings in on-device preferences. No analytics or tracking SDKs are included.")
+        StateRow(DiveColors.Green, "Secrets", detail = "LETSDIVE never asks for passwords, OTPs or payment details, and never sends them to a model.")
+
+        SectionTitle("About")
+        StateRow(DiveColors.Teal, "LETSDIVE 0.1.0-phase1", detail = "Phase 0/1 shell: brand, design system, onboarding, home composer, local tasks, settings. Automation, overlay and providers are not in this build.")
+
+        Spacer(Modifier.height(DiveSpacing.xl))
+    }
+
+    if (confirmZeroSpendOff) {
+        AlertDialog(
+            onDismissRequest = { confirmZeroSpendOff = false },
+            title = { Text("Turn Zero-Spend off?") },
+            text = {
+                Text(
+                    "Paid AI routes would become usable once providers are connected, " +
+                        "which can create real charges. Unknown-price routes remain blocked " +
+                        "either way. You can turn Zero-Spend back on at any time.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmZeroSpendOff = false; onZeroSpend(false) }) {
+                    Text("Turn off", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmZeroSpendOff = false }) { Text("Keep Zero-Spend on") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = DiveSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = DiveSpacing.md)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = "$title, ${if (checked) "on" else "off"}" },
+        )
+    }
+}
+
+private val ThemeChoice.label: String
+    get() = when (this) {
+        ThemeChoice.SYSTEM -> "Follow system"
+        ThemeChoice.LIGHT -> "Light"
+        ThemeChoice.DARK -> "Dark"
+    }
