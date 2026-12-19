@@ -91,6 +91,8 @@ class AgentLoop(
     private val journal: suspend (AgentStepRecord) -> Unit = {},
     /** Phase 6: bounded, redacted memory context injected into prompts. */
     private val memoryContext: String = "",
+    /** Phase 8: matched workflow guide (usable skills only). */
+    private val skillContext: String = "",
 ) {
     suspend fun run(
         task: String,
@@ -158,7 +160,8 @@ class AgentLoop(
             while (action == null) {
                 val userPrompt = AgentProtocol.buildUserPrompt(
                     task, snapshot, history, step, stepLimit,
-                ) + if (memoryContext.isBlank()) "" else "\n\n" + memoryContext + (repairNote?.let {
+                ) + if (skillContext.isBlank()) "" else "\n\n" + skillContext +
+                    if (memoryContext.isBlank()) "" else "\n\n" + memoryContext + (repairNote?.let {
                     "\n\nYour previous reply was invalid: $it. " +
                         "Reply with exactly one valid JSON action object."
                 } ?: "")

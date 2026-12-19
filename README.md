@@ -8,7 +8,7 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: 0.8.0-phase7 (Phase 7 Autonomous Project Worker +
+**Current state: 0.9.0-phase8 (Phase 8 Skills/adapters/learning, on top of 0.8.0-phase7 Project Worker +
 auto-resume, on top of 0.7.0-phase6 LETSDIVE_HOME/memory and 0.6.0-agent
 providers + agent loop).** Projects tab: assignment intake with SAF
 attachments, research planner, versioned criteria/work packages,
@@ -161,6 +161,15 @@ snapshot push, regenerate it once with any local Gradle
    launch manually — resume must fire immediately. Report results +
    Android version.
 
+11. Phase 8 skills checks: open the Skills tab — 4 built-in guides must
+    list as BUILT_IN; export a pack, re-import it — copies must land
+    QUARANTINED (not usable) until you Approve; edit a skill (version
+    bumps); run a successful agent task (e.g. "open Settings and search
+    bluetooth") — a DRAFT learned skill must appear for your approval,
+    never auto-active; check App adapters section records the app with
+    hit/miss counts. Confirm upgrading from 0.8.0 keeps data (Room
+    v6→v7). Report results + Android version.
+
 ## Documentation
 
 - `PROJECT_RULES.md` — non-negotiable engineering and safety rules.
@@ -175,6 +184,7 @@ snapshot push, regenerate it once with any local Gradle
 - `docs/PROVIDER_REGISTRY.md` — verified-free provider research + sources.
 - `docs/AGENT_PROTOCOL.md` — agent loop + JSON action protocol.
 - `docs/DATA_AND_MEMORY.md` — LETSDIVE_HOME, schema v5, backup/restore.
+- `docs/SKILLS_AND_ADAPTERS.md` — Phase 8 schema, quarantine, drift, learning, roles.
 - `docs/PROJECT_WORKER.md` — Phase 7 pipeline, QA/corrections, auto-resume paths + force-stop honesty.
 - `docs/REFERENCE_REPOS.md` — Freedive/CellClaw Step D decision (clean-room).
 - `CHANGELOG.md` — owner-visible changes.

@@ -55,7 +55,7 @@ interface TaskDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class], version = 6, exportSchema = false)
+@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class], version = 7, exportSchema = false)
 abstract class LetsdiveDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun actionJournalDao(): ActionJournalDao
@@ -63,6 +63,7 @@ abstract class LetsdiveDatabase : RoomDatabase() {
     abstract fun providerDao(): ProviderDao
     abstract fun memoryDao(): MemoryDao
     abstract fun projectDao(): ProjectDao
+    abstract fun skillDao(): SkillDao
 
     companion object {
         @Volatile private var instance: LetsdiveDatabase? = null
@@ -72,7 +73,7 @@ abstract class LetsdiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 LetsdiveDatabase::class.java,
                 "letsdive.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
         }
     }
 }

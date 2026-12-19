@@ -42,6 +42,9 @@ import app.letsdive.core.memory.MemoryKind
 import app.letsdive.core.memory.ResumePolicy
 import app.letsdive.data.MemoryRepository
 import app.letsdive.data.SettingsRepository
+import app.letsdive.data.SkillRepository
+import app.letsdive.core.skills.SkillLearner
+import app.letsdive.core.skills.SkillMatcher
 import app.letsdive.provider.ProviderService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -198,6 +201,18 @@ object AgentRunner {
                     task, settings.selectedProviderId, settings.selectedProviderId,
                     liveHistory,
                 )
+                // Phase 8 learning: successful trace -> DRAFT skill proposal
+                // (never auto-activated; owner approves in Skills).
+                if (result.finalState == AgentState.DONE) {
+                    SkillLearner.draftFromTrace(
+                        task, result.steps.map { it.caption },
+                        System.currentTimeMillis(),
+                    )?.let { draft ->
+                        SkillRepository(
+                            LetsdiveDatabase.get(appContext).skillDao(),
+                        ).save(draft)
+                    }
+                }
             }
             _status.value = Status(result.finalState, result.summary, task, running = false)
         }
@@ -273,6 +288,13 @@ object AgentRunner {
                     ?: ReviewDecision.Stopped
             }
         }
+        val skillContext = runCatching {
+            val skills = SkillRepository(
+                LetsdiveDatabase.get(context).skillDao(),
+            ).all()
+            SkillMatcher.match(task, skills)
+                ?.let { SkillMatcher.promptBlock(it) } ?: ""
+        }.getOrDefault("")
         return AgentLoop(
             model = model,
             device = device,
@@ -287,6 +309,17 @@ object AgentRunner {
                 liveHistory += "Step ${rec.step}: ${rec.caption} -> ${rec.outcome}"
                 currentStep = rec.step
                 currentHistory = liveHistory.toList()
+                runCatching {
+                    val pkg = AccessibilityBridge.service()
+                        ?.rootInActiveWindow?.packageName?.toString() ?: ""
+                    SkillRepository(
+                        LetsdiveDatabase.get(context).skillDao(),
+                    ).recordSelectorOutcome(
+                        pkg, pkg,
+                        hit = !rec.outcome.contains("fail", ignoreCase = true) &&
+                            !rec.outcome.contains("not found", ignoreCase = true),
+                    )
+                }
                 memory.saveCheckpoint(
                     AgentCheckpoint(
                         runId, task,
@@ -303,6 +336,7 @@ object AgentRunner {
             },
             memoryContext = runCatching { memory.contextForTask(task) }
                 .getOrDefault(""),
+            skillContext = skillContext,
         )
     }
 

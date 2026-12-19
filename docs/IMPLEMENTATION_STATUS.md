@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (0.8.0-phase7, local staging; 0.7.0-phase6 pushed at `ea0bece` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (0.9.0-phase8, local staging; 0.8.0-phase7 pushed at `d7254cf` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -28,11 +28,35 @@ Last updated: 2026-12-19 (0.8.0-phase7, local staging; 0.7.0-phase6 pushed at `e
 | Providers + Zero-Spend enforcement | later | Phase 5 | **Done in staging (0.6.0-agent); live call NOT RUN (owner key)** |
 | Agent loop (owner directive, ahead of Project Worker) | later | Phase 7-adjacent | **Done in staging; device cross-app NOT RUN** |
 | LETSDIVE_HOME / memory | later | Phase 6 | **Done in staging (0.7.0-phase6); device NOT RUN** |
-| Project Worker + auto-resume | later | Phase 7 | **Done in staging (0.8.0-phase7); device NOT RUN** |
+| Project Worker + auto-resume | later | Phase 7 | **Done (0.8.0-phase7); device NOT RUN** |
+| Skills, adapters, learning | later | Phase 8 | **Done in staging (0.9.0-phase8); device NOT RUN** |
 
 Execution order follows the prompt (brand/shell first, overlay next),
 which satisfies both documents. Phase 2 completes Roadmap Phase 1;
 Phase 3 is Roadmap Phase 2.
+
+## Done in 0.9.0-phase8 (2026-12-19, staging, not yet pushed)
+
+Phase 8 Skills/app adapters/learning. Details: docs/SKILLS_AND_ADAPTERS.md,
+CHANGELOG 0.9.0-phase8. Versioned skill schema + validator (anti-smuggling),
+4 built-in guides as data, Room v7 (skills/app_adapters), Skills UI with
+quarantine review, checksum import/export (SAF + LETSDIVE_HOME/04_SKILLS),
+agent-loop intent matching (usable only), DONE-trace -> DRAFT learning
+(redacted, never auto-activated), adapter drift (>=8 samples, >=50% miss
+=> STALE + dependent skills STALE) + revalidation, role prompt modes +
+single-executor lock.
+
+### Evidence (local staging, 2026-12-19)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Compile (debug + unit test) | PASS | Gradle offline in-process |
+| Unit tests | PASS | 152/152 via JUnitCore (Gradle executor BLOCKED in sandbox). New skills 10: schema/anti-smuggling, quarantine matching gate, pack checksum/tamper, encode round-trip, learner draft+redaction, drift thresholds/revalidation, stale-skill marking, role lock. First run 151/152: learner used provider Redactor (missed password=), fixed to MemoryRedactor |
+| Lint | PASS | 0 errors, 9 warnings, 6 hints |
+| assembleDebug | PASS | APK 13,098,816 bytes, SHA-256 039c4c2ba7dff6c7a916c724c4c49c8ec0686116e1d358c4800a38a81ccc7906 |
+| APK metadata/permissions | PASS | aapt2: app.letsdive vc9 0.9.0-phase8 min26 target36; permissions unchanged |
+| Device skills/drift/migration v6->v7 | NOT RUN | README step 11, Realme 15T |
+| Live provider call / Actions | NOT RUN | No owner key / workflow permission |
 
 ## Done in 0.8.0-phase7 (2026-12-19, staging, not yet pushed)
 

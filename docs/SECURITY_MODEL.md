@@ -84,3 +84,11 @@ loop/stall detection) and external send/post/submit/payment/delete
 requires the exact-content review card. No malware scan has run on this
 codebase; it is **not scanned**, not "clean". The app is not claimed
 virus-free or guaranteed secure.
+
+## Phase 8 skill-pack security (0.9.0-phase8)
+Imported skills are untrusted data: SHA-256 pack checksum, schema +
+anti-smuggling validation (no shell/URLs/credential instructions),
+mandatory QUARANTINED state until owner approval, stale/draft/disabled
+never injected into prompts. Learned drafts are redacted (MemoryRedactor)
+and never auto-activated. Skills cannot execute code; the verified agent
+loop and review card remain the only action path.

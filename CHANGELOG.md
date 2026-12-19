@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.0-phase8 — Skills, app adapters and learning (2026-12-19)
+
+- Versioned skill schema (id/version/triggers/preconditions/steps/
+  selector strategy/risk/verification/failure recovery/provenance/trust);
+  skills are guidance DATA injected into the agent prompt, never code —
+  every step still observed/verified. Validator rejects bad schema and
+  smuggled shell/URL/credential content.
+- 4 built-in guides as data: open-app-and-search, compose-and-review-send
+  (HIGH, review card), settings-toggle, file-attach. Room v7 additive
+  MIGRATION_6_7 (skills, app_adapters).
+- Skills bottom-nav destination: review/quarantine UI (approve/reject/
+  edit-version-bump/disable/delete), import pack (SHA-256 checksum,
+  tamper rejected, always QUARANTINED until owner approves), export pack
+  via SAF or LETSDIVE_HOME/04_SKILLS.
+- Agent loop skill matching (intent -> usable skill only; quarantined/
+  draft/stale/disabled never injected). Learning: DONE traces distilled
+  (redacted) into DRAFT proposals, never auto-activated.
+- App adapter registry with selector hit/miss drift detection
+  (>=8 samples, >=50% miss => STALE adapter + dependent skills STALE),
+  owner revalidation flow. Planner/researcher/executor/reviewer/recovery
+  prompt modes + single-executor RoleLock.
+- Evidence: compile PASS, 152/152 tests PASS (10 new skill tests; first
+  run 151/152 exposed learner redaction gap, fixed via MemoryRedactor),
+  lint 0 errors/9 warnings/6 hints, assembleDebug PASS.
+  Device/migration/live NOT RUN.
+
 ## 0.8.0-phase7 — Autonomous Project Worker + auto-resume (2026-12-19)
 
 - Projects bottom-nav destination: assignment intake (goal/context/SAF

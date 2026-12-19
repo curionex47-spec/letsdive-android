@@ -231,3 +231,11 @@ is text-only); OCR remains NOT RUN. No external-site adapter is claimed
 for the Project Worker (provider route + agent loop only). Streaming
 provider responses NOT RUN. Device behaviour (incl. boot/watchdog
 auto-resume) is NOT RUN until the owner pass (README steps 7-10).
+
+## Phase 8 skills/adapters (0.9.0-phase8)
+`core/skills/SkillCore` (schema/validator/builtins/matcher/pack/learner/
+drift/roles, pure), `data/SkillData` (Room v7 skills+app_adapters,
+repository), `ui/skills/SkillsScreen` (quarantine review, import/export,
+adapter revalidation). AgentLoop gains bounded `skillContext`; AgentRunner
+matches intent, records selector hit/miss per step, drafts learned skills
+on DONE. See docs/SKILLS_AND_ADAPTERS.md.

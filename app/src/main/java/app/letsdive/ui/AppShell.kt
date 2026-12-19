@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -33,6 +34,7 @@ import app.letsdive.ui.automation.SelfTestScreen
 import app.letsdive.ui.observation.ObservationScreen
 import app.letsdive.ui.onboarding.OnboardingScreen
 import app.letsdive.ui.projects.ProjectsScreen
+import app.letsdive.ui.skills.SkillsScreen
 import app.letsdive.ui.providers.ProviderCenterScreen
 import app.letsdive.ui.settings.SettingsScreen
 import app.letsdive.ui.tasks.TaskDetailScreen
@@ -43,6 +45,7 @@ private enum class Destination(val label: String, val icon: ImageVector) {
     TASKS("Tasks", Icons.Filled.List),
     PROJECTS("Projects", Icons.Filled.Add),
     MEMORY("Memory", Icons.Filled.Star),
+    SKILLS("Skills", Icons.Filled.Build),
     SETTINGS("Settings", Icons.Filled.Settings),
 }
 
@@ -154,6 +157,9 @@ fun AppShell(
                         modifier = contentModifier,
                     )
                     Destination.PROJECTS -> ProjectsScreen(
+                        modifier = contentModifier,
+                    )
+                    Destination.SKILLS -> SkillsScreen(
                         modifier = contentModifier,
                     )
                     Destination.MEMORY -> MemoryScreen(
