@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (0.6.0-agent milestone, local staging build; Phase 4 pushed at `72f7dd9` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (0.7.0-phase6, local staging; 0.6.0-agent pushed at `a76cd28` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -27,12 +27,49 @@ Last updated: 2026-12-19 (0.6.0-agent milestone, local staging build; Phase 4 pu
 | Screen observation | later | Phase 4 | **Done in staging (this build); device capture NOT RUN** |
 | Providers + Zero-Spend enforcement | later | Phase 5 | **Done in staging (0.6.0-agent); live call NOT RUN (owner key)** |
 | Agent loop (owner directive, ahead of Project Worker) | later | Phase 7-adjacent | **Done in staging; device cross-app NOT RUN** |
-| LETSDIVE_HOME / memory | later | Phase 6 | Room/DataStore foundation only |
+| LETSDIVE_HOME / memory | later | Phase 6 | **Done in staging (0.7.0-phase6); device NOT RUN** |
 | Project Worker | later | Phase 7 | State machine + tests only |
 
 Execution order follows the prompt (brand/shell first, overlay next),
 which satisfies both documents. Phase 2 completes Roadmap Phase 1;
 Phase 3 is Roadmap Phase 2.
+
+## Done in 0.7.0-phase6 (2026-12-19, staging, not yet pushed)
+
+Phase 6 LETSDIVE_HOME + persistent memory. Details:
+docs/DATA_AND_MEMORY.md, CHANGELOG 0.7.0-phase6.
+
+- SAF workspace picker (persisted URI permission, DocumentsContract, no
+  new dependency/permission), §7.2 folder structure + seed files
+  (create-only, never overwrite), live revoked/moved status.
+- Room v5 additive MIGRATION_4_5: memory_entries, task_checkpoints,
+  source_ledger, provider_handoffs, projects.
+- Search = documented LIKE-fallback + pure token ranking (no FTS table:
+  migration could not be device-verified; no cloud embeddings).
+  Selective context assembly (≤8 entries, ≤2,400 chars, redacted,
+  provenance-labelled) injected into every agent step prompt.
+- Checkpoints before first step + after every step + final; resume after
+  process death from Memory screen; episodic memory + provider handoff
+  per run; provider switch preserves state.
+- Secret redaction before storage/prompt/export; keys never in backup.
+- Backup zip + manifest.json SHA-256 per file; restore preview verifies
+  checksums, rejects traversal/unlisted/oversize, owner confirms before
+  import. Export to file or LETSDIVE_HOME/10_BACKUPS.
+- Memory bottom-nav: workspace, resume, backup/restore, handoff,
+  search/add/correct/delete with provenance labels.
+
+### Evidence (local staging, 2026-12-19)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Compile (debug + unit test) | PASS | Gradle offline in-process; 1 real error found/fixed (entity vs domain in export) |
+| Unit tests | PASS | 120 tests via JUnitCore (Gradle executor BLOCKED in sandbox). New memory 8: search ranking, context bounds/redaction, credential scrub, backup round-trip/tamper/traversal, checkpoint resume, handoff, layout. Initial run 116/120 — real bugs fixed (confirmed-boost matched everything; resume marker split by list-plus) |
+| Lint | PASS | 0 errors, 12 warnings, 6 hints |
+| assembleDebug | PASS | APK 12,869,221 bytes, SHA-256 16aee6d76e0fb6e5cbf73b94378b8b357c204c5299afe1fe8e4feb04b7a48f77 |
+| APK metadata/permissions | PASS | aapt2: app.letsdive vc7 0.7.0-phase6 min26 target36; permissions unchanged (SAF needs none) |
+| Device SAF/migration v4→v5/restore-clean-install | NOT RUN | README step 9, Realme 15T |
+| Live provider call | NOT RUN | No owner key |
+| GitHub Actions | NOT RUN | Workflow permission still blocked |
 
 ## Done in 0.6.0-agent (2026-12-19, staging, not yet pushed)
 

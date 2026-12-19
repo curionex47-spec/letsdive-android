@@ -197,10 +197,21 @@ visualisation/captions/pill/review card. `core/overlay/CursorMotion`
 holds travel easing, freehand smoothing/resampling/taper, caption/pill
 state, demo sequence; `core/onboarding` the show-once gate.
 
+## LETSDIVE_HOME + memory (Phase 6)
+
+`core/memory` (pure, tested): search ranking, bounded redacted context
+assembly, handoff generation, checkpoint resume policy, workspace layout,
+checksum-verified backup archive. `data/MemoryData` = Room v5 entities/
+DAO/repository (memory, checkpoints, source ledger, handoffs, projects;
+additive MIGRATION_4_5; LIKE-fallback search — see DATA_AND_MEMORY.md for
+why no FTS table). `data/WorkspaceManager` = SAF tree via
+DocumentsContract, persisted permission, structure creation, backup write.
+Agent runner checkpoints before/after every step and injects memory
+context into prompts; Memory UI is a bottom-nav destination.
+
 ## Phase boundaries (what is NOT here)
 
 No analytics SDK. Vision frames are not uploaded (verified-free route
-is text-only); OCR remains NOT RUN. LETSDIVE_HOME/memory (Phase 6) and
-Project Worker (Phase 7) are not built. Streaming provider responses
-NOT RUN. Device behaviour is NOT RUN until the owner pass
-(README step 7).
+is text-only); OCR remains NOT RUN. Project Worker (Phase 7) is not
+built. Streaming provider responses NOT RUN. Device behaviour is NOT
+RUN until the owner pass (README steps 7-9).

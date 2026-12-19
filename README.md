@@ -8,8 +8,8 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: 0.6.0-agent (Phase 5 providers + owner-feedback UX +
-end-to-end agent loop).** On top of the Phase 0-4 foundation (shell,
+**Current state: 0.7.0-phase6 (Phase 6 LETSDIVE_HOME + persistent
+memory, on top of 0.6.0-agent providers + end-to-end agent loop).** On top of the Phase 0-4 foundation (shell,
 floating icon, Accessibility automation engine, consented capture):
 provider registry with one verified-free route (OpenRouter
 `openrouter/free`, published 20 RPM / 50 RPD, no card; Gemini/Groq
@@ -126,6 +126,17 @@ snapshot push, regenerate it once with any local Gradle
    exact text before anything is sent; decline it and confirm nothing
    was sent. Report results + Android version.
 
+9. Phase 6 checks: open the new Memory tab → Choose folder, pick/create
+   a LETSDIVE folder — structure creation must report success; check the
+   folder in a file manager for 00_CORE…12_CACHE and seed files. Add a
+   memory (e.g. a preference), search for it, correct it, delete a
+   throwaway one. Export backup to a file, then Restore it — preview must
+   show all checksums OK before you confirm; entries import. Run an agent
+   task, force-stop the app mid-run (or after), reopen Memory — an
+   interrupted-task card with Resume must appear if it did not finish.
+   Also confirm upgrading from 0.6.0 keeps tasks/settings (Room v4→v5
+   migration) and report results + Android version.
+
 ## Documentation
 
 - `PROJECT_RULES.md` — non-negotiable engineering and safety rules.
@@ -139,5 +150,6 @@ snapshot push, regenerate it once with any local Gradle
 - `docs/ANDROID_PERMISSIONS.md` — every permission, why, and how to revoke it.
 - `docs/PROVIDER_REGISTRY.md` — verified-free provider research + sources.
 - `docs/AGENT_PROTOCOL.md` — agent loop + JSON action protocol.
+- `docs/DATA_AND_MEMORY.md` — LETSDIVE_HOME, schema v5, backup/restore.
 - `docs/REFERENCE_REPOS.md` — Freedive/CellClaw Step D decision (clean-room).
 - `CHANGELOG.md` — owner-visible changes.

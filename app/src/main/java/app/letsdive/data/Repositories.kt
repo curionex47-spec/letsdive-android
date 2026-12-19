@@ -86,6 +86,8 @@ data class AppSettings(
     val agentStepLimit: Int = 30,
     /** Caption/narration bubble on/off (visual only, silent default). */
     val captionEnabled: Boolean = true,
+    /** SAF tree URI of owner-picked LETSDIVE_HOME (Phase 6); null = not chosen. */
+    val workspaceUri: String? = null,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "letsdive_settings")
@@ -111,6 +113,7 @@ class SettingsRepository(private val context: Context) {
         val providerReserve = intPreferencesKey("provider_reserve_requests")
         val agentStepLimit = intPreferencesKey("agent_step_limit")
         val captionEnabled = booleanPreferencesKey("caption_enabled")
+        val workspaceUri = stringPreferencesKey("workspace_uri")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -135,6 +138,7 @@ class SettingsRepository(private val context: Context) {
             providerReserveRequests = prefs[Keys.providerReserve] ?: 2,
             agentStepLimit = prefs[Keys.agentStepLimit] ?: 30,
             captionEnabled = prefs[Keys.captionEnabled] ?: true,
+            workspaceUri = prefs[Keys.workspaceUri],
         )
     }
 
@@ -185,6 +189,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setCaptionEnabled(value: Boolean) =
         context.dataStore.edit { it[Keys.captionEnabled] = value }
+
+    suspend fun setWorkspaceUri(value: String?) =
+        context.dataStore.edit {
+            if (value == null) it.remove(Keys.workspaceUri) else it[Keys.workspaceUri] = value
+        }
 
     suspend fun setOverlayPosition(edge: String, yFraction: Float) =
         context.dataStore.edit {

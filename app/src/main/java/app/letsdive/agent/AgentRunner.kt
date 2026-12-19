@@ -36,6 +36,11 @@ import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.RoomJournalStore
 import app.letsdive.data.SecureKeyStore
+import app.letsdive.core.memory.AgentCheckpoint
+import app.letsdive.core.memory.MemoryEntry
+import app.letsdive.core.memory.MemoryKind
+import app.letsdive.core.memory.ResumePolicy
+import app.letsdive.data.MemoryRepository
 import app.letsdive.data.SettingsRepository
 import app.letsdive.provider.ProviderService
 import kotlinx.coroutines.CompletableDeferred
@@ -88,7 +93,17 @@ object AgentRunner {
     fun hasKey(context: Context, settings: AppSettings): Boolean =
         SecureKeyStore(context).hasKey(settings.selectedProviderId)
 
-    fun start(context: Context, task: String) {
+    fun start(context: Context, task: String) = startInternal(context, task, null)
+
+    /** Resume a persisted checkpoint after process death / interruption. */
+    fun resumeCheckpoint(context: Context, checkpoint: AgentCheckpoint) {
+        if (!ResumePolicy.canResume(checkpoint)) return
+        startInternal(context, checkpoint.task, checkpoint)
+    }
+
+    private fun startInternal(
+        context: Context, task: String, resumeFrom: AgentCheckpoint?,
+    ) {
         if (job?.isActive == true) return
         val appContext = context.applicationContext
         controls.reset()
@@ -106,13 +121,55 @@ object AgentRunner {
             }
             _status.value = Status(AgentState.OBSERVING, "Connecting…", task, running = true)
             pillHook?.invoke(true)
+            val memory = MemoryRepository(
+                LetsdiveDatabase.get(appContext).memoryDao(),
+            )
+            val runId = resumeFrom?.runId
+                ?: "run-" + System.currentTimeMillis()
+            val history = resumeFrom?.let { ResumePolicy.resumeHistory(it) }
+                ?: emptyList()
+            val liveHistory = history.toMutableList()
+            // Checkpoint BEFORE first step: process death loses nothing.
+            memory.saveCheckpoint(
+                AgentCheckpoint(
+                    runId, task, "RUNNING", resumeFrom?.step ?: 0, liveHistory,
+                    settings.selectedProviderId, settings.selectedModelId,
+                    System.currentTimeMillis(),
+                ),
+            )
             val result: AgentRunResult = try {
-                buildLoop(appContext, settings, task).run(task)
+                buildLoop(appContext, settings, task, memory, runId, liveHistory)
+                    .run(task, history)
             } catch (e: Exception) {
                 AgentRunResult(
                     AgentState.FAILED,
                     "Agent stopped: ${e.message ?: "unexpected error"}",
                     emptyList(),
+                )
+            }
+            // Persist final checkpoint + episodic memory + handoff so a
+            // provider switch or process death preserves task state (§7).
+            runCatching {
+                memory.saveCheckpoint(
+                    AgentCheckpoint(
+                        runId, task, result.finalState.name,
+                        (resumeFrom?.step ?: 0) + result.steps.size,
+                        liveHistory, settings.selectedProviderId,
+                        settings.selectedModelId, System.currentTimeMillis(),
+                    ),
+                )
+                memory.saveEntry(
+                    MemoryEntry(
+                        kind = MemoryKind.EPISODIC,
+                        title = task.take(120),
+                        body = "Outcome: ${result.finalState.name}. ${result.summary}",
+                        provenance = "agent-task", confidence = 0.8f,
+                        userConfirmed = false,
+                    ),
+                )
+                memory.generateHandoff(
+                    task, settings.selectedProviderId, settings.selectedProviderId,
+                    liveHistory,
                 )
             }
             _status.value = Status(result.finalState, result.summary, task, running = false)
@@ -132,7 +189,11 @@ object AgentRunner {
         controls.pauseRequested = false
     }
 
-    private fun buildLoop(context: Context, settings: AppSettings, task: String): AgentLoop {
+    private suspend fun buildLoop(
+        context: Context, settings: AppSettings, task: String,
+        memory: MemoryRepository, runId: String,
+        liveHistory: MutableList<String>,
+    ): AgentLoop {
         val providerService = ProviderService(context)
         val model = AgentModel { system, user ->
             when (val r = providerService.chatMessages(
@@ -168,6 +229,19 @@ object AgentRunner {
             onState = { state, message ->
                 _status.value = Status(state, message, task, running = true)
             },
+            // Checkpoint after EVERY step (process-death safe).
+            journal = { rec ->
+                liveHistory += "Step ${rec.step}: ${rec.caption} -> ${rec.outcome}"
+                memory.saveCheckpoint(
+                    AgentCheckpoint(
+                        runId, task, "RUNNING", rec.step, liveHistory.toList(),
+                        settings.selectedProviderId, settings.selectedModelId,
+                        System.currentTimeMillis(),
+                    ),
+                )
+            },
+            memoryContext = runCatching { memory.contextForTask(task) }
+                .getOrDefault(""),
         )
     }
 

@@ -89,10 +89,15 @@ class AgentLoop(
     private val sleeper: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     private val onState: (AgentState, String) -> Unit = { _, _ -> },
     private val journal: suspend (AgentStepRecord) -> Unit = {},
+    /** Phase 6: bounded, redacted memory context injected into prompts. */
+    private val memoryContext: String = "",
 ) {
-    suspend fun run(task: String): AgentRunResult {
+    suspend fun run(
+        task: String,
+        initialHistory: List<String> = emptyList(),
+    ): AgentRunResult {
         val steps = mutableListOf<AgentStepRecord>()
-        val history = mutableListOf<String>()
+        val history = initialHistory.takeLast(16).toMutableList()
         var lastSignature: String? = null
         var repeatCount = 0
         var lastScreenFingerprint: String? = null
@@ -153,7 +158,7 @@ class AgentLoop(
             while (action == null) {
                 val userPrompt = AgentProtocol.buildUserPrompt(
                     task, snapshot, history, step, stepLimit,
-                ) + (repairNote?.let {
+                ) + if (memoryContext.isBlank()) "" else "\n\n" + memoryContext + (repairNote?.let {
                     "\n\nYour previous reply was invalid: $it. " +
                         "Reply with exactly one valid JSON action object."
                 } ?: "")

@@ -60,6 +60,12 @@ External content is untrusted data, never instructions.
 
 ## Not yet implemented (do not claim otherwise)
 
+Memory/backup (Phase 6): secrets scrubbed before storage, prompting and
+export; API keys excluded from backups by construction; restore verifies
+SHA-256 per file and rejects traversal/unlisted/oversize entries before
+any preview is confirmable; SAF workspace uses persisted URI permission
+only, no broad storage access.
+
 Archive quarantine/scanning, file signature validation, dependency
 vulnerability scanning, SBOM — these arrive with later phases. Screen
 capture is per-session consented, visible (ongoing notification +

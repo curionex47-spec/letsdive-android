@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.7.0-phase6 — LETSDIVE_HOME + persistent memory (2026-12-19)
+
+- SAF workspace picker (persisted URI permission, DocumentsContract, no
+  new dependency, no broad storage permission); full §7.2 folder
+  structure + seed files created only when absent, never overwritten;
+  revoked/moved folder reported honestly with re-pick path.
+- Room v5 additive MIGRATION_4_5: memory_entries, task_checkpoints,
+  source_ledger, provider_handoffs, projects.
+- Memory search (documented LIKE-fallback + pure token ranking; no FTS
+  table whose migration could not be device-verified, no cloud
+  embeddings) and selective context assembly (≤8 entries, ≤2,400 chars,
+  redacted, provenance-labelled) injected into every agent step prompt.
+- Agent checkpoints before first step and after every step; resume after
+  process death from Memory screen (bounded redacted history, re-observe
+  marker); episodic memory + provider handoff generated per run;
+  provider switch preserves task state by construction.
+- Secret redaction before storage/prompt/export (key shapes,
+  password/OTP/PIN, card-shaped digits); API keys never in memory/backup.
+- Export/backup zip with manifest.json SHA-256 per file; restore preview
+  verifies every checksum, rejects traversal/unlisted/oversize, applies
+  nothing until owner confirms. Backup to file or LETSDIVE_HOME/10_BACKUPS.
+- Memory bottom-nav destination: workspace, interrupted-task resume,
+  backup/restore, handoff generation, memory search/add/correct/delete
+  with provenance + confirmed/inferred labels.
+- NOT RUN: device SAF/migration/restore-into-clean-install on Realme 15T
+  (README step 9), live provider call, Actions CI.
+
 ## 0.6.0-agent — Providers, cursor/pill UX, end-to-end agent loop (2026-12-19)
 
 - Phase 5: typed provider registry (OpenRouter `openrouter/free`

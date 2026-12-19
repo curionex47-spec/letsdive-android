@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -26,6 +27,7 @@ import app.letsdive.domain.TaskItem
 import app.letsdive.domain.TaskStatus
 import app.letsdive.ui.designsystem.LocalMotionTokens
 import app.letsdive.ui.home.HomeScreen
+import app.letsdive.ui.memory.MemoryScreen
 import app.letsdive.ui.automation.SelfTestScreen
 import app.letsdive.ui.observation.ObservationScreen
 import app.letsdive.ui.onboarding.OnboardingScreen
@@ -37,13 +39,13 @@ import app.letsdive.ui.tasks.TasksScreen
 private enum class Destination(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Filled.Home),
     TASKS("Tasks", Icons.Filled.List),
+    MEMORY("Memory", Icons.Filled.Star),
     SETTINGS("Settings", Icons.Filled.Settings),
 }
 
 /**
  * App shell: onboarding gate, then Home / Tasks / Settings (spec §2.9).
- * Workspace joins the bar when LETSDIVE_HOME lands (Phase 6) rather than
- * shipping a dead destination now.
+ * Memory destination (Phase 6 LETSDIVE_HOME) joined the bar with real function.
  */
 @Composable
 fun AppShell(
@@ -146,6 +148,10 @@ fun AppShell(
                         },
                         onOpenTask = { openTaskId = it },
                         onRunAgent = onRunAgent,
+                        modifier = contentModifier,
+                    )
+                    Destination.MEMORY -> MemoryScreen(
+                        tasks = tasks.orEmpty(),
                         modifier = contentModifier,
                     )
                     Destination.TASKS -> TasksScreen(
