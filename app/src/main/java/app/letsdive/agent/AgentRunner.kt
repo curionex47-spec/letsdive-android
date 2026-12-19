@@ -84,6 +84,18 @@ object AgentRunner {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
 
+    val isRunning: Boolean get() = job?.isActive == true
+
+    // Last checkpoint context, so owner pause/stop can persist their exact
+    // state immediately (auto-resume must never override the owner).
+    @Volatile private var currentRunId: String? = null
+    @Volatile private var currentTask: String? = null
+    @Volatile private var currentStep: Int = 0
+    @Volatile private var currentHistory: List<String> = emptyList()
+    @Volatile private var currentProviderId: String = ""
+    @Volatile private var currentModelId: String = ""
+    @Volatile private var appContextRef: Context? = null
+
     /** Overlay hooks, registered by FloatingAssistantService while alive. */
     @Volatile var visualiseHook: ((CursorPrimitive, Pt?, String?) -> Unit)? = null
     @Volatile var captionHook: ((String?) -> Unit)? = null
@@ -101,11 +113,21 @@ object AgentRunner {
         startInternal(context, checkpoint.task, checkpoint)
     }
 
+    /** Auto-resume entry (policy already decided): caption + pill + loop. */
+    fun autoResumeCheckpoint(context: Context, checkpoint: AgentCheckpoint) {
+        if (isRunning) return
+        captionHook?.invoke("Resuming task…")
+        pillHook?.invoke(true)
+        resumeCheckpoint(context, checkpoint)
+    }
+
     private fun startInternal(
         context: Context, task: String, resumeFrom: AgentCheckpoint?,
     ) {
         if (job?.isActive == true) return
         val appContext = context.applicationContext
+        appContextRef = appContext
+        currentTask = task
         controls.reset()
         job = scope.launch {
             val settings = SettingsRepository(appContext).settings.first()
@@ -129,6 +151,11 @@ object AgentRunner {
             val history = resumeFrom?.let { ResumePolicy.resumeHistory(it) }
                 ?: emptyList()
             val liveHistory = history.toMutableList()
+            currentRunId = runId
+            currentStep = resumeFrom?.step ?: 0
+            currentHistory = liveHistory.toList()
+            currentProviderId = settings.selectedProviderId
+            currentModelId = settings.selectedModelId
             // Checkpoint BEFORE first step: process death loses nothing.
             memory.saveCheckpoint(
                 AgentCheckpoint(
@@ -178,15 +205,41 @@ object AgentRunner {
 
     fun pause() {
         controls.pauseRequested = true
+        persistOwnerState("PAUSED_BY_OWNER")
     }
 
     fun resume() {
         controls.pauseRequested = false
+        persistOwnerState("RUNNING")
     }
 
     fun stop() {
         controls.stopRequested = true
         controls.pauseRequested = false
+        persistOwnerState("STOPPED_BY_OWNER")
+    }
+
+    /**
+     * Persist owner pause/stop immediately, even if the process dies before
+     * the loop's next journal write. Only RUNNING checkpoints auto-resume.
+     */
+    private fun persistOwnerState(status: String) {
+        val context = appContextRef ?: return
+        val runId = currentRunId ?: return
+        val task = currentTask ?: return
+        scope.launch {
+            runCatching {
+                MemoryRepository(
+                    LetsdiveDatabase.get(context).memoryDao(),
+                ).saveCheckpoint(
+                    AgentCheckpoint(
+                        runId, task, status, currentStep, currentHistory,
+                        currentProviderId, currentModelId,
+                        System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
     }
 
     private suspend fun buildLoop(
@@ -232,9 +285,17 @@ object AgentRunner {
             // Checkpoint after EVERY step (process-death safe).
             journal = { rec ->
                 liveHistory += "Step ${rec.step}: ${rec.caption} -> ${rec.outcome}"
+                currentStep = rec.step
+                currentHistory = liveHistory.toList()
                 memory.saveCheckpoint(
                     AgentCheckpoint(
-                        runId, task, "RUNNING", rec.step, liveHistory.toList(),
+                        runId, task,
+                        when {
+                            controls.stopRequested -> "STOPPED_BY_OWNER"
+                            controls.pauseRequested -> "PAUSED_BY_OWNER"
+                            else -> "RUNNING"
+                        },
+                        rec.step, liveHistory.toList(),
                         settings.selectedProviderId, settings.selectedModelId,
                         System.currentTimeMillis(),
                     ),

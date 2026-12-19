@@ -45,6 +45,11 @@ class LetsdiveAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         AccessibilityBridge.onServiceConnected(this)
+        // Auto-resume trigger: a task deferred for accessibility resumes now.
+        app.letsdive.agent.AutoResumeManager.trigger(
+            applicationContext,
+            app.letsdive.agent.AutoResumeManager.Trigger.ACCESSIBILITY_CONNECTED,
+        )
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

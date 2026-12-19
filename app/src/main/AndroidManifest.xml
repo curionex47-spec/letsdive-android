@@ -24,6 +24,11 @@
          owner's own free API key, behind the Zero-Spend Firewall. Cleartext
          is disabled app-wide via networkSecurityConfig. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Auto-resume after reboot / app update: interrupted RUNNING tasks
+         resume by themselves (owner pause/stop never does). Justified in
+         docs/ANDROID_PERMISSIONS.md. Force-stop still blocks until the
+         owner launches the app manually (Android rule). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Lets the agent resolve "open <app label>" to installed launcher apps. -->
     <queries>
@@ -80,6 +85,19 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+        <!-- Auto-resume: boot/update + inexact watchdog. Boot receiver is
+             exported for protected system broadcasts only. -->
+        <receiver
+            android:name=".agent.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".agent.WatchdogReceiver"
+            android:exported="false" />
         <!-- Screen observation (Phase 4): user-consented MediaProjection session only. -->
         <service
             android:name=".capture.ScreenCaptureService"

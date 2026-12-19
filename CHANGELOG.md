@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.8.0-phase7 — Autonomous Project Worker + auto-resume (2026-12-19)
+
+- Projects bottom-nav destination: assignment intake (goal/context/SAF
+  attachments; txt/md extracted with 2 MB + 60k-char guards and redaction,
+  other types inventoried UNINSPECTED with reason, duplicates flagged),
+  research question planner (provider-driven, labelled OFFLINE_TEMPLATE
+  fallback), source-ledger integration, editable versioned acceptance
+  criteria, versioned work packages in LETSDIVE_HOME/projects/<slug>/
+  (app-private labelled fallback), duplicate-safe submission (persisted
+  idempotency keys; uncertain = inspect, never repeat), pause/resume/
+  stall detection with per-project locks and checkpointed stages
+  (Room v6 MIGRATION_5_6: project_work/project_events/project_submissions),
+  result retrieval to workspace, independent QA (automated checks +
+  NEEDS_MANUAL owner approval, never auto-passed), bounded correction
+  loop (max 2), evidence report markdown in workspace + in-app.
+  Provider-absent blocks honestly at submission; no fake completion.
+  Execution via verified-free provider route + existing agent loop
+  ("Run agent in apps"); no external-site adapter claimed.
+- Auto-resume (owner directive): RUNNING-interrupted tasks resume by
+  themselves — no card tap — on app launch, AccessibilityService
+  connect, overlay FGS start, BOOT_COMPLETED/MY_PACKAGE_REPLACED
+  (RECEIVE_BOOT_COMPLETED added, justified in ANDROID_PERMISSIONS.md)
+  and an inexact 30-min AlarmManager watchdog. Owner pause/stop persists
+  immediately (PAUSED_BY_OWNER/STOPPED_BY_OWNER) and never auto-resumes.
+  Grants/key/quota verified first; missing items named in caption +
+  notification, task stays resumable; Android 12+ background-FGS block
+  falls back to high-priority "Tap to resume task" notification; tasks
+  interrupted >24 h (configurable) marked STALE + notified. Active
+  projects auto-continue on the same triggers. Force-stop blocks all
+  auto-start until manual launch (Android rule, documented); resume then
+  fires immediately.
+- NOT RUN: device Project Worker flow, boot/watchdog/FGS auto-resume,
+  Room v5->v6 migration on Realme 15T (README step 10), live provider
+  call, Actions CI.
+
 ## 0.7.0-phase6 — LETSDIVE_HOME + persistent memory (2026-12-19)
 
 - SAF workspace picker (persisted URI permission, DocumentsContract, no

@@ -209,9 +209,25 @@ DocumentsContract, persisted permission, structure creation, backup write.
 Agent runner checkpoints before/after every step and injects memory
 context into prompts; Memory UI is a bottom-nav destination.
 
+## Project Worker + auto-resume (Phase 7)
+
+`core/project` (pure, tested): intake guards, research planner,
+versioned criteria/work packages, duplicate-submission decisions, stall
+detection, QA evaluation, bounded correction, evidence report, and the
+checkpointed pipeline over provider/store ports. `data/ProjectData` =
+Room v6 (`project_work`, `project_events` audit, `project_submissions`
+idempotency; additive MIGRATION_5_6). `project/ProjectWorkerRunner`
+wires SAF extraction, Zero-Spend provider calls, LETSDIVE_HOME/projects
+artefacts (app-private labelled fallback), source-ledger recording and
+per-project locks. `core/agent/AutoResume` (pure, tested) distinguishes
+RUNNING-interrupted from PAUSED/STOPPED-by-owner; `agent/AutoResumeManager`
++ boot/watchdog receivers implement every Android-legal resume trigger
+(see docs/PROJECT_WORKER.md). Projects is a bottom-nav destination.
+
 ## Phase boundaries (what is NOT here)
 
 No analytics SDK. Vision frames are not uploaded (verified-free route
-is text-only); OCR remains NOT RUN. Project Worker (Phase 7) is not
-built. Streaming provider responses NOT RUN. Device behaviour is NOT
-RUN until the owner pass (README steps 7-9).
+is text-only); OCR remains NOT RUN. No external-site adapter is claimed
+for the Project Worker (provider route + agent loop only). Streaming
+provider responses NOT RUN. Device behaviour (incl. boot/watchdog
+auto-resume) is NOT RUN until the owner pass (README steps 7-10).

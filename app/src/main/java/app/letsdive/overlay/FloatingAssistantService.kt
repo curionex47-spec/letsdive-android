@@ -129,6 +129,11 @@ class FloatingAssistantService : Service() {
         createNotificationChannel()
         observeState()
         registerAgentHooks()
+        // Auto-resume trigger: overlay (re)start can resume interrupted work.
+        app.letsdive.agent.AutoResumeManager.trigger(
+            applicationContext,
+            app.letsdive.agent.AutoResumeManager.Trigger.OVERLAY_START,
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

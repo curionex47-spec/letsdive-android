@@ -88,6 +88,10 @@ data class AppSettings(
     val captionEnabled: Boolean = true,
     /** SAF tree URI of owner-picked LETSDIVE_HOME (Phase 6); null = not chosen. */
     val workspaceUri: String? = null,
+    /** Owner directive: interrupted RUNNING tasks auto-resume by themselves. */
+    val autoResumeEnabled: Boolean = true,
+    /** Tasks interrupted longer than this are stale, never auto-resumed. */
+    val autoResumeWindowHours: Int = 24,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "letsdive_settings")
@@ -114,6 +118,8 @@ class SettingsRepository(private val context: Context) {
         val agentStepLimit = intPreferencesKey("agent_step_limit")
         val captionEnabled = booleanPreferencesKey("caption_enabled")
         val workspaceUri = stringPreferencesKey("workspace_uri")
+        val autoResumeEnabled = booleanPreferencesKey("auto_resume_enabled")
+        val autoResumeWindowHours = intPreferencesKey("auto_resume_window_hours")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -139,6 +145,8 @@ class SettingsRepository(private val context: Context) {
             agentStepLimit = prefs[Keys.agentStepLimit] ?: 30,
             captionEnabled = prefs[Keys.captionEnabled] ?: true,
             workspaceUri = prefs[Keys.workspaceUri],
+            autoResumeEnabled = prefs[Keys.autoResumeEnabled] ?: true,
+            autoResumeWindowHours = prefs[Keys.autoResumeWindowHours] ?: 24,
         )
     }
 
@@ -194,6 +202,12 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit {
             if (value == null) it.remove(Keys.workspaceUri) else it[Keys.workspaceUri] = value
         }
+
+    suspend fun setAutoResumeEnabled(value: Boolean) =
+        context.dataStore.edit { it[Keys.autoResumeEnabled] = value }
+
+    suspend fun setAutoResumeWindowHours(value: Int) =
+        context.dataStore.edit { it[Keys.autoResumeWindowHours] = value.coerceIn(1, 168) }
 
     suspend fun setOverlayPosition(edge: String, yFraction: Float) =
         context.dataStore.edit {

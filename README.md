@@ -8,8 +8,16 @@ local-first, silent by default, and built under a hard Zero-Spend rule:
 free tools and genuinely free quotas only, with paid usage blocked
 technically rather than merely discouraged.
 
-**Current state: 0.7.0-phase6 (Phase 6 LETSDIVE_HOME + persistent
-memory, on top of 0.6.0-agent providers + end-to-end agent loop).** On top of the Phase 0-4 foundation (shell,
+**Current state: 0.8.0-phase7 (Phase 7 Autonomous Project Worker +
+auto-resume, on top of 0.7.0-phase6 LETSDIVE_HOME/memory and 0.6.0-agent
+providers + agent loop).** Projects tab: assignment intake with SAF
+attachments, research planner, versioned criteria/work packages,
+duplicate-safe provider submission, independent QA with bounded
+corrections, evidence reports in LETSDIVE_HOME/projects. Interrupted
+RUNNING tasks auto-resume by themselves (launch, accessibility connect,
+overlay start, boot/update, watchdog); owner pause/stop never does;
+force-stop blocks auto-start until manual launch (Android rule), then
+resume fires immediately — see docs/PROJECT_WORKER.md. On top of the Phase 0-4 foundation (shell,
 floating icon, Accessibility automation engine, consented capture):
 provider registry with one verified-free route (OpenRouter
 `openrouter/free`, published 20 RPM / 50 RPD, no card; Gemini/Groq
@@ -137,6 +145,22 @@ snapshot push, regenerate it once with any local Gradle
    Also confirm upgrading from 0.6.0 keeps tasks/settings (Room v4→v5
    migration) and report results + Android version.
 
+10. Phase 7 + auto-resume checks: open the Projects tab → New assignment
+   (e.g. "Write a 1-page guide to free Android automation tools"), attach
+   a .txt/.md file → worker must progress through stages with evidence;
+   without a provider key it must BLOCK at submission with the exact
+   reason (not fake-complete), and Resume after adding the key must
+   continue the same project. Check QA verdicts, edit criteria (new
+   version), and the evidence report; look in LETSDIVE_HOME/projects for
+   work-package/result/report files. Auto-resume: start an agent task,
+   kill the app process mid-task (swipe from recents / adb), reopen —
+   it must resume by itself with "Resuming task…" (no card tap). Pause a
+   task, kill and reopen — it must NOT resume. Reboot the phone with a
+   task interrupted — it must resume or post "Tap to resume task".
+   Force-stop LETSDIVE, confirm nothing auto-starts (Android rule), then
+   launch manually — resume must fire immediately. Report results +
+   Android version.
+
 ## Documentation
 
 - `PROJECT_RULES.md` — non-negotiable engineering and safety rules.
@@ -151,5 +175,6 @@ snapshot push, regenerate it once with any local Gradle
 - `docs/PROVIDER_REGISTRY.md` — verified-free provider research + sources.
 - `docs/AGENT_PROTOCOL.md` — agent loop + JSON action protocol.
 - `docs/DATA_AND_MEMORY.md` — LETSDIVE_HOME, schema v5, backup/restore.
+- `docs/PROJECT_WORKER.md` — Phase 7 pipeline, QA/corrections, auto-resume paths + force-stop honesty.
 - `docs/REFERENCE_REPOS.md` — Freedive/CellClaw Step D decision (clean-room).
 - `CHANGELOG.md` — owner-visible changes.

@@ -3,6 +3,7 @@ package app.letsdive.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import android.provider.DocumentsContract
 import app.letsdive.core.memory.WorkspaceLayout
 
@@ -33,7 +34,7 @@ object WorkspaceManager {
         if (uriString.isNullOrBlank()) {
             return Status(null, false, "No LETSDIVE_HOME folder chosen yet.")
         }
-        val uri = Uri.parse(uriString)
+        val uri = uriString.toUri()
         val persisted = context.contentResolver.persistedUriPermissions
             .any { it.uri == uri && it.isReadPermission && it.isWritePermission }
         if (!persisted) {
@@ -108,7 +109,7 @@ object WorkspaceManager {
      * absent). Returns a human summary; partial failures are named.
      */
     fun createStructure(context: Context, uriString: String): String {
-        val uri = Uri.parse(uriString)
+        val uri = uriString.toUri()
         val rootId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
             ?: return "Could not read the chosen folder."
         var created = 0
@@ -152,7 +153,7 @@ object WorkspaceManager {
 
     /** Writes a backup zip into 10_BACKUPS inside LETSDIVE_HOME. */
     fun writeBackup(context: Context, uriString: String, bytes: ByteArray, fileName: String): String {
-        val uri = Uri.parse(uriString)
+        val uri = uriString.toUri()
         val rootId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
             ?: return "Could not read the chosen folder."
         val backupsId = ensurePath(context, uri, rootId, "10_BACKUPS")
@@ -169,5 +170,41 @@ object WorkspaceManager {
         }.getOrDefault(false)
         return if (ok) "Backup written to LETSDIVE_HOME/10_BACKUPS/$fileName"
         else "Backup write failed — check folder access."
+    }
+
+    /**
+     * Writes/overwrites a text file at a relative path inside LETSDIVE_HOME
+     * (Phase 7 project artefacts: projects/<slug>/…). Creates folders.
+     * Returns a human-readable destination or failure; never pretends.
+     */
+    fun writeTextFile(
+        context: Context, uriString: String, relativePath: String, content: String,
+    ): String {
+        val uri = uriString.toUri()
+        val rootId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            ?: return "LETSDIVE_HOME unreadable; file not written to workspace."
+        val dir = relativePath.substringBeforeLast('/', "")
+        val name = relativePath.substringAfterLast('/')
+        val parentId = if (dir.isEmpty()) rootId else ensurePath(context, uri, rootId, dir)
+            ?: return "Could not create $dir in LETSDIVE_HOME."
+        val existingId = childId(context, uri, parentId, name)
+        val fileUri = if (existingId != null) {
+            DocumentsContract.buildDocumentUriUsingTree(uri, existingId)
+        } else {
+            val parentUri = DocumentsContract.buildDocumentUriUsingTree(uri, parentId)
+            runCatching {
+                DocumentsContract.createDocument(
+                    context.contentResolver, parentUri, "text/markdown", name,
+                )
+            }.getOrNull() ?: return "Could not create $relativePath in LETSDIVE_HOME."
+        }
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(fileUri, "wt")?.use {
+                it.write(content.toByteArray(Charsets.UTF_8))
+            } ?: error("no stream")
+            true
+        }.getOrDefault(false)
+        return if (ok) "LETSDIVE_HOME/$relativePath"
+        else "Write to LETSDIVE_HOME/$relativePath failed — check folder access."
     }
 }

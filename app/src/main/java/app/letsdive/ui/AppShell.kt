@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
@@ -31,6 +32,7 @@ import app.letsdive.ui.memory.MemoryScreen
 import app.letsdive.ui.automation.SelfTestScreen
 import app.letsdive.ui.observation.ObservationScreen
 import app.letsdive.ui.onboarding.OnboardingScreen
+import app.letsdive.ui.projects.ProjectsScreen
 import app.letsdive.ui.providers.ProviderCenterScreen
 import app.letsdive.ui.settings.SettingsScreen
 import app.letsdive.ui.tasks.TaskDetailScreen
@@ -39,6 +41,7 @@ import app.letsdive.ui.tasks.TasksScreen
 private enum class Destination(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Filled.Home),
     TASKS("Tasks", Icons.Filled.List),
+    PROJECTS("Projects", Icons.Filled.Add),
     MEMORY("Memory", Icons.Filled.Star),
     SETTINGS("Settings", Icons.Filled.Settings),
 }
@@ -148,6 +151,9 @@ fun AppShell(
                         },
                         onOpenTask = { openTaskId = it },
                         onRunAgent = onRunAgent,
+                        modifier = contentModifier,
+                    )
+                    Destination.PROJECTS -> ProjectsScreen(
                         modifier = contentModifier,
                     )
                     Destination.MEMORY -> MemoryScreen(

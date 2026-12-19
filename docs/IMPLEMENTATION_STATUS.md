@@ -1,6 +1,6 @@
 # LETSDIVE Implementation Status
 
-Last updated: 2026-12-19 (0.7.0-phase6, local staging; 0.6.0-agent pushed at `a76cd28` on `muse/phase-0-1-shell`)
+Last updated: 2026-12-19 (0.8.0-phase7, local staging; 0.7.0-phase6 pushed at `ea0bece` on `muse/phase-0-1-shell`)
 
 ## Provenance
 
@@ -28,11 +28,48 @@ Last updated: 2026-12-19 (0.7.0-phase6, local staging; 0.6.0-agent pushed at `a7
 | Providers + Zero-Spend enforcement | later | Phase 5 | **Done in staging (0.6.0-agent); live call NOT RUN (owner key)** |
 | Agent loop (owner directive, ahead of Project Worker) | later | Phase 7-adjacent | **Done in staging; device cross-app NOT RUN** |
 | LETSDIVE_HOME / memory | later | Phase 6 | **Done in staging (0.7.0-phase6); device NOT RUN** |
-| Project Worker | later | Phase 7 | State machine + tests only |
+| Project Worker + auto-resume | later | Phase 7 | **Done in staging (0.8.0-phase7); device NOT RUN** |
 
 Execution order follows the prompt (brand/shell first, overlay next),
 which satisfies both documents. Phase 2 completes Roadmap Phase 1;
 Phase 3 is Roadmap Phase 2.
+
+## Done in 0.8.0-phase7 (2026-12-19, staging, not yet pushed)
+
+Phase 7 Autonomous Project Worker MVP + owner auto-resume directive.
+Details: docs/PROJECT_WORKER.md, CHANGELOG 0.8.0-phase7.
+
+- Full §6 pipeline checkpointed in Room v6 (additive MIGRATION_5_6:
+  project_work, project_events audit, project_submissions idempotency):
+  intake + SAF txt/md extraction guards, research planner (provider or
+  labelled offline template) + source ledger, editable versioned
+  criteria, versioned work packages in LETSDIVE_HOME/projects/<slug>/,
+  duplicate-safe submission (uncertain = inspect, never repeat),
+  pause/resume/stall + per-project locks, result persistence,
+  independent QA (NEEDS_MANUAL never auto-passed), correction loop
+  max 2, evidence report. Provider-absent = explicit BLOCKED.
+  Projects bottom-nav UI: create/detail/progress/QA/report.
+- Auto-resume: RUNNING-interrupted only (PAUSED_BY_OWNER /
+  STOPPED_BY_OWNER persist immediately, never auto-resume); triggers =
+  app launch, accessibility connect, overlay FGS start,
+  BOOT_COMPLETED/MY_PACKAGE_REPLACED (RECEIVE_BOOT_COMPLETED justified),
+  inexact AlarmManager watchdog; grants/key/quota verified, missing
+  named via caption+notification, FGS-block tap-notification fallback,
+  >24 h (configurable) stale marking, active projects auto-continue.
+  Force-stop honesty documented (blocks until manual launch).
+
+### Evidence (local staging, 2026-12-19)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Compile (debug + unit test) | PASS | Gradle offline in-process; 1 real error found/fixed (missing Icons.Add import) |
+| Unit tests | PASS | 142 tests via JUnitCore (Gradle executor BLOCKED in sandbox). New project 14: intake guards, planner, criteria/work-package versioning, duplicate guard, QA, correction bound, stall, report, full pipeline with correction cycle, provider-absent block, manual-QA pause, uncertain inspect-only. New auto-resume 8: interrupted resumes, owner pause/stop never, stale window, missing-grant defer, uncertain inspect-only, disabled |
+| Lint | PASS | 0 errors (warnings/hints minor, pre-existing classes) |
+| assembleDebug | PASS | APK size/SHA in staging report to parent |
+| APK metadata/permissions | PASS | aapt2: app.letsdive vc8 0.8.0-phase7 min26 target36; prior permissions + RECEIVE_BOOT_COMPLETED |
+| Device project flow / boot+watchdog auto-resume / migration v5->v6 | NOT RUN | README step 10, Realme 15T |
+| Live provider call | NOT RUN | No owner key |
+| GitHub Actions | NOT RUN | Workflow permission still blocked |
 
 ## Done in 0.7.0-phase6 (2026-12-19, staging, not yet pushed)
 

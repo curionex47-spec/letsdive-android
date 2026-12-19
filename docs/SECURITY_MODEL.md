@@ -66,6 +66,15 @@ SHA-256 per file and rejects traversal/unlisted/oversize entries before
 any preview is confirmable; SAF workspace uses persisted URI permission
 only, no broad storage access.
 
+Project Worker (Phase 7): attachment extraction is size/type-guarded
+and redacted before storage/prompts; uninspected files are recorded, not
+discarded; submissions carry persisted idempotency keys (uncertain =
+inspect, never repeat); QA never auto-passes manual criteria; completion
+requires an evidence report. Auto-resume only revives RUNNING-interrupted
+tasks — owner pause/stop persists immediately and is never overridden;
+stale tasks (>24 h default) are marked, not resumed; force-stop blocks
+auto-start until manual launch (Android rule).
+
 Archive quarantine/scanning, file signature validation, dependency
 vulnerability scanning, SBOM — these arrive with later phases. Screen
 capture is per-session consented, visible (ongoing notification +
