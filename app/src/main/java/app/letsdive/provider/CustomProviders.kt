@@ -261,8 +261,129 @@ fun probeModels(
             connection.errorStream
         }
         val body = stream?.use {
-            app.letsdive.core.security.BoundedRead.bytes(it, 65_536)
-                ?.let { bytes -> String(bytes, Charsets.UTF_8) }
+            // Model lists can be long (gateways list hundreds);
+            // still strictly bounded.
+            app.letsdive.core.security.BoundedRead.bytes(
+                it, MAX_MODELS_BYTES,
+            )?.let { bytes -> String(bytes, Charsets.UTF_8) }
+        } ?: ""
+        app.letsdive.core.provider.ProviderDetection.ProbeOutcome(
+            httpStatus = status,
+            body = body,
+        )
+    } catch (e: Exception) {
+        app.letsdive.core.provider.ProviderDetection.ProbeOutcome(null)
+    } finally {
+        connection?.disconnect()
+    }
+}
+
+/** Hard cap for a /models reply body (4 MiB). */
+const val MAX_MODELS_BYTES: Long = 4L * 1024 * 1024
+
+/**
+ * Phase 13.1 model fetch for a known shape: GET {base}/models with
+ * only that shape's auth headers — OpenAI-compatible
+ * `Authorization: Bearer`, Anthropic-compatible `x-api-key` +
+ * `anthropic-version`. Key goes only to the host the owner entered,
+ * redirects never followed, body/time bounded. Anthropic lists are
+ * paginated (`has_more`/`last_id`); up to 3 pages are merged.
+ * Returns status + body (merged `data` array when paginated) for
+ * [app.letsdive.core.provider.ModelDiscovery] to classify.
+ */
+fun fetchModels(
+    baseUrl: String,
+    enteredKey: String,
+    shape: CustomApiShape,
+): app.letsdive.core.provider.ProviderDetection.ProbeOutcome {
+    val first = fetchModelsPage(baseUrl, enteredKey, shape, null)
+    if (shape != CustomApiShape.ANTHROPIC_COMPATIBLE ||
+        first.httpStatus !in 200..299
+    ) {
+        return first
+    }
+    // Merge Anthropic pages: {"data":[…],"has_more":true,"last_id":…}
+    val ids = mutableListOf<JSONObject>()
+    var page = first
+    var pages = 0
+    while (pages < 3) {
+        val root = runCatching { JSONObject(page.body) }.getOrNull()
+            ?: break
+        val data = root.optJSONArray("data") ?: break
+        for (i in 0 until data.length()) {
+            data.optJSONObject(i)?.let { ids += it }
+        }
+        pages++
+        if (!root.optBoolean("has_more", false)) break
+        val lastId = root.optString("last_id").takeIf { it.isNotBlank() }
+            ?: break
+        page = fetchModelsPage(baseUrl, enteredKey, shape, lastId)
+        if (page.httpStatus !in 200..299) break
+    }
+    if (ids.isEmpty()) return first
+    val merged = JSONObject().put(
+        "data",
+        JSONArray().also { array -> ids.forEach { array.put(it) } },
+    )
+    return app.letsdive.core.provider.ProviderDetection.ProbeOutcome(
+        httpStatus = 200,
+        body = merged.toString(),
+    )
+}
+
+private fun fetchModelsPage(
+    baseUrl: String,
+    enteredKey: String,
+    shape: CustomApiShape,
+    afterId: String?,
+): app.letsdive.core.provider.ProviderDetection.ProbeOutcome {
+    var urlText = app.letsdive.core.provider.ProviderDetection
+        .modelsUrl(baseUrl)
+    if (afterId != null) {
+        urlText += "?after_id=" +
+            java.net.URLEncoder.encode(afterId, "UTF-8") + "&limit=100"
+    }
+    val host = app.letsdive.core.provider.CustomProviderRules
+        .hostOf(urlText)
+    val url = runCatching { URL(urlText) }.getOrNull()
+        ?: return app.letsdive.core.provider.ProviderDetection
+            .ProbeOutcome(null)
+    if (url.protocol != "https" || url.host != host) {
+        return app.letsdive.core.provider.ProviderDetection
+            .ProbeOutcome(null)
+    }
+    var connection: HttpURLConnection? = null
+    return try {
+        connection = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = OpenAiCompatibleAdapter.CONNECT_TIMEOUT_MS
+            readTimeout = 20_000
+            instanceFollowRedirects = false
+            when (shape) {
+                CustomApiShape.OPENAI_COMPATIBLE ->
+                    setRequestProperty(
+                        "Authorization", "Bearer $enteredKey",
+                    )
+                CustomApiShape.ANTHROPIC_COMPATIBLE -> {
+                    setRequestProperty("x-api-key", enteredKey)
+                    setRequestProperty(
+                        "anthropic-version",
+                        AnthropicJson.VERSION_HEADER_VALUE,
+                    )
+                }
+            }
+            setRequestProperty("Accept", "application/json")
+        }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+        val body = stream?.use {
+            app.letsdive.core.security.BoundedRead.bytes(
+                it, MAX_MODELS_BYTES,
+            )?.let { bytes -> String(bytes, Charsets.UTF_8) }
         } ?: ""
         app.letsdive.core.provider.ProviderDetection.ProbeOutcome(
             httpStatus = status,

@@ -289,6 +289,104 @@ class ProviderService(
     }
 
     /**
+     * Phase 13.1 Detect & fetch models for a custom provider: detect
+     * OpenAI- vs Anthropic-compatible, fetch GET {base}/models with
+     * the entered key (only to the entered host), and return ONLY
+     * models usable in the LETSDIVE workflow, best first, for the
+     * owner to pick. Fetch failure returns a plain reason and the
+     * form falls back to manual model entry. Nothing is saved here;
+     * Test of the selected model and Save still follow.
+     *
+     * Built-in catalogue providers deliberately do not fetch: their
+     * models are already curated usable/free-verified, and a raw
+     * /models list could surface paid or non-chat models against the
+     * zero-spend rule. Fetching is a custom-provider feature.
+     */
+    suspend fun detectAndFetchModels(
+        baseUrl: String,
+        enteredKey: String,
+        manualShape: app.letsdive.core.provider.CustomApiShape?,
+    ): app.letsdive.core.provider.DetectFetchResult {
+        val detection = app.letsdive.core.provider.ProviderDetection
+        val discovery = app.letsdive.core.provider.ModelDiscovery
+        val key = enteredKey.trim()
+        val url = app.letsdive.core.provider.CustomProviderRules
+            .normaliseBaseUrl(baseUrl)
+        if (manualShape != null) {
+            val outcome = withContext(Dispatchers.IO) {
+                fetchModels(url, key, manualShape)
+            }
+            val models = if (outcome.httpStatus in 200..299) {
+                discovery.discover(outcome.body)
+            } else {
+                null
+            }
+            return if (models != null) {
+                app.letsdive.core.provider.DetectFetchResult(
+                    shape = manualShape,
+                    models = models,
+                    failureReason = null,
+                    message = "${manualShape.label} — " +
+                        models.summaryLine() +
+                        " Pick one, then Test.",
+                )
+            } else {
+                val reason = app.letsdive.core.provider
+                    .DetectFetchResult.failureReasonFor(
+                        outcome.httpStatus, parsed = false,
+                    )
+                app.letsdive.core.provider.DetectFetchResult(
+                    shape = manualShape,
+                    models = null,
+                    failureReason = reason,
+                    message = reason,
+                )
+            }
+        }
+        val hint = detection.hintFromUrl(url)
+        val probe = withContext(Dispatchers.IO) { probeModels(url, key) }
+        val decision = detection.decide(hint, probe)
+        val models = if (probe.httpStatus in 200..299) {
+            discovery.discover(probe.body)
+        } else {
+            null
+        }
+        if (models != null && decision.shape != null) {
+            return app.letsdive.core.provider.DetectFetchResult(
+                shape = decision.shape,
+                models = models,
+                failureReason = null,
+                message = "Detected: ${decision.shape.label} — " +
+                    models.summaryLine() + " Pick one, then Test.",
+            )
+        }
+        if (models != null) {
+            // Model list answered but shape still ambiguous: fetch
+            // again shape-specifically in hint/try order is wasteful;
+            // default OpenAI-compatible (most gateways) and let Test
+            // prove it, with manual override available.
+            val shape = hint ?: app.letsdive.core.provider
+                .CustomApiShape.OPENAI_COMPATIBLE
+            return app.letsdive.core.provider.DetectFetchResult(
+                shape = shape,
+                models = models,
+                failureReason = null,
+                message = "Detected: ${shape.label} — " +
+                    models.summaryLine() + " Pick one, then Test. " +
+                    "If Test fails, pick the other kind above.",
+            )
+        }
+        val reason = app.letsdive.core.provider.DetectFetchResult
+            .failureReasonFor(probe.httpStatus, parsed = false)
+        return app.letsdive.core.provider.DetectFetchResult(
+            shape = decision.shape ?: hint,
+            models = null,
+            failureReason = reason,
+            message = reason,
+        )
+    }
+
+    /**
      * Phase 13 Detect & Test for a custom provider: work out
      * OpenAI-compatible vs Anthropic-compatible from the URL, a safe
      * GET /models probe, and minimal 1-word test requests — then
@@ -326,7 +424,10 @@ class ProviderService(
         val modelsProbe = withContext(Dispatchers.IO) {
             probeModels(template.baseUrl, key)
         }
-        val suggestedModel = detection.firstModelId(modelsProbe.body)
+        // Phase 13.1: suggest only a model usable here, never the
+        // raw first entry (which may be an embedding/TTS model).
+        val suggestedModel = app.letsdive.core.provider.ModelDiscovery
+            .discover(modelsProbe.body)?.autoPick?.id
         val probeDecision = detection.decide(hint, modelsProbe)
         // Try shapes in evidence order; a successful 1-word test is
         // both detection and connection proof.

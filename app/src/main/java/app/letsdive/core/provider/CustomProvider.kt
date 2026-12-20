@@ -120,7 +120,28 @@ object CustomProviderRules {
         hostOf(normaliseBaseUrl(baseUrl)).isBlank() ||
             '.' !in hostOf(normaliseBaseUrl(baseUrl)) ->
             "That URL doesn't look complete — check the host part."
-        modelId.isBlank() -> "Enter the model ID exactly as the provider names it."
+        modelId.isBlank() ->
+            "Fetch the models and pick one, or type a model ID."
+        apiKey.isBlank() -> "Paste your API key — it stays on this phone."
+        apiKey.any { it.isWhitespace() } ->
+            "The key has spaces in it — paste it again without spaces."
+        else -> null
+    }
+
+    /**
+     * Problem blocking Detect & fetch models (Phase 13.1): only the
+     * base URL + key are needed — the model is fetched, not typed.
+     */
+    fun fetchValidationProblem(
+        baseUrl: String,
+        apiKey: String,
+    ): String? = when {
+        baseUrl.isBlank() -> "Paste the base URL, like https://api.example.com/v1"
+        !normaliseBaseUrl(baseUrl).startsWith("https://") ->
+            "The URL must start with https:// so your key stays private."
+        hostOf(normaliseBaseUrl(baseUrl)).isBlank() ||
+            '.' !in hostOf(normaliseBaseUrl(baseUrl)) ->
+            "That URL doesn't look complete — check the host part."
         apiKey.isBlank() -> "Paste your API key — it stays on this phone."
         apiKey.any { it.isWhitespace() } ->
             "The key has spaces in it — paste it again without spaces."

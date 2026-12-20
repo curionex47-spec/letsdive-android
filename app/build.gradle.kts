@@ -18,8 +18,8 @@ android {
         applicationId = "app.letsdive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.4.0-phase13"
+        versionCode = 15
+        versionName = "1.4.1-phase13"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }

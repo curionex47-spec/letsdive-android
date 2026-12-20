@@ -320,13 +320,18 @@ Install over Phase 12 (update-in-place, data/keys/history kept). Then check:
    to stop listening. Replies are text under the cursor only — no
    voice replies, no mode button anywhere.
 5. **Custom provider**: Providers → Your providers → Add. Name, base
-   URL, model ID, key, position — kind stays on **Auto-detect**.
-   Tap **1 · Detect & Test**: it works out OpenAI-compatible vs
-   Anthropic-compatible itself, shows the detected type and green
-   Connected, then **2 · Save provider** unlocks. Pick a kind
-   manually only if detection is unsure. Same test-first rule on
-   every built-in provider: Test first, Save second, never
-   save-then-test.
+   URL, key, position — kind stays on **Auto-detect** (Phase 13.1:
+   no model ID to type). Tap **1 · Detect & fetch models**: it works
+   out OpenAI-compatible vs Anthropic-compatible itself, fetches the
+   model list, and shows **only models usable here** (chat models;
+   embedding/speech/image models are hidden, with a count like
+   "12 models found, 5 usable here"). Best model is preselected —
+   change it if you like — then **2 · Test selected model** must go
+   green before **3 · Save provider** unlocks. If fetching fails it
+   says why in plain words and only then lets you type a model ID.
+   Changing the URL or key clears the list — fetch again. Same
+   test-first rule on every built-in provider: Test first, Save
+   second, never save-then-test.
 6. **Sessions**: Home "Recent sessions" and Tasks show one box per
    talking session with a headline; tap to expand commands; Delete is
    solid red, asks first, and works.

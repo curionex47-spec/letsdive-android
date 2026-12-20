@@ -1,3 +1,18 @@
+## 1.4.1-phase13 — Usable-model fetch for custom providers
+
+- Custom provider form: enter base URL + key, tap Detect & fetch
+  models. Kind auto-detected (OpenAI/Anthropic-compatible), model
+  list fetched from the entered host only, and ONLY models usable in
+  the LETSDIVE workflow are shown (chat/text; vision/tools/JSON
+  preferred, auto-picked best preselected). Embedding, rerank,
+  speech, image/video, moderation, realtime and deprecated models
+  are hidden with an honest count. Manual model entry only when
+  fetching fails, with the plain reason. URL/key edits invalidate
+  list/selection/test. Test selected model green before Save.
+- Built-in providers deliberately do not fetch /models: catalogue
+  models are already curated usable/free-verified (zero-spend).
+- Evidence: 333/333 unit tests. Device/live fetch NOT RUN.
+
 ## 1.3.0-phase12 — Skills B-H
 
 Manifest v2, auto/multi-skill planning, Activity History, persistent todo, ZIP/GitHub import with quarantine, 82 built-in skills, declarative plugins, recorded skill/provider switching. 282 unit tests.

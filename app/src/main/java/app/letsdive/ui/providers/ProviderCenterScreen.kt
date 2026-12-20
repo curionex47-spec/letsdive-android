@@ -1251,6 +1251,11 @@ private fun CustomProviderForm(
     var vision by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
+    // Phase 13.1: fetched usable-only model list + selection.
+    var fetchState by remember {
+        mutableStateOf(app.letsdive.core.provider.ModelFetchState())
+    }
+    var modelSearch by remember { mutableStateOf("") }
     var testState by remember {
         mutableStateOf(
             app.letsdive.core.provider.TestBeforeSaveState(),
@@ -1262,12 +1267,22 @@ private fun CustomProviderForm(
     }
     val fingerprint = testState.fingerprint(
         providerId, baseUrl,
-        (shapeChoice ?: detectedShape)?.name ?: "AUTO",
+        shape.name,
         modelId, apiKey,
     )
     fun edited() {
         testState = testState.onEdited()
+        message = null
+    }
+    // URL/key/kind edits invalidate the fetched list, the selected
+    // model and any green test — re-fetch is required (Phase 13.1),
+    // so a model from another endpoint can never be saved.
+    fun connectionEdited() {
+        testState = testState.onEdited()
         detectedShape = null
+        fetchState = fetchState.onConnectionEdited()
+        modelSearch = ""
+        modelId = ""
         message = null
     }
     fun def() = app.letsdive.core.provider.CustomProviderDef(
@@ -1293,8 +1308,9 @@ private fun CustomProviderForm(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Any base URL + key + model. I detect the kind " +
-                        "and test first — then you save.",
+                    "Any base URL + key. I detect the kind, fetch " +
+                        "its models, show only usable ones, test " +
+                        "first — then you save.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1313,10 +1329,15 @@ private fun CustomProviderForm(
                     onChange: (String) -> Unit,
                     placeholder: String,
                     password: Boolean = false,
+                    connection: Boolean = false,
                 ) {
                     OutlinedTextField(
                         value = value,
-                        onValueChange = { onChange(it); edited() },
+                        onValueChange = {
+                            onChange(it)
+                            if (connection) connectionEdited()
+                            else edited()
+                        },
                         modifier = Modifier.fillMaxWidth()
                             .padding(bottom = 10.dp)
                             .semantics {
@@ -1349,12 +1370,164 @@ private fun CustomProviderForm(
                 field(
                     baseUrl, { baseUrl = it },
                     "Base URL, like https://api.example.com/v1",
+                    connection = true,
                 )
                 field(
-                    modelId, { modelId = it },
-                    "Model ID, exactly as named there",
+                    apiKey, { apiKey = it }, "API key",
+                    password = true, connection = true,
                 )
-                field(apiKey, { apiKey = it }, "API key", password = true)
+                // Phase 13.1: models are fetched, not typed. Manual
+                // entry appears only when fetching failed.
+                val fetched = fetchState.result
+                when {
+                    fetched != null && fetched.usable.isNotEmpty() -> {
+                        Text(
+                            fetched.summaryLine(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                        if (fetched.usable.size > 8) {
+                            OutlinedTextField(
+                                value = modelSearch,
+                                onValueChange = { modelSearch = it },
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .semantics {
+                                        contentDescription =
+                                            "Search usable models"
+                                    },
+                                placeholder = {
+                                    Text("Search usable models")
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors =
+                                    OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = IndigoSoft,
+                                        unfocusedBorderColor = Color.White
+                                            .copy(alpha = 0.18f),
+                                    ),
+                            )
+                        }
+                        val shown = fetched.usable.filter {
+                            modelSearch.isBlank() ||
+                                modelSearch.trim().lowercase() in
+                                it.id.lowercase()
+                        }.take(50)
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .height(
+                                    (shown.size.coerceAtMost(6) * 56)
+                                        .dp,
+                                )
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            shown.forEach { usable ->
+                                val selected =
+                                    usable.id == modelId.trim()
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(
+                                            role = Role.RadioButton,
+                                        ) {
+                                            fetchState = fetchState
+                                                .onSelect(usable.id)
+                                            modelId = usable.id
+                                            vision = usable.vision
+                                            edited()
+                                        }
+                                        .padding(
+                                            horizontal = 10.dp,
+                                            vertical = 8.dp,
+                                        )
+                                        .semantics {
+                                            contentDescription =
+                                                "Use model ${usable.id}"
+                                        },
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        if (selected) "●" else "○",
+                                        color = if (selected) {
+                                            Green
+                                        } else {
+                                            MaterialTheme.colorScheme
+                                                .onSurfaceVariant
+                                        },
+                                        style = MaterialTheme.typography
+                                            .titleMedium,
+                                    )
+                                    Spacer(Modifier.size(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            usable.id,
+                                            style = MaterialTheme
+                                                .typography.bodyMedium,
+                                            fontWeight = if (selected) {
+                                                FontWeight.SemiBold
+                                            } else {
+                                                FontWeight.Normal
+                                            },
+                                            maxLines = 1,
+                                        )
+                                        val badges = usable.badges()
+                                        if (badges.isNotEmpty()) {
+                                            Text(
+                                                badges.joinToString(
+                                                    " · ",
+                                                ),
+                                                style = MaterialTheme
+                                                    .typography.bodySmall,
+                                                color = MaterialTheme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    if (usable.id ==
+                                        fetched.autoPick?.id
+                                    ) {
+                                        Text(
+                                            "best here",
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = Green,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    fetchState.manualFallback -> {
+                        Text(
+                            fetchState.failureReason.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        field(
+                            modelId, { modelId = it },
+                            "Model ID, exactly as named there",
+                        )
+                    }
+                    else -> {
+                        Text(
+                            "Then tap Detect & fetch models — I " +
+                                "fetch its model list and show only " +
+                                "models that can work here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                }
                 Text(
                     "Kind" + (detectedShape?.let {
                         " — detected: ${it.label}"
@@ -1372,7 +1545,7 @@ private fun CustomProviderForm(
                     } else {
                         GlassButton("Auto-detect", onClick = {
                             shapeChoice = null
-                            edited()
+                            connectionEdited()
                         })
                     }
                     app.letsdive.core.provider.CustomApiShape.entries
@@ -1382,7 +1555,7 @@ private fun CustomProviderForm(
                             } else {
                                 GlassButton(option.label, onClick = {
                                     shapeChoice = option
-                                    edited()
+                                    connectionEdited()
                                 })
                             }
                         }
@@ -1466,14 +1639,60 @@ private fun CustomProviderForm(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     GradientButton(
-                        text = if (testing) {
-                            "Detecting…"
-                        } else if (shapeChoice == null) {
-                            "1 · Detect & Test"
+                        text = if (fetchState.fetching) {
+                            "Fetching models…"
                         } else {
-                            "1 · Test"
+                            "1 · Detect & fetch models"
                         },
-                        enabled = !testing,
+                        enabled = !fetchState.fetching && !testing,
+                        onClick = {
+                            val problem =
+                                app.letsdive.core.provider
+                                    .CustomProviderRules
+                                    .fetchValidationProblem(
+                                        baseUrl, apiKey,
+                                    )
+                            if (problem != null) {
+                                message = problem
+                                return@GradientButton
+                            }
+                            fetchState = fetchState.onFetchStarted()
+                            testState = testState.onEdited()
+                            message = null
+                            scope.launch {
+                                val result =
+                                    service.detectAndFetchModels(
+                                        baseUrl, apiKey,
+                                        manualShape = shapeChoice,
+                                    )
+                                detectedShape = result.shape
+                                fetchState = if (result.models != null) {
+                                    fetchState.onFetchSucceeded(
+                                        result.models,
+                                    )
+                                } else {
+                                    fetchState.onFetchFailed(
+                                        result.failureReason
+                                            ?: result.message,
+                                    )
+                                }
+                                val pick = fetchState.selected
+                                modelId = pick?.id ?: ""
+                                if (pick != null) {
+                                    vision = pick.vision
+                                }
+                                message = result.message
+                            }
+                        },
+                    )
+                    GradientButton(
+                        text = if (testing) {
+                            "Testing…"
+                        } else {
+                            "2 · Test selected model"
+                        },
+                        enabled = !testing && !fetchState.fetching &&
+                            modelId.isNotBlank(),
                         onClick = {
                             val problem =
                                 app.letsdive.core.provider
@@ -1491,41 +1710,46 @@ private fun CustomProviderForm(
                             val definition = def()
                             scope.launch {
                                 val result =
-                                    service.detectAndTestCustom(
-                                        definition,
+                                    service.testWithEnteredKey(
+                                        definition.toProfile(),
+                                        definition.modelId,
                                         apiKey.trim(),
-                                        manualShape = shapeChoice,
+                                        adapterOverride =
+                                            app.letsdive.provider
+                                                .customAdapterFor(
+                                                    definition,
+                                                ),
                                     )
                                 testing = false
-                                detectedShape = result.shape
-                                message = result.message +
-                                    (result.suggestedModelId
-                                        ?.takeIf {
-                                            it != modelId.trim()
-                                        }
-                                        ?.let {
-                                            " Model list also shows: $it"
-                                        } ?: "")
-                                testState = if (result.connected &&
-                                    result.shape != null
-                                ) {
+                                val connected =
+                                    result is ChatResult.Success
+                                message = if (connected) {
+                                    "Connected ✓ ${definition.modelId} " +
+                                        "(${definition.shape.label}) " +
+                                        "— now Save."
+                                } else {
+                                    "Not connected — " +
+                                        (result as ChatResult.Failure)
+                                            .failure.message
+                                }
+                                testState = if (connected) {
                                     testState.onTestPassed(
                                         testState.fingerprint(
                                             providerId, baseUrl,
-                                            result.shape.name,
+                                            definition.shape.name,
                                             modelId, apiKey,
                                         ),
                                     )
                                 } else {
                                     testState.onTestFailed(
-                                        result.message,
+                                        message ?: "Test failed.",
                                     )
                                 }
                             }
                         },
                     )
                     GradientButton(
-                        text = "2 · Save provider",
+                        text = "3 · Save provider",
                         enabled = testState.canSave(fingerprint),
                         onClick = {
                             onSaved(def(), apiKey.trim())
@@ -1539,6 +1763,10 @@ private fun CustomProviderForm(
                             testState =
                                 app.letsdive.core.provider
                                     .TestBeforeSaveState()
+                            fetchState =
+                                app.letsdive.core.provider
+                                    .ModelFetchState()
+                            modelSearch = ""
                             detectedShape = null
                             shapeChoice = null
                             open = false
