@@ -70,6 +70,7 @@ import app.letsdive.provider.ProviderService
 import app.letsdive.ui.designsystem.BackChip
 import app.letsdive.ui.designsystem.DiveGradient
 import app.letsdive.ui.designsystem.Entrance
+import app.letsdive.ui.designsystem.ExternalLinkText
 import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.GlassCard
 import app.letsdive.ui.designsystem.GlassSectionTitle
@@ -763,6 +764,22 @@ private fun ProviderCard(
             }
         }
 
+        if (!usable) {
+            // Phase 13.2: even registry-only/local providers link out.
+            ExternalLinkText(
+                label = "Get a key",
+                url = provider.consoleUrl,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (provider.consoleUrl.isBlank()) {
+                ExternalLinkText(
+                    label = "Your endpoint",
+                    url = provider.endpoint,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+
         if (usable) {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
@@ -793,12 +810,18 @@ private fun ProviderCard(
                     unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
                 ),
             )
-            if (provider.consoleUrl.isNotBlank()) {
-                Text(
-                    "Get a key: ${provider.consoleUrl}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
+            // Phase 13.2: every provider URL is tappable, opens Chrome.
+            ExternalLinkText(
+                label = "Get a key",
+                url = provider.consoleUrl,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (provider.consoleUrl.isBlank()) {
+                // Custom provider: its own endpoint is the link.
+                ExternalLinkText(
+                    label = "Your endpoint",
+                    url = provider.endpoint,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -948,13 +971,20 @@ private fun ProviderCard(
                                     "and is sent only to ${provider.apiHost}.",
                             )
                         }
-                        append("\n\nChecked ${provider.lastVerifiedDate}.")
-                        append("\nDocs: ${provider.docsUrl}")
-                        append("\nPricing: ${provider.pricingUrl}")
+                        if (provider.lastVerifiedDate.isNotBlank()) {
+                            append("\n\nChecked ${provider.lastVerifiedDate}.")
+                        }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Phase 13.2: docs/pricing/console/endpoint all tappable.
+                ExternalLinkText("Docs", provider.docsUrl)
+                ExternalLinkText("Pricing", provider.pricingUrl)
+                ExternalLinkText("Get a key", provider.consoleUrl)
+                if (provider.consoleUrl.isBlank()) {
+                    ExternalLinkText("Your endpoint", provider.endpoint)
+                }
             }
         }
     }
@@ -1372,6 +1402,8 @@ private fun CustomProviderForm(
                     "Base URL, like https://api.example.com/v1",
                     connection = true,
                 )
+                // Phase 13.2: typed base URL is tappable once valid.
+                ExternalLinkText("Open base URL", baseUrl)
                 field(
                     apiKey, { apiKey = it }, "API key",
                     password = true, connection = true,

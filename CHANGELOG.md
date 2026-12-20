@@ -1,3 +1,15 @@
+## 1.4.2-phase13 — Clickable provider URLs
+
+- Every provider URL is now tappable and opens in Chrome (default
+  browser fallback, plain message if no browser): "Get a key"
+  console links on all cards (usable, registry-only, local), Docs /
+  Pricing / console links in Details, custom provider endpoint, and
+  the typed base URL in the add-provider form. Underlined link
+  colour, external arrow, 48dp touch target, screen-reader label.
+  Https-only validation; placeholder/credential/http URLs never
+  become links.
+- Evidence: unit tests incl. ExternalLinkTest. Device NOT RUN.
+
 ## 1.4.1-phase13 — Usable-model fetch for custom providers
 
 - Custom provider form: enter base URL + key, tap Detect & fetch

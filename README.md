@@ -300,7 +300,10 @@ Install over Phase 11 (data kept). Then check:
 6. Kill the app mid-task, reopen — task/todo/activity preserved, auto-resume as before.
 7. Provider failure (bad key on first provider) — switches to next, same task continues, Activity shows the switch.
 
-## Phase 13 test checklist (deep fix, v1.4.0-phase13)
+## Phase 13 test checklist (deep fix, v1.4.2-phase13)
+
+0. Providers: tap any "Get a key" / Docs / Pricing link — it opens
+   in Chrome. Custom provider endpoint and typed base URL too.
 
 Install over Phase 12 (update-in-place, data/keys/history kept). Then check:
 
