@@ -305,7 +305,14 @@ Install over Phase 11 (data kept). Then check:
 0. Providers: tap any "Get a key" / Docs / Pricing link — it opens
    in Chrome. Custom provider endpoint and typed base URL too.
 
-Install over Phase 12 (update-in-place, data/keys/history kept). Then check:
+**Updating (Phase 13.3 stable signing, versionCode 17):** builds before
+this used a changing debug certificate, so Android blocked updates with
+a "conflicting" error. This build starts ONE permanent signing key
+(cert SHA-256 `c7e67f52…6f8`, docs/SIGNING.md). One time only: export a
+backup (Memory tab), uninstall the old app, install this build,
+restore + re-enter provider keys. **Every future version then updates
+over the top with no conflict and no data loss — never uninstall for
+an update again.** Then check:
 
 1. **YouTube search by voice**: Start autopilot → share entire screen →
    tap mic ONCE → say the whole command in one go: "Open YouTube and

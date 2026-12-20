@@ -1,3 +1,16 @@
+## 1.4.2-phase13 (versionCode 17) — Stable signing, updates fixed
+
+- Root cause of "conflicting, can't update": ephemeral debug
+  certificate changed per build (verified fingerprints differed
+  1.1/1.2/1.3/1.4). Now ONE persistent keystore signs debug AND
+  release forever (cert SHA-256 c7e67f52de31d140e6030d96dd2a9bc43e06
+  ba8ddfe2de9c330cd75175d286f8); keystore/passwords outside git,
+  release build fails without them. One-time uninstall of the old
+  conflicting build required (Android rule); every future update
+  installs over the top, data kept. See docs/SIGNING.md.
+- Evidence: 339/339 unit tests, lint 0 errors, two consecutive
+  rebuilds identical cert + APK hash. Device NOT RUN.
+
 ## 1.4.2-phase13 — Clickable provider URLs
 
 - Every provider URL is now tappable and opens in Chrome (default

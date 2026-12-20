@@ -18,33 +18,66 @@ android {
         applicationId = "app.letsdive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
+        versionCode = 17
         versionName = "1.4.2-phase13"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
 
-    // Release signing (Phase 9): NEVER faked and never committed. If the
-    // owner creates keystore.properties + a keystore (docs/RELEASE.md),
-    // assembleRelease signs with it; otherwise the release APK is unsigned
-    // and Android will refuse to install it over a debug build — that is
-    // the honest state, not a silent debug-key fallback.
-    val keystorePropsFile = rootProject.file("keystore.properties")
-    val keystoreProps = Properties().apply {
-        if (keystorePropsFile.exists()) {
-            keystorePropsFile.inputStream().use { load(it) }
+    // STABLE SIGNING (Phase 13.3): one persistent keystore signs BOTH
+    // debug and release, forever. Root cause of update conflicts: the
+    // ephemeral Android debug keystore was regenerated between builds, so
+    // each APK had a different certificate and Android refused to update
+    // over the installed app. The keystore + passwords live OUTSIDE this
+    // repo (default ~/workspace/letsdive-signing/, gitignored patterns
+    // also cover *.keystore/*.jks/keystore.properties) and must NEVER be
+    // committed. Override location with -PletsdiveSigningProperties=<path>
+    // or env LETSDIVE_SIGNING_PROPERTIES. See docs/SIGNING.md.
+    val signingPropsPath = (findProperty("letsdiveSigningProperties") as String?)
+        ?: System.getenv("LETSDIVE_SIGNING_PROPERTIES")
+        // Default: sibling of the project checkout (outside the repo).
+        // (user.home is unreliable here — the build JVM may run as root.)
+        ?: rootProject.file("../letsdive-signing/signing.properties").absolutePath
+    val signingPropsFile = file(signingPropsPath)
+    val signingProps = Properties().apply {
+        if (signingPropsFile.exists()) {
+            signingPropsFile.inputStream().use { load(it) }
         }
     }
-    val hasReleaseSigning = keystoreProps.getProperty("storeFile") != null &&
-        rootProject.file(keystoreProps.getProperty("storeFile")).exists()
+    val signingStoreFile = signingProps.getProperty("storeFile")?.let { file(it) }
+    val hasStableSigning = signingStoreFile?.exists() == true &&
+        signingProps.getProperty("storePassword") != null &&
+        signingProps.getProperty("keyAlias") != null &&
+        signingProps.getProperty("keyPassword") != null
+    // Build guard: a release build without the stable key would break the
+    // update path, so fail loudly instead of silently shipping unsigned
+    // or debug-signed. Debug builds warn and fall back to the ephemeral
+    // debug key (such APKs will NOT update over stable-signed installs).
+    val wantsRelease = gradle.startParameter.taskNames.any {
+        it.contains("Release", ignoreCase = true)
+    }
+    if (!hasStableSigning && wantsRelease) {
+        throw GradleException(
+            "LETSDIVE stable signing properties not found at $signingPropsPath. " +
+            "Release builds must use the persistent keystore (docs/SIGNING.md); " +
+            "refusing to produce an unsigned/differently-signed release."
+        )
+    }
+    if (!hasStableSigning) {
+        logger.warn(
+            "WARNING: LETSDIVE stable signing properties not found at " +
+            "$signingPropsPath — debug APK will use the ephemeral debug key " +
+            "and will NOT update over stable-signed installs."
+        )
+    }
 
     signingConfigs {
-        if (hasReleaseSigning) {
-            create("release") {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+        if (hasStableSigning) {
+            create("stable") {
+                storeFile = signingStoreFile
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
             }
         }
     }
@@ -54,13 +87,16 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stable")
             }
         }
         debug {
             // StrictMode is enabled in LetsdiveApplication for debug only.
             isMinifyEnabled = false
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
         }
     }
     compileOptions {
