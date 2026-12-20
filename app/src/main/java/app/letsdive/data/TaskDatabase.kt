@@ -37,6 +37,8 @@ data class TaskEntity(
     val updatedAtMillis: Long,
     val statusReason: String? = null,
     val resultSummary: String? = null,
+    /** Phase 13 talking-session id; null for pre-session tasks. */
+    val sessionId: String? = null,
 )
 
 @Dao
@@ -57,7 +59,7 @@ interface TaskDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class, ActivityEventEntity::class, TaskTodoEntity::class, SkillInvocationEntity::class], version = 9, exportSchema = false)
+@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class, ActivityEventEntity::class, TaskTodoEntity::class, SkillInvocationEntity::class], version = 10, exportSchema = false)
 abstract class LetsdiveDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun actionJournalDao(): ActionJournalDao
@@ -76,7 +78,7 @@ abstract class LetsdiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 LetsdiveDatabase::class.java,
                 "letsdive.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { instance = it }
         }
     }
 }
@@ -91,6 +93,7 @@ fun TaskEntity.toDomain(): TaskItem = TaskItem(
     updatedAtMillis = updatedAtMillis,
     statusReason = statusReason,
     resultSummary = resultSummary,
+    sessionId = sessionId,
 )
 
 /**
@@ -136,5 +139,16 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE tasks ADD COLUMN statusReason TEXT")
         db.execSQL("ALTER TABLE tasks ADD COLUMN resultSummary TEXT")
+    }
+}
+
+/**
+ * Phase 13: talking sessions. Additive only — existing tasks keep
+ * sessionId NULL and are grouped by time proximity in the UI, so
+ * update-in-place loses nothing.
+ */
+val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE tasks ADD COLUMN sessionId TEXT")
     }
 }

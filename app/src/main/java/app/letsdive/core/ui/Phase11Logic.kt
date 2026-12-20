@@ -98,9 +98,8 @@ object ExplainGate {
         demo || explaining(task)
 }
 
-// ---- Voice modes: see ModesLogic.kt (Quiet / Talk with me /
-// Tell me as you work). VoiceMode kept as a legacy alias name.
-typealias VoiceMode = AssistantMode
+// Phase 13: no voice modes, no voice replies. One silent mode;
+// voice is input only (see ModesLogic.kt SilentPolicy).
 
 /** Listening state for the mic (pill + Home share this). */
 enum class VoiceState { IDLE, LISTENING, HEARD, UNAVAILABLE, NEEDS_PERMISSION }

@@ -122,13 +122,48 @@ internal object NodeSnapshotter {
     const val MAX_NODES = 400
     const val MAX_DEPTH = 40
 
+    /**
+     * Phase 13 root cause fix: the active window alone is often the
+     * wrong tree — a video surface (YouTube Shorts), splash, keyboard
+     * or our own overlay can be "active" while the real controls live
+     * in another interactive window. Merge roots from every
+     * interactive application window, dedupe identical nodes, and
+     * report the foreground app package (never LETSDIVE's own overlay,
+     * never the keyboard). Display size is always real, even with no
+     * root, so coordinate taps can be validated.
+     */
     fun capture(service: AccessibilityService): ScreenSnapshot? {
-        val root = service.rootInActiveWindow ?: return ScreenSnapshot(
-            packageName = null, windowTitle = null, nodes = emptyList(),
-            capturedAtMillis = System.currentTimeMillis(),
-            screenWidth = 0, screenHeight = 0, keyboardVisible = keyboardVisible(service),
-        )
+        val display = service.resources.displayMetrics
+        val ownPackage = service.packageName
+        val windows = runCatching { service.windows }.getOrDefault(emptyList())
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        val rootPackages = mutableListOf<String?>()
+        // Active window first, then other interactive app windows.
+        service.rootInActiveWindow?.let {
+            roots += it
+            rootPackages += it.packageName?.toString()
+        }
+        for (window in windows) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            if (roots.none { it === root }) {
+                roots += root
+                rootPackages += root.packageName?.toString()
+            } else {
+                @Suppress("DEPRECATION") root.recycle()
+            }
+        }
+        if (roots.isEmpty()) {
+            return ScreenSnapshot(
+                packageName = null, windowTitle = null, nodes = emptyList(),
+                capturedAtMillis = System.currentTimeMillis(),
+                screenWidth = display.widthPixels,
+                screenHeight = display.heightPixels,
+                keyboardVisible = keyboardVisible(service),
+            )
+        }
         val nodes = mutableListOf<NodeSnapshot>()
+        val seen = HashSet<String>()
         var truncated = false
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
             if (nodes.size >= MAX_NODES || depth > MAX_DEPTH) {
@@ -137,7 +172,7 @@ internal object NodeSnapshotter {
             }
             val rect = Rect()
             node.getBoundsInScreen(rect)
-            nodes += NodeSnapshot(
+            val snapshotNode = NodeSnapshot(
                 index = nodes.size,
                 depth = depth,
                 // Password text is dropped here, at capture, unconditionally.
@@ -155,17 +190,37 @@ internal object NodeSnapshotter {
                 password = node.isPassword,
                 visible = node.isVisibleToUser,
             ).sanitised()
+            // The same control can appear in two window trees; keep one.
+            val key = listOf(
+                snapshotNode.viewId ?: "",
+                snapshotNode.text ?: "",
+                snapshotNode.contentDescription ?: "",
+                snapshotNode.className ?: "",
+                "${rect.left},${rect.top},${rect.right},${rect.bottom}",
+            ).joinToString("|")
+            if (seen.add(key)) {
+                nodes += snapshotNode.copy(index = nodes.size)
+            }
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
                 walk(child, depth + 1)
                 @Suppress("DEPRECATION") child.recycle()
             }
         }
-        walk(root, 0)
-        val display = service.resources.displayMetrics
+        for (root in roots) {
+            walk(root, 0)
+            @Suppress("DEPRECATION") root.recycle()
+            if (nodes.size >= MAX_NODES) break
+        }
+        // Foreground package: first non-own window root (the app the
+        // owner is looking at), else the active root's package.
+        val foregroundPackage = rootPackages
+            .firstOrNull { !it.isNullOrBlank() && it != ownPackage }
+            ?: rootPackages.firstOrNull()
         val snapshot = ScreenSnapshot(
-            packageName = root.packageName?.toString(),
-            windowTitle = service.windows.firstOrNull { it.isActive }?.title?.toString(),
+            packageName = foregroundPackage,
+            windowTitle = windows.firstOrNull { it.isActive }
+                ?.title?.toString(),
             nodes = nodes,
             capturedAtMillis = System.currentTimeMillis(),
             screenWidth = display.widthPixels,
@@ -173,7 +228,6 @@ internal object NodeSnapshotter {
             keyboardVisible = keyboardVisible(service),
             truncated = truncated,
         )
-        @Suppress("DEPRECATION") root.recycle()
         return snapshot
     }
 

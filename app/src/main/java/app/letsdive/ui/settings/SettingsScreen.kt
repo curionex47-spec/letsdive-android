@@ -49,8 +49,6 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     settings: AppSettings,
     onThemeChoice: (ThemeChoice) -> Unit,
-    onVoiceMode: (String) -> Unit,
-    onSpeakReplies: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
     onFloatingEnabled: (Boolean) -> Unit,
     onFloatingPaused: (Boolean) -> Unit,
@@ -181,48 +179,15 @@ fun SettingsScreen(
             }
         }
         item {
-            GlassSectionTitle("Mode")
+            GlassSectionTitle("Voice")
             GlassCard(Modifier.fillMaxWidth()) {
-                app.letsdive.core.ui.AssistantMode.entries.forEach { mode ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable(role = Role.RadioButton) {
-                                // Mid-task safe; Quiet stops speech/mic now.
-                                app.letsdive.voice.ModeState.set(mode)
-                                onVoiceMode(mode.name)
-                            }
-                            .padding(vertical = 6.dp)
-                            .semantics { contentDescription = "Mode: ${mode.label}" },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = settings.voiceMode == mode.name,
-                            onClick = null,
-                        )
-                        Column(Modifier.padding(start = 10.dp)) {
-                            Text(mode.label, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                mode.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                if (settings.voiceMode == "CONVERSATIONAL") {
-                    SwitchRow(
-                        title = "Speak replies",
-                        detail = "Read my replies aloud in Talk with me. Off by default.",
-                        checked = settings.speakReplies,
-                        onCheckedChange = onSpeakReplies,
-                    )
-                }
                 Text(
-                    "Switch any time from the pill mode button or the Home " +
-                        "mode chip. Quiet hides the mic and stops speech instantly.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
+                    "Tap the mic once — listening stays open until " +
+                        "you tap it again. I hear your whole command " +
+                        "first, then work. Replies are text under " +
+                        "the cursor; there are no voice replies and " +
+                        "no modes to switch.",
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }

@@ -51,11 +51,9 @@ import app.letsdive.data.TaskRepository
 import app.letsdive.domain.AttachmentRef
 import app.letsdive.core.ui.PillStopEffects
 import app.letsdive.voice.VoiceController
-import app.letsdive.core.ui.AssistantMode
 import app.letsdive.core.ui.ConversationalDispatch
-import app.letsdive.core.ui.ModeMachine
-import app.letsdive.voice.ModeState
-import app.letsdive.voice.Speaker
+import app.letsdive.core.voice.VoiceEndpointing
+import app.letsdive.voice.ListeningSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,8 +90,9 @@ class FloatingAssistantService : Service() {
     private var statusDot: View? = null
     private var pauseIcon: PillIconView? = null
     private var micIcon: PillIconView? = null
-    private var modeIcon: PillIconView? = null
     private var listening: Boolean = false
+    /** Commands spoken/typed while busy; stop jumps the queue. */
+    private val commandQueue = VoiceEndpointing.CommandQueue()
     private var composerView: LinearLayout? = null
     private var scrimView: View? = null
     private var pillVisible: Boolean = false
@@ -120,14 +119,6 @@ class FloatingAssistantService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        ModeState.onQuietKill = {
-            handler.post {
-                voice?.stopListening()
-                listening = false
-                Speaker.stopNow()
-                updatePillUi()
-            }
-        }
         windowManager = getSystemService(WindowManager::class.java)
         settingsRepository = SettingsRepository(applicationContext)
         createNotificationChannel()
@@ -202,7 +193,6 @@ class FloatingAssistantService : Service() {
         scope.launch {
             settingsRepository.settings.collectLatest { updated ->
                 settings = updated
-                applyMode(AssistantMode.fromName(updated.voiceMode))
                 if (!updated.floatingEnabled && windowsAdded && pillVisible) {
                     // Pill off (incl. pill Stop): hide pill, keep the
                     // bring-back notification. Explicit service stop is
@@ -224,8 +214,15 @@ class FloatingAssistantService : Service() {
                 }
                 updatePillUi()
                 if (windowsAdded) updateNotification()
+                if (!status.running) drainCommandQueue()
             }
         }
+    }
+
+    private fun drainCommandQueue() {
+        if (AgentRunner.isRunning) return
+        val next = commandQueue.poll() ?: return
+        handler.post { dispatchCommand(next) }
     }
 
     // ---- windows -----------------------------------------------------------
@@ -293,14 +290,9 @@ class FloatingAssistantService : Service() {
             setOnClickListener { toggleComposer() }
         }
         micIcon = PillIconView(this, PillIconView.Kind.MIC).apply {
-            contentDescription = "Talk to LETSDIVE"
+            contentDescription =
+                "Talk to LETSDIVE — tap once, listening stays open"
             setOnClickListener { toggleVoice() }
-            // Long-press mic also switches mode (owner-clear shortcut).
-            setOnLongClickListener { cycleMode(); true }
-        }
-        modeIcon = PillIconView(this, PillIconView.Kind.MODE).apply {
-            contentDescription = "Mode: tap to switch Quiet, Talk with me, Tell me as you work"
-            setOnClickListener { cycleMode() }
         }
         pauseIcon = PillIconView(this, PillIconView.Kind.PAUSE).apply {
             contentDescription = "Pause or resume"
@@ -326,7 +318,6 @@ class FloatingAssistantService : Service() {
             )
             addView(askButton, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(micIcon, LinearLayout.LayoutParams(dp(40), dp(44)))
-            addView(modeIcon, LinearLayout.LayoutParams(dp(36), dp(44)))
             addView(pauseIcon, LinearLayout.LayoutParams(dp(40), dp(44)))
             addView(stopButton, LinearLayout.LayoutParams(dp(40), dp(44)))
             visibility = View.GONE
@@ -369,9 +360,11 @@ class FloatingAssistantService : Service() {
             else PillIconView.Kind.PAUSE
         pauseIcon?.invalidate()
         micIcon?.active = listening
-        micIcon?.visibility = if (ModeState.current.micVisible) View.VISIBLE else View.GONE
-        modeIcon?.active = ModeState.current != AssistantMode.SILENT
-        modeIcon?.invalidate()
+        micIcon?.contentDescription = if (listening) {
+            "Listening — tap to stop listening"
+        } else {
+            "Talk to LETSDIVE — tap once, listening stays open"
+        }
         micIcon?.invalidate()
     }
 
@@ -393,148 +386,145 @@ class FloatingAssistantService : Service() {
         updateNotification()
     }
 
-    /** Apply a mode live: Quiet hides mic + kills speech/mic instantly. */
-    private fun applyMode(mode: AssistantMode) {
-        val effects = ModeState.set(mode)
-        if (effects.stopMicNow) {
-            voice?.stopListening()
-            listening = false
-        }
-        if (effects.stopSpeechNow) Speaker.stopNow()
-        updatePillUi()
-    }
-
-    /** Mode button / long-press mic: cycle Quiet -> Talk -> Narrator. */
-    private fun cycleMode() {
-        val next = ModeState.current.next()
-        scope.launch { settingsRepository.setVoiceMode(next.name) }
-        applyMode(next)
-        cursorView?.setCaption("${next.label} — ${next.detail}")
-        handler.postDelayed({ cursorView?.setCaption(null) }, 2600)
-    }
-
     /**
-     * Talk AND do: dispatch execution immediately while the natural
-     * reply is shown/spoken in parallel. Stop halts; corrections amend
-     * the running task visibly; smalltalk/chat never invents a task.
+     * One command, whole: dispatch now, queue while busy, stop at
+     * once, corrections amend. Replies are bubble text only — no
+     * voice replies, no modes (Phase 13).
      */
-    private fun dispatchConversational(text: String, attachments: List<AttachmentRef> = emptyList()) {
-        val plan = ConversationalDispatch.plan(
-            text, ModeState.current, AgentRunner.isRunning,
-        )
+    private fun dispatchCommand(
+        text: String,
+        attachments: List<AttachmentRef> = emptyList(),
+    ) {
+        val plan = ConversationalDispatch.plan(text, AgentRunner.isRunning)
         when {
             plan.stopRequested -> {
-                Speaker.stopNow()
+                commandQueue.clear()
                 stopTask()
             }
             plan.amendment != null -> {
                 AgentRunner.amend(plan.amendment)
-                speakIfAllowed(plan.reply)
+                cursorView?.setCaption(plan.reply)
             }
             plan.dispatchTask != null -> {
-                // Reply first/concurrently, execution dispatched now —
-                // neither waits for the other.
+                if (AgentRunner.isRunning) {
+                    // Busy: queue it; listening stays open meanwhile.
+                    commandQueue.offer(plan.dispatchTask)
+                    cursorView?.setCaption(
+                        "Queued — I'll do that next: " +
+                            plan.dispatchTask.take(60),
+                    )
+                    return
+                }
                 cursorView?.setCaption(plan.reply)
-                speakIfAllowed(plan.reply)
+                ListeningSession.noteCommand()
+                val sessionId = ListeningSession.currentSessionId()
                 scope.launch {
                     val taskId = runCatching {
                         TaskRepository(
-                            LetsdiveDatabase.get(applicationContext).taskDao(),
+                            LetsdiveDatabase.get(applicationContext)
+                                .taskDao(),
                         ).createTask(
                             title = plan.dispatchTask.take(80),
                             objective = plan.dispatchTask,
                             attachments = attachments,
+                            sessionId = sessionId,
                         )
                     }.getOrNull()
                     AgentRunner.start(
-                        applicationContext, plan.dispatchTask, taskId, attachments,
+                        applicationContext, plan.dispatchTask,
+                        taskId, attachments,
                     )
                 }
             }
             plan.reply.isNotBlank() -> {
                 cursorView?.setCaption(plan.reply)
-                speakIfAllowed(plan.reply)
                 handler.postDelayed({ cursorView?.setCaption(null) }, 4200)
             }
             else -> {
-                // General question: provider chat, natural short reply.
                 cursorView?.setCaption("Thinking…")
                 scope.launch {
-                    val reply = AgentRunner.chatReply(applicationContext, text)
+                    val reply = AgentRunner.chatReply(
+                        applicationContext, text,
+                    )
                     handler.post {
                         cursorView?.setCaption(reply)
-                        speakIfAllowed(reply)
-                        handler.postDelayed({ cursorView?.setCaption(null) }, 6000)
+                        handler.postDelayed(
+                            { cursorView?.setCaption(null) }, 6000,
+                        )
                     }
                 }
             }
         }
     }
 
-    private fun speakIfAllowed(text: String) {
-        if (ModeState.current.spokenRepliesAllowed(settings.speakReplies)) {
-            Speaker.speak(applicationContext, text)
-        }
-    }
-
-    /** Mic: speak a task. Partial words show in the bubble/composer. */
+    /**
+     * Mic tap once = listening stays open (Phase 13). Tap again =
+     * stop listening. Whole command heard first; partials only show
+     * in the bubble and never start work.
+     */
     private fun toggleVoice() {
-        if (ModeState.current == AssistantMode.SILENT) {
-            cursorView?.setCaption("Quiet mode — tap the mode button to talk")
+        val controller = voice
+            ?: VoiceController(applicationContext).also { voice = it }
+        if (listening) {
+            controller.stopContinuous()
+            listening = false
+            ListeningSession.setListening(false)
+            updatePillUi()
+            cursorView?.setCaption(null)
             return
         }
-        // Barge-in: interrupt speech/listening immediately.
-        when (ModeMachine.bargeIn(ModeState.current, Speaker.isSpeaking(), listening)) {
-            ModeMachine.BargeIn.STOP_LISTENING -> {
-                voice?.stopListening(); listening = false
-                micIcon?.active = false; micIcon?.invalidate()
-                cursorView?.setCaption(null)
-                return
-            }
-            ModeMachine.BargeIn.STOP_SPEAKING_AND_LISTEN -> Speaker.stopNow()
-            else -> Unit
-        }
-        val controller = voice ?: VoiceController(applicationContext).also { voice = it }
         if (!controller.hasMicPermission) {
-            cursorView?.setCaption("Tap the mic on Home first to allow the microphone")
+            cursorView?.setCaption(
+                "Tap the mic on Home first to allow the microphone",
+            )
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
             return
         }
-        listening = true
-        micIcon?.active = true; micIcon?.invalidate()
-        cursorView?.setCaption("Listening… speak now")
-        controller.startListening(
-            onPartial = { partial ->
+        val problem = controller.startContinuous(
+            onLiveText = { live ->
                 handler.post {
                     cursorView?.setCaption(
-                        app.letsdive.core.ui.VoiceStateMachine.listeningLabel(partial),
+                        live.ifBlank { "Listening… speak now" },
                     )
-                    if (composerView?.visibility == View.VISIBLE && partial.isNotBlank()) {
-                        composerInput?.setText(partial)
-                        composerInput?.setSelection(partial.length)
+                    if (composerView?.visibility == View.VISIBLE &&
+                        live.isNotBlank()
+                    ) {
+                        composerInput?.setText(live)
+                        composerInput?.setSelection(live.length)
                     }
                 }
             },
-            onFinal = { text ->
+            onCommand = { command ->
+                handler.post { dispatchCommand(command) }
+            },
+            onProblem = { problemText ->
                 handler.post {
-                    listening = false
-                    micIcon?.active = false; micIcon?.invalidate()
-                    // Talk AND do: dispatch + reply concurrently.
-                    dispatchConversational(text)
+                    cursorView?.setCaption(problemText)
+                    handler.postDelayed(
+                        { cursorView?.setCaption(null) }, 3600,
+                    )
                 }
             },
-            onProblem = { problem ->
+            onStateChange = { active ->
                 handler.post {
-                    listening = false
-                    micIcon?.active = false; micIcon?.invalidate()
-                    cursorView?.setCaption(problem)
-                    handler.postDelayed({ cursorView?.setCaption(null) }, 3600)
+                    listening = active
+                    ListeningSession.setListening(active)
+                    updatePillUi()
+                    if (active) {
+                        cursorView?.setCaption(
+                            "Listening… speak now",
+                        )
+                    }
                 }
             },
         )
+        if (problem != null) {
+            cursorView?.setCaption(problem)
+            handler.postDelayed({ cursorView?.setCaption(null) }, 3600)
+        }
     }
 
     private fun togglePill() {
@@ -624,9 +614,10 @@ class FloatingAssistantService : Service() {
         runState = PillStopMachine.onStop(runState)
         if (effects.stopAgent) AgentRunner.stop()
         runState = PillStopMachine.onStopped(runState)
-        voice?.stopListening()
+        voice?.stopContinuous()
         listening = false
-        Speaker.stopNow()
+        ListeningSession.setListening(false)
+        commandQueue.clear()
         if (effects.stopScreenWatching) {
             runCatching {
                 app.letsdive.capture.ScreenCaptureController.stop(applicationContext)
@@ -650,8 +641,7 @@ class FloatingAssistantService : Service() {
         ensureWindows()
         if (composerView == null) buildComposer()
         scrimView?.visibility = View.VISIBLE
-        composerTalkChip?.visibility =
-            if (ModeState.current.micVisible) View.VISIBLE else View.GONE
+        composerTalkChip?.visibility = View.VISIBLE
         composerView?.visibility = View.VISIBLE
         composerInput?.requestFocus()
         // Ask Android to show the keyboard for the composer.
@@ -838,7 +828,7 @@ class FloatingAssistantService : Service() {
         val objective = text.ifEmpty { "Work with the attached files." }
         if (attachments.isEmpty()) {
             // Talk AND do (or smalltalk/chat/stop/correction).
-            dispatchConversational(objective)
+            dispatchCommand(objective)
         } else {
             cursorView?.setCaption("On it…")
             scope.launch {
@@ -848,6 +838,8 @@ class FloatingAssistantService : Service() {
                             title = objective.lineSequence().first().take(80),
                             objective = objective,
                             attachments = attachments,
+                            sessionId = ListeningSession
+                                .currentSessionId(),
                         )
                 }.getOrNull()
                 AgentRunner.start(applicationContext, objective, taskId, attachments)

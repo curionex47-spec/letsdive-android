@@ -5,30 +5,44 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
 import androidx.core.content.ContextCompat
-import app.letsdive.core.ui.VoiceState
-import app.letsdive.core.ui.VoiceStateMachine
+import app.letsdive.core.voice.VoiceEndpointing
 import java.util.Locale
 
 /**
- * Phase 11 voice: speech in (tap mic, speak, partial words show live,
- * final words become the task) and optional spoken replies. Quiet by
- * default — nothing listens or speaks until the owner taps the mic or
- * turns on "Speak replies". Recognition uses Android's on-device /
- * system recognizer; LETSDIVE stores no audio.
+ * Phase 13 voice INPUT only (owner directive):
+ *
+ * - Tap the mic ONCE: listening stays open until tapped again or
+ *   stopped. The recogniser auto-restarts after every utterance.
+ * - The WHOLE command is heard first: partials only update the
+ *   bubble; a command dispatches after a final result plus a silence
+ *   debounce ([VoiceEndpointing.SILENCE_DEBOUNCE_MILLIS]), so work
+ *   never starts mid-sentence on a fragment.
+ * - "Stop" dispatches immediately.
+ * - No voice replies, no TTS, no modes. Replies are bubble text.
+ * - No audio is stored. Recognition uses Android's system recogniser,
+ *   preferring on-device where the phone offers it.
  */
 class VoiceController(private val context: Context) {
 
+    private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
+    private val accumulator = VoiceEndpointing.Accumulator()
 
-    var state: VoiceState = VoiceState.IDLE
+    @Volatile
+    var isListening: Boolean = false
         private set
+
+    private var onLiveText: ((String) -> Unit)? = null
+    private var onCommand: ((String) -> Unit)? = null
+    private var onProblem: ((String) -> Unit)? = null
+    private var onStateChange: ((Boolean) -> Unit)? = null
+    private var consecutiveErrors = 0
 
     val recognizerAvailable: Boolean
         get() = SpeechRecognizer.isRecognitionAvailable(context)
@@ -39,140 +53,212 @@ class VoiceController(private val context: Context) {
         ) == PackageManager.PERMISSION_GRANTED
 
     /**
-     * Start listening. [onPartial] fires with live words for the bubble /
-     * composer; [onFinal] with the finished sentence; [onProblem] with a
-     * plain-words reason. Returns the new state so callers can show
-     * education / permission UI first when needed.
+     * Start (or keep) continuous listening. Returns a plain problem
+     * string when it cannot start, null when listening.
      */
-    fun startListening(
-        onPartial: (String) -> Unit,
-        onFinal: (String) -> Unit,
+    fun startContinuous(
+        onLiveText: (String) -> Unit,
+        onCommand: (String) -> Unit,
         onProblem: (String) -> Unit,
-    ): VoiceState {
-        state = VoiceStateMachine.onMicTap(state, hasMicPermission, recognizerAvailable)
-        when (state) {
-            VoiceState.UNAVAILABLE -> {
-                onProblem("Voice typing isn't available on this phone. Typing works fully.")
-                state = VoiceState.IDLE
-                return state
-            }
-            VoiceState.NEEDS_PERMISSION -> return state
-            VoiceState.IDLE -> { // tapped again: stop
-                stopListening()
-                return state
-            }
-            else -> Unit
+        onStateChange: (Boolean) -> Unit = {},
+    ): String? {
+        if (!recognizerAvailable) {
+            return "Voice typing isn't available on this phone. " +
+                "Typing works fully."
         }
-        stopListening()
-        state = VoiceState.LISTENING
-        val sr = SpeechRecognizer.createSpeechRecognizer(context)
+        if (!hasMicPermission) {
+            return "Microphone permission is off. Turn it on to " +
+                "talk to LETSDIVE."
+        }
+        this.onLiveText = onLiveText
+        this.onCommand = onCommand
+        this.onProblem = onProblem
+        this.onStateChange = onStateChange
+        if (isListening) return null
+        isListening = true
+        consecutiveErrors = 0
+        accumulator.clear()
+        onStateChange(true)
+        startRecognizer()
+        scheduleDispatchPoll()
+        return null
+    }
+
+    /** Tap mic again / stop: listening ends, pending fragment dropped. */
+    fun stopContinuous() {
+        if (!isListening && recognizer == null) return
+        isListening = false
+        handler.removeCallbacksAndMessages(null)
+        accumulator.clear()
+        releaseRecognizer()
+        onStateChange?.invoke(false)
+    }
+
+    fun shutdown() = stopContinuous()
+
+    private fun scheduleDispatchPoll() {
+        handler.postDelayed(
+            {
+                if (!isListening) return@postDelayed
+                val command = accumulator.pollDispatch(
+                    System.currentTimeMillis(),
+                )
+                if (command != null) {
+                    onLiveText?.invoke("")
+                    onCommand?.invoke(command)
+                }
+                scheduleDispatchPoll()
+            },
+            DISPATCH_POLL_MILLIS,
+        )
+    }
+
+    private fun startRecognizer() {
+        if (!isListening) return
+        releaseRecognizer()
+        val sr = runCatching {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }.getOrNull() ?: run {
+            onProblem?.invoke(
+                "Voice couldn't start. Typing works fully.",
+            )
+            stopContinuous()
+            return
+        }
         recognizer = sr
         sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { onPartial("") }
+            override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
+
             override fun onError(error: Int) {
-                state = VoiceStateMachine.onError(state)
-                onProblem(
-                    when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                            "I didn't catch that. Tap the mic and try again."
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                            "Microphone permission is off. Turn it on to talk to LETSDIVE."
-                        SpeechRecognizer.ERROR_NETWORK,
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                            "Voice needs a connection on this phone right now. Typing works."
-                        else -> "Voice stopped. Tap the mic to try again."
-                    },
-                )
-                releaseRecognizer()
+                if (!isListening) return
+                when (error) {
+                    // Normal in continuous listening: nobody spoke, or
+                    // speech wasn't matched. Restart quietly — the mic
+                    // stays open, no error spam in the bubble.
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                    SpeechRecognizer.ERROR_CLIENT,
+                    -> restartAfter(VoiceEndpointing.RESTART_DELAY_MILLIS)
+
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                        onProblem?.invoke(
+                            "Microphone permission is off. Turn it " +
+                                "on to talk to LETSDIVE.",
+                        )
+                        stopContinuous()
+                    }
+
+                    else -> {
+                        consecutiveErrors++
+                        if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                            onProblem?.invoke(
+                                "Voice keeps failing on this phone " +
+                                    "right now. Typing works — tap " +
+                                    "the mic to try again later.",
+                            )
+                            stopContinuous()
+                        } else {
+                            restartAfter(
+                                VoiceEndpointing.ERROR_BACKOFF_MILLIS,
+                            )
+                        }
+                    }
+                }
             }
+
             override fun onResults(results: Bundle?) {
+                if (!isListening) return
+                consecutiveErrors = 0
                 val text = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION,
+                    )
                     ?.firstOrNull()?.trim().orEmpty()
-                state = VoiceStateMachine.onFinalResult(state, text)
-                if (text.isNotEmpty()) onFinal(text)
-                else onProblem("I didn't catch that. Tap the mic and try again.")
-                state = VoiceState.IDLE
-                releaseRecognizer()
+                if (text.isNotEmpty()) {
+                    // Stop acts at once; anything else is HELD until
+                    // the silence debounce proves the command is whole.
+                    val immediate = accumulator.onFinal(
+                        text, System.currentTimeMillis(),
+                    )
+                    if (immediate != null) {
+                        onLiveText?.invoke("")
+                        onCommand?.invoke(immediate)
+                    } else {
+                        onLiveText?.invoke(accumulator.liveText)
+                    }
+                }
+                restartAfter(VoiceEndpointing.RESTART_DELAY_MILLIS)
             }
+
             override fun onPartialResults(partialResults: Bundle?) {
+                if (!isListening) return
                 val text = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION,
+                    )
                     ?.firstOrNull()?.trim().orEmpty()
-                if (text.isNotEmpty()) onPartial(text)
+                // Display only. Partials NEVER start work (Phase 13
+                // root cause: "Open YouTube" acted on mid-sentence).
+                if (text.isNotEmpty()) {
+                    onLiveText?.invoke(accumulator.onPartial(text))
+                }
             }
+
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-            // Prefer on-device recognition when the phone offers it.
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                )
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE,
+                    Locale.getDefault().toLanguageTag(),
+                )
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                // Give the owner time to finish the whole command.
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    1_500L,
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    1_200L,
+                )
+            }
         runCatching { sr.startListening(intent) }.onFailure {
-            state = VoiceState.IDLE
-            onProblem("Voice couldn't start. Typing works fully.")
-            releaseRecognizer()
+            restartAfter(VoiceEndpointing.ERROR_BACKOFF_MILLIS)
         }
-        return state
     }
 
-    fun stopListening() {
-        runCatching { recognizer?.stopListening() }
-        releaseRecognizer()
-        if (state == VoiceState.LISTENING) state = VoiceState.IDLE
+    private fun restartAfter(delayMillis: Long) {
+        if (!isListening) return
+        handler.postDelayed({ startRecognizer() }, delayMillis)
     }
 
     private fun releaseRecognizer() {
+        runCatching { recognizer?.cancel() }
         runCatching { recognizer?.destroy() }
         recognizer = null
     }
 
-    /** Speak a reply aloud. Only ever called when owner enabled it. */
-    fun speak(text: String) {
-        val clean = text.trim().take(300)
-        if (clean.isEmpty()) return
-        val engine = tts ?: TextToSpeech(context.applicationContext) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
-            if (ttsReady) {
-                tts?.language = Locale.getDefault()
-                tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "letsdive-reply")
-            }
-        }.also { tts = it }
-        if (ttsReady) {
-            engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "letsdive-reply")
-        }
-    }
-
-    val isSpeaking: Boolean get() = tts?.isSpeaking == true
-
-    /** Barge-in / Quiet: cut speech off mid-sentence. */
-    fun stopSpeaking() {
-        runCatching { tts?.stop() }
-    }
-
-    fun shutdown() {
-        stopListening()
-        runCatching { tts?.stop(); tts?.shutdown() }
-        tts = null
-        ttsReady = false
-    }
-
     companion object {
+        private const val DISPATCH_POLL_MILLIS = 200L
+        private const val MAX_CONSECUTIVE_ERRORS = 5
+
         /** Plain-words education shown before Android's permission ask. */
         const val MIC_EDUCATION =
-            "LETSDIVE listens only while you tap the mic and speak. " +
-                "Your words become the task; no audio is saved. " +
-                "You can turn the microphone off again in Android Settings."
+            "Tap the mic once and LETSDIVE keeps listening until you " +
+                "tap it again. It hears your whole command first, " +
+                "then works. Replies are text under the cursor — " +
+                "no voice replies. No audio is saved."
     }
 }

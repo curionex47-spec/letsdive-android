@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -95,8 +96,6 @@ fun AppShell(
     onSetTaskStatus: (TaskItem, TaskStatus) -> Unit,
     onDeleteTask: (TaskItem) -> Unit,
     onThemeChoice: (ThemeChoice) -> Unit,
-    onVoiceMode: (String) -> Unit,
-    onSpeakReplies: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
     onFloatingEnabled: (Boolean) -> Unit,
     onFloatingPaused: (Boolean) -> Unit,
@@ -127,8 +126,9 @@ fun AppShell(
     var openTaskId by remember { mutableStateOf<Long?>(null) }
     var overlay by remember { mutableStateOf<String?>(null) } // providers/projects/skills/selftest/observation
     val hasApiKey = remember(destination, overlay, settings.selectedProviderId) {
+        // Any keyed provider counts (fallback decides order).
         runCatching {
-            SecureKeyStore(context).hasKey(settings.selectedProviderId)
+            app.letsdive.agent.AgentRunner.hasKey(context, settings)
         }.getOrDefault(false)
     }
     val motion = LocalMotionTokens.current
@@ -159,13 +159,20 @@ fun AppShell(
         }
     }
 
-    // Status bar handled: content pads below it; nav bar is hidden
-    // (immersive) but its inset is honoured when swipe-revealed.
+    // Insets (Phase 13): header below status bar AND camera cutout;
+    // content padded clear of the floating bottom nav so nothing
+    // hides or fades underneath it.
+    val navVisible = overlay == null && openTaskId == null
     Box(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.displayCutout)
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
+      Box(
+        Modifier.fillMaxSize()
+            .padding(bottom = if (navVisible) 96.dp else 0.dp),
+      ) {
         val taskId = openTaskId
         when {
             overlay == "providers" -> ProviderCenterScreen(
@@ -211,14 +218,12 @@ fun AppShell(
                 when (dest) {
                     Destination.HOME -> HomeScreen(
                         tasks = tasks.orEmpty(),
-                        voiceMode = settings.voiceMode,
-                        speakReplies = settings.speakReplies,
-                        onVoiceMode = onVoiceMode,
                         hasApiKey = hasApiKey,
                         onCreateTask = onCreateTask,
                         onOpenTask = { openTaskId = it },
                         onRunAgent = onRunAgent,
                         onRunExistingTask = onRunExistingTask,
+                        onDeleteTask = onDeleteTask,
                         onOpenProviders = { overlay = "providers" },
                         onOpenProjects = { overlay = "projects" },
                         onOpenSkills = { overlay = "skills" },
@@ -237,8 +242,6 @@ fun AppShell(
                     Destination.SETTINGS -> SettingsScreen(
                         settings = settings,
                         onThemeChoice = onThemeChoice,
-                        onVoiceMode = onVoiceMode,
-                        onSpeakReplies = onSpeakReplies,
                         onReducedMotion = onReducedMotion,
                         onFloatingEnabled = onFloatingEnabled,
                         onFloatingPaused = onFloatingPaused,
@@ -256,6 +259,7 @@ fun AppShell(
             }
         }
 
+      }
         if (overlay == null && openTaskId == null) {
             GlassNavBar(
                 destination = destination,

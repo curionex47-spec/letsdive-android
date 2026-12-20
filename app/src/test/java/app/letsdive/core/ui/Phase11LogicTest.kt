@@ -76,18 +76,12 @@ class Phase11LogicTest {
     }
 
     @Test
-    fun `three modes silent default`() {
-        assertEquals(AssistantMode.SILENT, AssistantMode.fromName(null))
-        assertFalse(AssistantMode.SILENT.micVisible)
-        assertFalse(AssistantMode.SILENT.spokenRepliesAllowed(true))
-        assertTrue(AssistantMode.CONVERSATIONAL.micVisible)
-        assertFalse(AssistantMode.CONVERSATIONAL.spokenRepliesAllowed(false))
-        assertTrue(AssistantMode.LIVE_NARRATOR.spokenRepliesAllowed(false))
-        assertEquals(
-            AssistantMode.CONVERSATIONAL,
-            AssistantMode.fromName(null, legacySilentMode = false),
-        )
+    fun `phase13 one silent mode`() {
+        assertTrue(SilentPolicy.MIC_VISIBLE)
+        assertFalse(SilentPolicy.SPOKEN_REPLIES)
+        assertFalse(SilentPolicy.NARRATES)
     }
+
     @Test
     fun `voice state machine`() {
         assertEquals(

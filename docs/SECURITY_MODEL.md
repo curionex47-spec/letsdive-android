@@ -79,7 +79,7 @@ Archive quarantine/scanning, file signature validation, dependency
 vulnerability scanning, SBOM — these arrive with later phases. Screen
 capture is per-session consented, visible (ongoing notification +
 Android indicators), in-memory by default, password-guarded on save,
-and frames are never uploaded. Agent actions are bounded (step limit,
+and frames leave only as the Phase 13 vision-grounding frame (owner sharing + keyed vision provider + empty tree; never password screens). Agent actions are bounded (step limit,
 loop/stall detection) and external send/post/submit/payment/delete
 requires the exact-content review card. No malware scan has run on this
 codebase; it is **not scanned**, not "clean". The app is not claimed

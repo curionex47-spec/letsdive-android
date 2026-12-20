@@ -40,4 +40,6 @@ data class TaskItem(
     /** Plain-language why (Phase 10): never a bare "not started". */
     val statusReason: String? = null,
     val resultSummary: String? = null,
+    /** Phase 13 talking-session box this command belongs to. */
+    val sessionId: String? = null,
 )

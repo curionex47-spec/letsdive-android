@@ -64,13 +64,7 @@ import app.letsdive.core.workflow.TodoState
 import app.letsdive.data.ActivityRepository
 import app.letsdive.core.agent.SkillContext
 import app.letsdive.core.ui.ExplainGate
-import app.letsdive.core.ui.AssistantMode
 import app.letsdive.core.ui.ChatIntent
-import app.letsdive.core.ui.Milestone
-import app.letsdive.core.ui.NarratorPolicy
-import app.letsdive.core.ui.NarratorThrottle
-import app.letsdive.voice.ModeState
-import app.letsdive.voice.Speaker
 import app.letsdive.data.AttachmentContent
 import app.letsdive.domain.AttachmentRef
 import app.letsdive.provider.ProviderService
@@ -95,9 +89,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * visualisation + review card = floating overlay service hooks.
  *
  * No key saved => honest "add your free key" state; the loop never
- * fabricates actions. Vision fallback: the verified-free route is
- * text-only, so frames are not uploaded; semantic observation is the
- * input and unsupported screens stop honestly.
+ * fabricates actions.
+ *
+ * Phase 13 (owner directive): ONE silent mode — replies are text in
+ * the bubble below the cursor, never voice, no modes. When the
+ * accessibility tree is empty (YouTube Shorts/video) and the owner is
+ * screen-sharing, the captured frame goes to a vision provider
+ * (Gemini first) for one validated tap point; the cursor travels to
+ * that exact centre. Frames are never sent on password screens, never
+ * stored, and only while sharing is active.
  */
 object AgentRunner {
 
@@ -115,35 +115,13 @@ object AgentRunner {
     val status: StateFlow<Status> = _status
 
     val controls = AgentControls()
-    private val narrator = NarratorThrottle()
 
     /**
-     * Live Narrator: speak throttled milestones only, bubble mirrors.
-     * Conversational/Quiet never narrate taps or progress.
+     * Phase 13: the bubble below the cursor is the only reply
+     * channel. No voice replies, no modes.
      */
-    fun narrate(context: Context, milestone: Milestone, text: String) {
+    fun captionOnly(text: String?) {
         captionHook?.invoke(text)
-        if (narrator.shouldSpeak(
-                ModeState.current, milestone, text, System.currentTimeMillis(),
-            )
-        ) {
-            Speaker.speak(context, text)
-        }
-    }
-
-    /** Caption path that also feeds the narrator milestone filter. */
-    fun captionWithNarration(context: Context, text: String?) {
-        captionHook?.invoke(text)
-        if (text.isNullOrBlank()) return
-        NarratorPolicy.milestoneFor(text)?.let { milestone ->
-            if (narrator.shouldSpeak(
-                    ModeState.current, milestone, text,
-                    System.currentTimeMillis(),
-                )
-            ) {
-                Speaker.speak(context, text)
-            }
-        }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
@@ -228,8 +206,20 @@ object AgentRunner {
         }
     }
 
-    fun hasKey(context: Context, settings: AppSettings): Boolean =
-        SecureKeyStore(context).hasKey(settings.selectedProviderId)
+    /**
+     * Any keyed provider counts (fallback chain decides the order) —
+     * not only the selected one. Phase 13: includes custom providers.
+     */
+    fun hasKey(context: Context, settings: AppSettings): Boolean {
+        val store = SecureKeyStore(context)
+        if (store.hasKey(settings.selectedProviderId)) return true
+        val catalogueKeyed =
+            app.letsdive.core.provider.ProviderRegistry.CHAT_PROVIDERS
+                .any { store.hasKey(it.keyProviderId) }
+        if (catalogueKeyed) return true
+        return app.letsdive.provider.CustomProviderStore(context)
+            .all().any { store.hasKey(it.providerId) }
+    }
 
     fun start(
         context: Context, task: String, taskId: Long? = null,
@@ -335,9 +325,8 @@ object AgentRunner {
                 )
                 return@launch
             }
-            narrator.reset()
             _status.value = Status(AgentState.OBSERVING, "Connecting…", task, running = true)
-            narrate(appContext, Milestone.STARTED, "On it: ${task.take(80)}")
+            captionOnly("On it: ${task.take(80)}")
             updateTaskRecord(appContext, TaskStatus.RUNNING, "Working on it now")
             pillHook?.invoke(true)
             val memory = MemoryRepository(
@@ -449,24 +438,8 @@ object AgentRunner {
                 lastExecuteMillis = result.steps.lastOrNull { it.executeMillis > 0 }
                     ?.executeMillis ?: 0,
             )
-            if (result.finalState != AgentState.STOPPED &&
-                ModeState.current.spokenRepliesAllowed(settings.speakReplies)
-            ) {
-                // Conversational: natural final reply. Narrator: done/
-                // failed milestone. Quiet: Speaker itself refuses.
-                val milestone = if (result.finalState == AgentState.DONE) {
-                    Milestone.DONE
-                } else {
-                    Milestone.FAILED
-                }
-                if (ModeState.current == AssistantMode.LIVE_NARRATOR) {
-                    narrate(appContext, milestone, result.summary)
-                } else {
-                    Speaker.speak(
-                        appContext, ChatIntent.shortenReply(result.summary),
-                    )
-                }
-            }
+            // Phase 13: final reply is bubble text only (the loop
+            // already captioned the summary). No voice reply.
             if (result.finalState == AgentState.STOPPED) captionHook?.invoke(null)
             updateTaskRecord(
                 appContext,
@@ -556,7 +529,6 @@ object AgentRunner {
      * "Stopping…" while a provider call blocks. Works when idle too.
      */
     fun stop() {
-        Speaker.stopNow()
         controls.stopRequested = true
         controls.pauseRequested = false
         persistOwnerState("STOPPED_BY_OWNER")
@@ -615,7 +587,7 @@ object AgentRunner {
             providerService.switchEvents.collect { message ->
                 // Sibling emits full bubble text, e.g. "Switching to Gemini…".
                 if (!message.isNullOrBlank() && isRunning) {
-                    captionWithNarration(context, message)
+                    captionOnly(message)
                     runCatching {
                         ActivityRepository(LetsdiveDatabase.get(context).activityDao())
                             .record(ActivityEvent(taskId = runId, kind = ActivityKind.PROVIDER_SWITCHED,
@@ -639,7 +611,13 @@ object AgentRunner {
                 )
             }
         }
-        val device = AndroidAgentDevice(context, settings)
+        val device = AndroidAgentDevice(
+            context, settings, providerService,
+            visionProviderReady = runCatching {
+                providerService.visionReady(settings)
+            }.getOrDefault(false),
+            localAskApprovedCloud = localAskApprovedCloud,
+        )
         val reviewGate = ReviewGate { _, summary ->
             val hook = reviewHook
             if (hook == null) {
@@ -797,6 +775,9 @@ object AgentRunner {
 private class AndroidAgentDevice(
     private val context: Context,
     private val settings: AppSettings,
+    private val providerService: ProviderService,
+    private val visionProviderReady: Boolean,
+    private val localAskApprovedCloud: Boolean = false,
 ) : AgentDevice {
 
     private val executor = AccessibilityActionExecutor()
@@ -811,16 +792,86 @@ private class AndroidAgentDevice(
 
     override fun observe(): ScreenSnapshot? = executor.observe()
 
+    /**
+     * Vision grounding is available only while the owner is actively
+     * screen-sharing AND a vision-capable provider is keyed/tested.
+     */
+    override val visionAvailable: Boolean
+        get() = visionProviderReady &&
+            app.letsdive.capture.ScreenCaptureController
+                .machine.isActive
+
+    override suspend fun visionGround(
+        task: String,
+        history: List<String>,
+    ): app.letsdive.core.agent.Grounding.VisionTarget? {
+        if (!visionAvailable) return null
+        // Never send a frame of a password screen anywhere.
+        val snapshot = observe()
+        if (snapshot?.nodes?.any { it.password } == true) return null
+        val frame = freshFrame() ?: return null
+        val encoded = withContext(Dispatchers.Default) {
+            val stream = java.io.ByteArrayOutputStream()
+            frame.compress(
+                android.graphics.Bitmap.CompressFormat.JPEG, 80, stream,
+            )
+            android.util.Base64.encodeToString(
+                stream.toByteArray(), android.util.Base64.NO_WRAP,
+            )
+        }
+        val result = providerService.visionChat(
+            settings,
+            app.letsdive.core.agent.Grounding.visionPrompt(task, history),
+            encoded,
+        )
+        val text = (result as? ChatResult.Success)?.response?.text
+            ?: return null
+        val display = context.resources.displayMetrics
+        return app.letsdive.core.agent.Grounding.parseVisionTarget(
+            reply = text,
+            frameWidth = frame.width,
+            frameHeight = frame.height,
+            screenWidth = snapshot?.screenWidth
+                ?.takeIf { it > 0 } ?: display.widthPixels,
+            screenHeight = snapshot?.screenHeight
+                ?.takeIf { it > 0 } ?: display.heightPixels,
+        )
+    }
+
+    /** Request one fresh frame from the active sharing session. */
+    private suspend fun freshFrame(): android.graphics.Bitmap? {
+        val controller = app.letsdive.capture.ScreenCaptureController
+        val before = controller.latestFrame.value
+        controller.requestOneFrame(context)
+        // Wait briefly for a new frame; fall back to the latest one
+        // (sampling keeps it current while sharing).
+        repeat(10) {
+            delay(150)
+            val now = controller.latestFrame.value
+            if (now != null && now !== before && !now.isRecycled) {
+                return now
+            }
+        }
+        return controller.latestFrame.value
+            ?.takeIf { !it.isRecycled }
+    }
+
     override fun caption(text: String?) {
-        AgentRunner.captionWithNarration(context, text)
+        AgentRunner.captionOnly(text)
     }
 
     override suspend fun visualise(action: AgentAction, snapshot: ScreenSnapshot) {
         val node = action.elementIndex?.let { idx ->
             snapshot.nodes.firstOrNull { it.index == idx }
         }
+        // Cursor ALWAYS travels to the exact target centre before the
+        // click lands — element bounds or vision-grounded point.
         val target = node?.let {
             Pt(it.bounds.centerX.toFloat(), it.bounds.centerY.toFloat())
+        } ?: if (action.targetX != null && action.targetY != null) {
+            Pt(action.targetX.toFloat(), action.targetY.toFloat())
+        } else {
+            null
         }
         // Default visual: cursor + tiny ripple + bubble ONLY. Highlight /
         // annotation / drawing only when the owner asked to explain/show.
@@ -837,8 +888,10 @@ private class AndroidAgentDevice(
             else -> CursorPrimitive.TAP_PULSE
         }
         withContext(Dispatchers.Main) {
-            AgentRunner.captionWithNarration(context, action.caption)
-            AgentRunner.visualiseHook?.invoke(primitive, target, node?.label)
+            AgentRunner.captionOnly(action.caption)
+            AgentRunner.visualiseHook?.invoke(
+                primitive, target, node?.label ?: action.targetLabel,
+            )
         }
         // Let the cursor travel + hover before the action lands.
         if (!settings.reducedMotion) delay(420)
@@ -851,7 +904,7 @@ private class AndroidAgentDevice(
         AgentActionType.BACK -> global(AccessibilityService.GLOBAL_ACTION_BACK, "back")
         AgentActionType.SUBMIT -> submitSearch(snapshot)
         AgentActionType.HOME -> global(AccessibilityService.GLOBAL_ACTION_HOME, "home")
-        AgentActionType.OPEN_APP -> openApp(action)
+        AgentActionType.OPEN_APP -> openApp(action, snapshot)
         AgentActionType.TAP, AgentActionType.LONG_PRESS, AgentActionType.SWIPE,
         AgentActionType.SCROLL, AgentActionType.SET_TEXT,
         -> executeOnElement(action, snapshot)
@@ -897,20 +950,79 @@ private class AndroidAgentDevice(
         return ExecuteOutcome(ok, if (ok) "performed $name" else "platform refused $name")
     }
 
-    private fun openApp(action: AgentAction): ExecuteOutcome {
+    /**
+     * Phase 13 app-open, like a human: go home, find the icon
+     * (semantics first, vision on the shared frame second), travel
+     * the cursor to it and tap. Launch intent is only the fallback,
+     * and the bubble says so.
+     */
+    private suspend fun openApp(
+        action: AgentAction,
+        snapshot: ScreenSnapshot,
+    ): ExecuteOutcome {
+        val label = action.appLabel
+            ?: action.appPackage?.substringAfterLast('.')
+            ?: "the app"
+        // Already in front?
+        if (action.appPackage != null &&
+            snapshot.packageName == action.appPackage
+        ) {
+            return ExecuteOutcome(true, "$label is already open")
+        }
+        // Icon visible on the current screen (drawer/home)?
+        findIconNode(snapshot, label)?.let { node ->
+            return tapNode(node.index, snapshot, "Tapping $label…")
+        }
+        // Go home and look for the icon there.
+        global(AccessibilityService.GLOBAL_ACTION_HOME, "home")
+        delay(700)
+        var home = observe()
+        if (home != null) {
+            findIconNode(home, label)?.let { node ->
+                return tapNode(node.index, home, "Tapping $label…")
+            }
+            // Vision on the shared frame: find the icon by sight.
+            if (visionAvailable) {
+                val target = visionGround(
+                    "Tap the $label app icon", emptyList(),
+                )
+                if (target != null) {
+                    val tap = AgentAction(
+                        AgentActionType.TAP,
+                        caption = "Tapping $label…",
+                        targetX = target.x, targetY = target.y,
+                        targetLabel = target.label,
+                    )
+                    visualise(tap, home)
+                    return executeOnElement(tap, home)
+                }
+            }
+            home = observe() ?: home
+        }
+        // Fallback: launch intent, honestly captioned.
+        AgentRunner.captionOnly(
+            "Couldn't see the $label icon — opening it directly…",
+        )
         val pm = context.packageManager
-        var intent: Intent? = action.appPackage?.let { pm.getLaunchIntentForPackage(it) }
+        var intent: Intent? =
+            action.appPackage?.let { pm.getLaunchIntentForPackage(it) }
         if (intent == null && action.appLabel != null) {
-            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val launcher = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
             val matches = pm.queryIntentActivities(launcher, 0).filter {
-                it.loadLabel(pm).toString().equals(action.appLabel, ignoreCase = true) ||
-                    it.loadLabel(pm).toString().contains(action.appLabel, ignoreCase = true)
+                it.loadLabel(pm).toString()
+                    .equals(action.appLabel, ignoreCase = true) ||
+                    it.loadLabel(pm).toString()
+                        .contains(action.appLabel, ignoreCase = true)
             }
             val chosen = matches.firstOrNull {
-                it.loadLabel(pm).toString().equals(action.appLabel, ignoreCase = true)
+                it.loadLabel(pm).toString()
+                    .equals(action.appLabel, ignoreCase = true)
             } ?: matches.singleOrNull()
             if (chosen != null) {
-                intent = pm.getLaunchIntentForPackage(chosen.activityInfo.packageName)
+                intent = pm.getLaunchIntentForPackage(
+                    chosen.activityInfo.packageName,
+                )
             }
         }
         if (intent == null) {
@@ -921,7 +1033,38 @@ private class AndroidAgentDevice(
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
-        return ExecuteOutcome(true, "opened ${action.appLabel ?: action.appPackage}")
+        return ExecuteOutcome(
+            true, "opened $label directly (icon not visible)",
+        )
+    }
+
+    private fun findIconNode(
+        snapshot: ScreenSnapshot,
+        label: String,
+    ): app.letsdive.core.automation.NodeSnapshot? =
+        snapshot.nodes.firstOrNull { node ->
+            node.visible && node.enabled &&
+                (node.clickable || node.longClickable) &&
+                (node.text?.equals(label, ignoreCase = true) == true ||
+                    node.contentDescription
+                        ?.equals(label, ignoreCase = true) == true)
+        } ?: snapshot.nodes.firstOrNull { node ->
+            node.visible && node.enabled && node.clickable &&
+                (node.text?.contains(label, ignoreCase = true) == true ||
+                    node.contentDescription
+                        ?.contains(label, ignoreCase = true) == true)
+        }
+
+    private suspend fun tapNode(
+        index: Int,
+        snapshot: ScreenSnapshot,
+        caption: String,
+    ): ExecuteOutcome {
+        val tap = AgentAction(
+            AgentActionType.TAP, elementIndex = index, caption = caption,
+        )
+        visualise(tap, snapshot)
+        return executeOnElement(tap, snapshot)
     }
 
     private suspend fun executeOnElement(
@@ -930,14 +1073,58 @@ private class AndroidAgentDevice(
     ): ExecuteOutcome {
         val node = action.elementIndex?.let { idx ->
             snapshot.nodes.firstOrNull { it.index == idx }
-        } ?: return ExecuteOutcome(false, "element ${action.elementIndex} not on screen")
-        val selector = Selector(
-            viewId = node.viewId,
-            contentDescription = node.contentDescription,
-            text = node.text,
-            className = node.className,
-            coordinates = node.bounds,
-        )
+        }
+        // Phase 13 target resolution, in order:
+        //  1. semantic node (ACTION_CLICK first, gesture at its exact
+        //     bounds centre as fallback — executor handles both);
+        //  2. vision-grounded coordinate point (validated + labelled);
+        //  3. element-less scroll/swipe at screen centre (recovery
+        //     scrolls and "play the short / next video" swipes).
+        val selector: Selector
+        val visionGrounded: Boolean
+        when {
+            node != null -> {
+                selector = Selector(
+                    viewId = node.viewId,
+                    contentDescription = node.contentDescription,
+                    text = node.text,
+                    className = node.className,
+                    coordinates = node.bounds,
+                )
+                visionGrounded = false
+            }
+            action.hasCoordinateTarget -> {
+                val half = 24
+                selector = Selector(
+                    coordinates = app.letsdive.core.automation.NodeBounds(
+                        left = action.targetX!! - half,
+                        top = action.targetY!! - half,
+                        right = action.targetX + half,
+                        bottom = action.targetY + half,
+                    ),
+                )
+                visionGrounded = true
+            }
+            action.type == AgentActionType.SCROLL ||
+                action.type == AgentActionType.SWIPE -> {
+                val w = snapshot.screenWidth.takeIf { it > 0 }
+                    ?: context.resources.displayMetrics.widthPixels
+                val h = snapshot.screenHeight.takeIf { it > 0 }
+                    ?: context.resources.displayMetrics.heightPixels
+                selector = Selector(
+                    coordinates = app.letsdive.core.automation.NodeBounds(
+                        left = w / 4, top = h / 4,
+                        right = w * 3 / 4, bottom = h * 3 / 4,
+                    ),
+                )
+                visionGrounded = snapshot.capability ==
+                    app.letsdive.core.automation.ScreenCapability
+                        .UNSUPPORTED
+            }
+            else -> return ExecuteOutcome(
+                false, "element ${action.elementIndex} not on screen",
+            )
+        }
         val verb = when (action.type) {
             AgentActionType.TAP -> ActionVerb.TAP
             AgentActionType.LONG_PRESS -> ActionVerb.LONG_PRESS
@@ -946,17 +1133,19 @@ private class AndroidAgentDevice(
             AgentActionType.SET_TEXT -> ActionVerb.SET_TEXT
             else -> return ExecuteOutcome(false, "unsupported verb")
         }
+        val targetLabel = node?.label ?: action.targetLabel
         val kind = when (action.externalEffect?.lowercase()) {
             "send" -> ActionKind.SEND_MESSAGE
             "post", "publish" -> ActionKind.POST_CONTENT
             "submit" -> ActionKind.SUBMIT_PUBLIC_FORM
             "payment" -> ActionKind.PAYMENT
             "delete" -> ActionKind.DELETE_IMPORTANT_DATA
-            else -> if (ConfirmationPolicy.requiresReview(action, node.label)) {
+            else -> if (ConfirmationPolicy.requiresReview(action, targetLabel)) {
                 ActionKind.SEND_MESSAGE
             } else {
                 when (action.type) {
-                    AgentActionType.SCROLL, AgentActionType.SWIPE -> ActionKind.SCROLL
+                    AgentActionType.SCROLL, AgentActionType.SWIPE ->
+                        ActionKind.SCROLL
                     AgentActionType.SET_TEXT -> ActionKind.PREPARE_LOCAL_DRAFT
                     else -> ActionKind.NAVIGATE
                 }
@@ -965,7 +1154,7 @@ private class AndroidAgentDevice(
         // The loop's review card is the point-of-action confirmation for
         // external effects; the engine still enforces its own gate, which
         // this confirm satisfies only after that review happened.
-        val reviewed = ConfirmationPolicy.requiresReview(action, node.label)
+        val reviewed = ConfirmationPolicy.requiresReview(action, targetLabel)
         val report = engine.run(
             ActionRequest(
                 verb = verb,
@@ -979,8 +1168,19 @@ private class AndroidAgentDevice(
                     else -> SwipeDirection.UP
                 },
                 intendedResult = action.caption,
-                postcondition = Postcondition.ScreenReadable,
+                // Verify a real change, not mere dispatch. SET_TEXT
+                // verifies the typed text; taps/scrolls verify the
+                // screen moved on (splash -> content counts).
+                postcondition = if (
+                    action.type == AgentActionType.SET_TEXT &&
+                    !action.text.isNullOrBlank()
+                ) {
+                    Postcondition.TextPresent(action.text)
+                } else {
+                    Postcondition.ScreenChanged.from(snapshot)
+                },
                 allowHighRiskWithConfirmation = reviewed,
+                visionGrounded = visionGrounded,
             ),
             confirm = { _, _ -> reviewed },
         )

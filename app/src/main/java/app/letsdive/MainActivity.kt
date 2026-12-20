@@ -47,13 +47,6 @@ class MainActivity : ComponentActivity() {
         // Restore the control pill after restart only if the owner left it
         // enabled AND Android still grants display-over-apps (live check).
         lifecycleScope.launch {
-            settingsRepository.settings.collect { current ->
-                app.letsdive.voice.ModeState.set(
-                    app.letsdive.core.ui.AssistantMode.fromName(current.voiceMode),
-                )
-            }
-        }
-        lifecycleScope.launch {
             val current = settingsRepository.settings.first()
             if (current.floatingEnabled && OverlayPermission.canDraw(applicationContext)) {
                 FloatingAssistantService.start(applicationContext)
@@ -78,7 +71,13 @@ class MainActivity : ComponentActivity() {
                     },
                     onCreateTask = { title, objective, attachments ->
                         lifecycleScope.launch {
-                            taskRepository.createTask(title, objective, attachments)
+                            app.letsdive.voice.ListeningSession
+                                .noteCommand()
+                            taskRepository.createTask(
+                                title, objective, attachments,
+                                sessionId = app.letsdive.voice
+                                    .ListeningSession.currentSessionId(),
+                            )
                         }
                     },
                     onSetTaskStatus = { task, status ->
@@ -88,8 +87,6 @@ class MainActivity : ComponentActivity() {
                         lifecycleScope.launch { taskRepository.deleteTask(task.id) }
                     },
                     onThemeChoice = { lifecycleScope.launch { settingsRepository.setThemeChoice(it) } },
-                    onVoiceMode = { lifecycleScope.launch { settingsRepository.setVoiceMode(it) } },
-                    onSpeakReplies = { lifecycleScope.launch { settingsRepository.setSpeakReplies(it) } },
                     onReducedMotion = { lifecycleScope.launch { settingsRepository.setReducedMotion(it) } },
                     onFloatingEnabled = { lifecycleScope.launch { settingsRepository.setFloatingEnabled(it) } },
                     onFloatingPaused = { lifecycleScope.launch { settingsRepository.setFloatingPaused(it) } },
@@ -100,7 +97,13 @@ class MainActivity : ComponentActivity() {
                         // Create + run as one operation so the task record
                         // tracks the run (Phase 10 bug 11/12).
                         lifecycleScope.launch {
-                            val id = taskRepository.createTask(title, objective, attachments)
+                            app.letsdive.voice.ListeningSession
+                                .noteCommand()
+                            val id = taskRepository.createTask(
+                                title, objective, attachments,
+                                sessionId = app.letsdive.voice
+                                    .ListeningSession.currentSessionId(),
+                            )
                             if (app.letsdive.overlay.OverlayPermission
                                     .canDraw(applicationContext)
                             ) {

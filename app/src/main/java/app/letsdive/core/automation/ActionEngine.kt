@@ -57,6 +57,32 @@ sealed interface Postcondition {
         override fun verify(snapshot: ScreenSnapshot) =
             snapshot.capability != ScreenCapability.UNSUPPORTED
     }
+
+    /**
+     * Phase 13 vision-grounded tap: the screen after must differ from
+     * the screen before (new app, readable tree appearing, or a
+     * different node set). Dispatch alone never counts.
+     */
+    data class ScreenChanged(
+        val baselinePackage: String?,
+        val baselineNodeSignature: Int,
+    ) : Postcondition {
+        override val description get() = "screen changed after tap"
+        override fun verify(snapshot: ScreenSnapshot): Boolean =
+            snapshot.packageName != baselinePackage ||
+                snapshot.capability != ScreenCapability.UNSUPPORTED ||
+                nodeSignature(snapshot) != baselineNodeSignature
+
+        companion object {
+            fun nodeSignature(snapshot: ScreenSnapshot): Int =
+                snapshot.nodes.filter { it.visible }
+                    .joinToString(",") { "${it.index}:${it.label.take(24)}" }
+                    .hashCode()
+
+            fun from(snapshot: ScreenSnapshot): ScreenChanged =
+                ScreenChanged(snapshot.packageName, nodeSignature(snapshot))
+        }
+    }
 }
 
 data class ActionRequest(
@@ -77,6 +103,13 @@ data class ActionRequest(
      * high-risk action autonomous.
      */
     val allowHighRiskWithConfirmation: Boolean = false,
+    /**
+     * Phase 13: target was grounded from the shared screen frame by a
+     * vision provider (validated on-screen point + label). Only then
+     * may a coordinate tap proceed on a semantically unreadable
+     * screen; every other invariant (risk, journal, verify) stands.
+     */
+    val visionGrounded: Boolean = false,
 )
 
 /** Result of one dispatch attempt. [dispatched] alone proves nothing. */
@@ -241,7 +274,10 @@ class AutomationEngine(
             )
         }
         targetPackage = snapshot.packageName
-        if (snapshot.capability == ScreenCapability.UNSUPPORTED) {
+        if (snapshot.capability == ScreenCapability.UNSUPPORTED &&
+            !(request.visionGrounded &&
+                request.selector.strategy == Selector.Strategy.COORDINATES)
+        ) {
             move(AutomationState.BLOCKED)
             return finish(
                 ActionOutcome.BLOCKED,

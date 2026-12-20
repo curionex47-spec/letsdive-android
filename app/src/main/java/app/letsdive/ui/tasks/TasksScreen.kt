@@ -59,7 +59,12 @@ private enum class TaskFilter(val label: String) {
     ALL("All"), ACTIVE("Active"), WAITING("Waiting"), DONE("Done"),
 }
 
-/** Tasks (Phase 10): search, filters, swipe to delete, plain reasons. */
+/**
+ * Tasks (Phase 13): talking-session boxes, not line-by-line spam.
+ * Tap a session to expand its commands; each line has status,
+ * resume/run and a visible Delete with confirm. Search/filter apply
+ * to commands inside sessions.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TasksScreen(
@@ -78,7 +83,7 @@ fun TasksScreen(
         modifier = modifier.fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        ScreenTitle("Tasks", "Swipe a task away to delete it.")
+        ScreenTitle("Tasks", "One box per talking session. Tap to open it.")
         Spacer(Modifier.height(12.dp))
         GlassCard(Modifier.fillMaxWidth(), contentPadding = 6.dp) {
             OutlinedTextField(
@@ -143,51 +148,24 @@ fun TasksScreen(
                         body = "Try a different search or filter.",
                     )
                 } else {
+                    val sessions = app.letsdive.core.session
+                        .SessionGrouping.group(filtered) { it.sessionId }
                     LazyColumn(Modifier.fillMaxSize()) {
-                        itemsIndexed(filtered, key = { _, t -> t.id }) { index, task ->
-                            val dismissState = rememberSwipeToDismissBoxState(
-                                confirmValueChange = { value ->
-                                    if (value != SwipeToDismissBoxValue.Settled) {
-                                        onDeleteTask(task)
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                },
-                            )
+                        itemsIndexed(
+                            sessions,
+                            key = { _, session -> session.sessionId },
+                        ) { index, session ->
                             Entrance(index) {
-                                SwipeToDismissBox(
-                                    state = dismissState,
-                                    backgroundContent = {
-                                        Box(
-                                            Modifier.fillMaxSize().padding(16.dp),
-                                            contentAlignment = Alignment.CenterEnd,
-                                        ) {
-                                            Text(
-                                                "Delete",
-                                                color = Color(0xFFF87171),
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    TaskCard(
-                                        task = task,
-                                        hasApiKey = hasApiKey,
-                                        onClick = { onOpenTask(task.id) },
-                                        onFix = { fix ->
-                                            when (fix) {
-                                                TaskFix.ADD_KEY -> onOpenProviders()
-                                                TaskFix.RUN_NOW, TaskFix.RESUME,
-                                                TaskFix.RETRY -> onRunTask(task)
-                                                TaskFix.NONE -> Unit
-                                            }
-                                        },
-                                    )
-                                }
+                                app.letsdive.ui.designsystem.SessionCard(
+                                    session = session,
+                                    hasApiKey = hasApiKey,
+                                    onOpenTask = onOpenTask,
+                                    onRunTask = onRunTask,
+                                    onDeleteTask = onDeleteTask,
+                                )
                             }
                         }
-                        item { Spacer(Modifier.height(110.dp)) }
+                        item { Spacer(Modifier.height(24.dp)) }
                     }
                 }
             }
@@ -310,16 +288,22 @@ fun TaskDetailScreen(
                     }
 
                     Spacer(Modifier.height(24.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         if (task.status == TaskStatus.RUNNING) {
                             GlassButton("Pause", onClick = {
                                 app.letsdive.agent.AgentRunner.pause()
                                 onSetStatus(task, TaskStatus.PAUSED)
                             })
                         }
-                        GlassButton("Delete", onClick = { confirmDelete = true })
+                        app.letsdive.ui.designsystem.DangerButton(
+                            "Delete",
+                            onClick = { confirmDelete = true },
+                        )
                     }
-                    Spacer(Modifier.height(110.dp))
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 if (confirmDelete) {
@@ -329,7 +313,11 @@ fun TaskDetailScreen(
                         text = { Text("The task record goes. Attached files stay.") },
                         confirmButton = {
                             TextButton(onClick = { confirmDelete = false; onDelete(task) }) {
-                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                                Text(
+                                    "Delete",
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                         },
                         dismissButton = {

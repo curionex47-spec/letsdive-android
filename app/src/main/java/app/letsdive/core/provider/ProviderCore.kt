@@ -8,7 +8,19 @@ package app.letsdive.core.provider
  * recorded.
  */
 
-data class ChatMessage(val role: String, val content: String)
+/**
+ * One chat message. [imageBase64] is set only for vision grounding
+ * (Phase 13): a downscaled screenshot frame the owner is already
+ * screen-sharing, sent to a vision-capable provider so the agent can
+ * find the exact thing to tap when the accessibility tree is empty.
+ * Never a password screen; never stored.
+ */
+data class ChatMessage(
+    val role: String,
+    val content: String,
+    val imageBase64: String? = null,
+    val imageMimeType: String = "image/jpeg",
+)
 
 data class ChatRequest(
     val modelId: String,
@@ -222,7 +234,19 @@ object ChatJson {
         request.messages.forEachIndexed { i, m ->
             if (i > 0) sb.append(',')
             sb.append("{\"role\":").append(quote(m.role))
-                .append(",\"content\":").append(quote(m.content)).append('}')
+                .append(",\"content\":")
+            if (m.imageBase64.isNullOrBlank()) {
+                sb.append(quote(m.content))
+            } else {
+                // OpenAI-compatible vision shape (Gemini's compatible
+                // endpoint included): text part + image_url data URI.
+                sb.append("[{\"type\":\"text\",\"text\":")
+                    .append(quote(m.content))
+                    .append("},{\"type\":\"image_url\",\"image_url\":{\"url\":")
+                    .append(quote("data:${m.imageMimeType};base64,${m.imageBase64}"))
+                    .append("}}]")
+            }
+            sb.append('}')
         }
         sb.append("],\"max_tokens\":").append(request.maxOutputTokens)
         sb.append(",\"temperature\":").append(request.temperature)

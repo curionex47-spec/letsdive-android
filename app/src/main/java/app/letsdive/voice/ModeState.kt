@@ -1,56 +1,55 @@
 package app.letsdive.voice
 
-import android.content.Context
-import app.letsdive.core.ui.AssistantMode
-import app.letsdive.core.ui.ModeEffects
-import app.letsdive.core.ui.ModeMachine
+import app.letsdive.core.session.SessionGrouping
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Live mode state shared by pill, Home, Settings and the agent, so a
- * switch anywhere applies everywhere mid-task. Persisted value lives
- * in DataStore (`voice_mode`, additive); this is the runtime mirror.
- * Switching to Quiet instantly stops speech and microphone.
+ * Phase 13: modes and voice replies are gone (one silent mode).
+ * This file now holds the shared talking-session state: while
+ * listening stays open, every command belongs to one session box in
+ * Tasks/Home. A new listening window (or a long gap) starts a new
+ * session; commands inside it expand line-by-line on tap.
  */
-object ModeState {
-    private val _mode = MutableStateFlow(AssistantMode.SILENT)
-    val mode: StateFlow<AssistantMode> = _mode
+object ListeningSession {
+    private val _listening = MutableStateFlow(false)
+    val listening: StateFlow<Boolean> = _listening
 
-    val current: AssistantMode get() = _mode.value
+    @Volatile
+    private var sessionId: String? = null
 
-    /** Registered by the overlay service to kill mic/TTS on Quiet. */
-    @Volatile var onQuietKill: (() -> Unit)? = null
+    @Volatile
+    private var lastCommandAtMillis: Long = 0L
 
-    fun set(next: AssistantMode): ModeEffects {
-        val effects = ModeMachine.transition(_mode.value, next)
-        _mode.value = next
-        if (effects.stopSpeechNow) {
-            Speaker.stopNow()
-            onQuietKill?.invoke()
+    /** Current session id, starting one if needed / after a long gap. */
+    fun currentSessionId(nowMillis: Long = System.currentTimeMillis()): String {
+        val existing = sessionId
+        if (existing == null ||
+            nowMillis - lastCommandAtMillis >
+            SessionGrouping.SESSION_GAP_MILLIS
+        ) {
+            val fresh = SessionGrouping.newSessionId(nowMillis)
+            sessionId = fresh
+            return fresh
         }
-        return effects
-    }
-}
-
-/**
- * One shared text-to-speech voice so any surface can stop speech
- * instantly (Quiet switch, barge-in, pill Stop). Never speaks in
- * Quiet mode — callers check the mode, this is the last guard.
- */
-object Speaker {
-    @Volatile private var controller: VoiceController? = null
-
-    fun speak(context: Context, text: String) {
-        if (ModeState.current == AssistantMode.SILENT) return
-        val c = controller ?: VoiceController(context.applicationContext)
-            .also { controller = it }
-        c.speak(text)
+        return existing
     }
 
-    fun isSpeaking(): Boolean = controller?.isSpeaking == true
+    fun noteCommand(nowMillis: Long = System.currentTimeMillis()) {
+        lastCommandAtMillis = nowMillis
+    }
 
-    fun stopNow() {
-        controller?.stopSpeaking()
+    fun setListening(listening: Boolean) {
+        _listening.value = listening
+        if (listening) {
+            // A fresh listening window is a fresh talking session
+            // unless commands were just given in this sitting.
+            val now = System.currentTimeMillis()
+            if (now - lastCommandAtMillis >
+                SessionGrouping.SESSION_GAP_MILLIS
+            ) {
+                sessionId = SessionGrouping.newSessionId(now)
+            }
+        }
     }
 }

@@ -59,26 +59,24 @@ import androidx.compose.material3.TextButton
 import app.letsdive.overlay.FloatingAssistantService
 import app.letsdive.overlay.OverlayPermission
 import app.letsdive.voice.VoiceController
-import app.letsdive.core.ui.AssistantMode
 import app.letsdive.core.ui.ConversationalDispatch
-import app.letsdive.voice.ModeState
-import app.letsdive.voice.Speaker
+import app.letsdive.voice.ListeningSession
 
 /**
- * Home (Phase 10): gradient hero, one clear ask composer, live status
- * chips, recent tasks with plain reasons + one-tap fixes. Minimal text.
+ * Home: gradient hero, one clear ask composer, continuous voice
+ * (tap once, listening stays open; whole command heard first;
+ * replies are text), recent talking sessions as boxes. No modes,
+ * no voice replies (Phase 13).
  */
 @Composable
 fun HomeScreen(
     tasks: List<TaskItem>,
-    voiceMode: String = "SILENT",
-    speakReplies: Boolean = false,
-    onVoiceMode: (String) -> Unit = {},
     hasApiKey: Boolean,
     onCreateTask: (title: String, objective: String, attachments: List<AttachmentRef>) -> Unit,
     onOpenTask: (Long) -> Unit,
     onRunAgent: (title: String, objective: String, attachments: List<AttachmentRef>) -> Unit = { _, _, _ -> },
     onRunExistingTask: (TaskItem) -> Unit = {},
+    onDeleteTask: (TaskItem) -> Unit = {},
     onOpenProviders: () -> Unit = {},
     onOpenProjects: () -> Unit = {},
     onOpenSkills: () -> Unit = {},
@@ -113,60 +111,61 @@ fun submit(run: Boolean) {
     }
 
     fun startListening() {
-        listening = true
-        voiceNote = "Listening… speak now"
-        voice.startListening(
-            onPartial = { partial ->
-                if (partial.isNotBlank()) {
-                    objective = partial
-                    voiceNote = partial
+        // Tap once: listening stays open. Whole command heard first;
+        // partials only fill the box, never start work (Phase 13).
+        val problem = voice.startContinuous(
+            onLiveText = { live ->
+                if (live.isNotBlank()) {
+                    objective = live
+                    voiceNote = live
+                } else {
+                    voiceNote = "Listening… speak now"
                 }
             },
-            onFinal = { text ->
-                listening = false
+            onCommand = { text ->
                 objective = text
-                // Talk AND do: reply shown/spoken while the task
-                // dispatches immediately; stop/correction adapt it.
                 val plan = ConversationalDispatch.plan(
-                    text, AssistantMode.fromName(voiceMode),
+                    text,
                     app.letsdive.agent.AgentRunner.isRunning,
                 )
                 when {
                     plan.stopRequested -> {
-                        Speaker.stopNow()
                         app.letsdive.agent.AgentRunner.stop()
                         voiceNote = plan.reply
                     }
                     plan.amendment != null -> {
-                        app.letsdive.agent.AgentRunner.amend(plan.amendment)
+                        app.letsdive.agent.AgentRunner.amend(
+                            plan.amendment,
+                        )
                         voiceNote = plan.reply
                     }
                     plan.dispatchTask != null -> {
-                        voiceNote = plan.reply
-                        if (AssistantMode.fromName(voiceMode)
-                                .spokenRepliesAllowed(speakReplies)
-                        ) {
-                            Speaker.speak(context, plan.reply)
-                        }
+                        voiceNote = plan.reply +
+                            " (still listening — keep talking)"
                         submit(run = true)
                     }
-                    plan.reply.isNotBlank() -> {
-                        voiceNote = plan.reply
-                        if (AssistantMode.fromName(voiceMode)
-                                .spokenRepliesAllowed(speakReplies)
-                        ) {
-                            Speaker.speak(context, plan.reply)
-                        }
-                    }
-                    else -> voiceNote = "Ask me to do something, or tap Run."
+                    plan.reply.isNotBlank() -> voiceNote = plan.reply
+                    else -> voiceNote =
+                        "Ask me to do something, or tap Run."
                 }
             },
-            onProblem = { problem ->
-                listening = false
-                voiceNote = problem
+            onProblem = { problemText -> voiceNote = problemText },
+            onStateChange = { active ->
+                listening = active
+                ListeningSession.setListening(active)
+                if (active) voiceNote = "Listening… speak now"
             },
         )
+        if (problem != null) voiceNote = problem
     }
+
+    fun stopListening() {
+        voice.stopContinuous()
+        listening = false
+        ListeningSession.setListening(false)
+        voiceNote = null
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -341,17 +340,19 @@ fun submit(run: Boolean) {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(
+                // FlowRow (Phase 13): buttons wrap instead of
+                // squeezing "Run" into a vertical letter strip.
+                androidx.compose.foundation.layout.FlowRow(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (AssistantMode.fromName(voiceMode).micVisible) GlassButton(
-                        text = if (listening) "● Listening" else "🎤 Talk",
+                    GlassButton(
+                        text = if (listening) "● Listening — tap to stop"
+                        else "🎤 Talk",
                         onClick = {
                             if (listening) {
-                                voice.stopListening(); listening = false
-                                voiceNote = null
+                                stopListening()
                             } else if (voice.hasMicPermission) {
                                 startListening()
                             } else {
@@ -363,7 +364,6 @@ fun submit(run: Boolean) {
                         text = "Attach",
                         onClick = { picker.launch(arrayOf("*/*")) },
                     )
-                    Spacer(Modifier.weight(1f))
                     GlassButton(text = "Save", onClick = { submit(run = false) })
                     GradientButton(text = "Run  →", onClick = { submit(run = true) })
                 }
@@ -373,17 +373,6 @@ fun submit(run: Boolean) {
         Spacer(Modifier.height(16.dp))
         Entrance(3) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Mode chip: tap to switch Quiet / Talk with me /
-                // Tell me as you work (mid-task safe).
-                GlassButton(
-                    text = "Mode: ${AssistantMode.fromName(voiceMode).label} ›",
-                    onClick = {
-                        val next = AssistantMode.fromName(voiceMode).next()
-                        ModeState.set(next)
-                        onVoiceMode(next.name)
-                        voiceNote = "${next.label} — ${next.detail}"
-                    },
-                )
                 StatusChip(
                     when {
                         agentStatus.running -> "Working…"
@@ -426,28 +415,24 @@ fun submit(run: Boolean) {
             }
         }
 
-        GlassSectionTitle("Recent tasks")
+        GlassSectionTitle("Recent sessions")
         if (tasks.isEmpty()) {
             EmptyState(
                 title = "Nothing here yet",
                 body = "Ask for something above — it will show up here.",
             )
         } else {
-            tasks.take(5).forEachIndexed { index, task ->
+            // One box per talking session; tap expands the commands.
+            val sessions = app.letsdive.core.session.SessionGrouping
+                .group(tasks) { it.sessionId }
+            sessions.take(5).forEachIndexed { index, session ->
                 Entrance(index) {
-                    TaskCard(
-                        task = task,
+                    app.letsdive.ui.designsystem.SessionCard(
+                        session = session,
                         hasApiKey = hasApiKey,
-                        agentRunning = agentStatus.running,
-                        onClick = { onOpenTask(task.id) },
-                        onFix = { fix ->
-                            when (fix) {
-                                TaskFix.ADD_KEY -> onOpenProviders()
-                                TaskFix.RUN_NOW, TaskFix.RESUME, TaskFix.RETRY ->
-                                    onRunExistingTask(task)
-                                TaskFix.NONE -> Unit
-                            }
-                        },
+                        onOpenTask = onOpenTask,
+                        onRunTask = onRunExistingTask,
+                        onDeleteTask = onDeleteTask,
                     )
                 }
             }
@@ -491,7 +476,7 @@ fun submit(run: Boolean) {
                 )
             }
         }
-        Spacer(Modifier.height(110.dp))
+        Spacer(Modifier.height(24.dp))
     }
     if (showMicEducation) {
         AlertDialog(

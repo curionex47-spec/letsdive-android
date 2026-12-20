@@ -15,6 +15,14 @@ import app.letsdive.core.provider.Redactor
  * whole recovery ladder fails does it stop honestly. Deterministic
  * fast paths (open/search/play) run locally first. Every action is
  * verified on a re-observed screen. Never random unlabelled taps.
+ *
+ * Phase 13 (owner device evidence): a thin/empty accessibility tree
+ * (YouTube Shorts splash/video surface) is no longer a dead end. The
+ * loop waits for the screen to settle, then — while the owner is
+ * screen-sharing — grounds the next tap from the captured frame via a
+ * vision provider, travels the cursor to that exact centre, taps and
+ * verifies the screen changed. Only when every route fails does it
+ * stop, with a plain reason and a recovery the owner can say.
  */
 
 enum class AgentState {
@@ -61,6 +69,22 @@ interface AgentDevice {
     /** Execute one validated action; returns outcome text for history. */
     suspend fun execute(action: AgentAction, snapshot: ScreenSnapshot): ExecuteOutcome
     fun caption(text: String?)
+
+    /**
+     * Phase 13: true when a captured frame + vision-capable provider
+     * can ground a tap on a screen whose accessibility tree is empty
+     * (YouTube Shorts, video surfaces). Screen-share must be active.
+     */
+    val visionAvailable: Boolean get() = false
+
+    /**
+     * Ask the vision model where to tap next. Returns a validated
+     * on-screen target, or null when it cannot see the thing needed.
+     */
+    suspend fun visionGround(
+        task: String,
+        history: List<String>,
+    ): Grounding.VisionTarget? = null
 }
 
 data class ExecuteOutcome(val success: Boolean, val detail: String)
@@ -163,6 +187,45 @@ class AgentLoop(
         }
         fun stopped() = finish(AgentState.STOPPED, "Stopped by you.")
 
+        /**
+         * Wait for a splash/transition tree to fill in. Polls until
+         * semantics are usable and the fingerprint is stable across
+         * two polls, or [Grounding.STABLE_WAIT_MILLIS] passes. Returns
+         * the best (latest) snapshot; null only when accessibility is
+         * not running at all.
+         */
+        suspend fun observeStable(): ScreenSnapshot? {
+            val deadline = clock() + Grounding.STABLE_WAIT_MILLIS
+            var latest: ScreenSnapshot? = null
+            var lastFingerprint: String? = null
+            var stablePolls = 0
+            while (true) {
+                val snap = device.observe()
+                if (snap != null) {
+                    latest = snap
+                    if (Grounding.semanticsUsable(snap)) {
+                        val fp = fingerprint(snap)
+                        stablePolls =
+                            if (fp == lastFingerprint) stablePolls + 1 else 1
+                        lastFingerprint = fp
+                        if (stablePolls >= Grounding.STABLE_POLLS) {
+                            return snap
+                        }
+                    } else {
+                        stablePolls = 0
+                        lastFingerprint = null
+                    }
+                }
+                if (clock() >= deadline || controls.stopRequested) {
+                    return latest
+                }
+                sleeper(Grounding.STABLE_POLL_MILLIS)
+            }
+        }
+
+        var visionStalls = 0
+        var visionBackUsed = false
+
         if (task.isBlank() && attachmentContext.isBlank()) {
             return finish(AgentState.FAILED, "Empty task — nothing to do.")
         }
@@ -172,7 +235,10 @@ class AgentLoop(
         // ---- deterministic fast path (open / search / play) ----
         val plan = if (fastPathEnabled) FastPathParser.parse(task) else null
         if (plan != null) {
-            val fast = runFastPath(plan, { ++step }, ::record, ::waitIfPaused, history)
+            val fast = runFastPath(
+                plan, { ++step }, ::record, ::waitIfPaused, history,
+                ::observeStable, task,
+            )
             when (fast) {
                 is FastOutcome.Done -> return finish(AgentState.DONE, fast.summary)
                 FastOutcome.Stopped -> return stopped()
@@ -193,18 +259,112 @@ class AgentLoop(
             }
 
             onState(AgentState.OBSERVING, "Looking at the screen…")
-            val snapshot = device.observe()
+            val snapshot = observeStable()
                 ?: return finish(
                     AgentState.FAILED,
                     "I can't see the screen. Turn LETSDIVE on in Android " +
                         "Accessibility settings, then try again.",
                 )
             if (snapshot.capability == ScreenCapability.UNSUPPORTED) {
+                // Phase 13: empty tree (Shorts/video/splash) is not a
+                // dead end. Ground the next tap from the shared
+                // screen frame; verify; recover; only then stop.
+                if (device.visionAvailable) {
+                    device.caption("Looking at the shared screen…")
+                    val target = device.visionGround(task, history)
+                    if (controls.stopRequested) return stopped()
+                    if (target != null) {
+                        val tap = AgentAction(
+                            AgentActionType.TAP,
+                            caption = "Tapping ${target.label}…",
+                            reason = "vision-grounded on a screen with " +
+                                "no readable elements",
+                            targetX = target.x,
+                            targetY = target.y,
+                            targetLabel = target.label,
+                        )
+                        onState(AgentState.ACTING, tap.caption)
+                        device.caption(tap.caption)
+                        device.visualise(tap, snapshot)
+                        val before = fingerprint(snapshot)
+                        val outcome = device.execute(tap, snapshot)
+                        record(tap, outcome.detail)
+                        sleeper(SETTLE_MILLIS)
+                        val after = observeStable()
+                        val changed = after != null &&
+                            (fingerprint(after) != before ||
+                                Grounding.semanticsUsable(after))
+                        if (outcome.success && changed) {
+                            visionStalls = 0
+                            visionBackUsed = false
+                            history += "Vision tap on ${target.label} " +
+                                "worked; screen changed."
+                        } else {
+                            visionStalls++
+                            history += "Vision tap on ${target.label} " +
+                                "did not change the screen " +
+                                "(${outcome.detail})."
+                            if (visionStalls >= 2 && !visionBackUsed) {
+                                visionBackUsed = true
+                                visionStalls = 0
+                                device.caption(
+                                    "That didn't move — going back " +
+                                        "to look again",
+                                )
+                                device.execute(
+                                    AgentAction(
+                                        AgentActionType.BACK,
+                                        caption = "Going back…",
+                                    ),
+                                    snapshot,
+                                )
+                                sleeper(SETTLE_MILLIS)
+                            } else if (visionStalls >= 3) {
+                                return finish(
+                                    AgentState.FAILED,
+                                    Grounding.recoveryMessage(
+                                        "taps there aren't responding",
+                                    ),
+                                )
+                            }
+                        }
+                        continue
+                    }
+                    history += "Vision could not find the next thing " +
+                        "to tap on this screen."
+                }
+                // No vision route (not sharing / no vision AI / target
+                // not visible): recovery ladder, then plain reason.
+                if (!visionBackUsed) {
+                    visionBackUsed = true
+                    device.caption(
+                        "This screen is hard to read — going back " +
+                            "to look again",
+                    )
+                    device.execute(
+                        AgentAction(
+                            AgentActionType.BACK, caption = "Going back…",
+                        ),
+                        snapshot,
+                    )
+                    sleeper(SETTLE_MILLIS)
+                    continue
+                }
                 return finish(
                     AgentState.FAILED,
-                    "This screen can't be read, so I stopped instead of guessing.",
+                    if (device.visionAvailable) {
+                        Grounding.recoveryMessage(null)
+                    } else {
+                        "This screen doesn't expose readable controls " +
+                            "(video and game screens often don't). " +
+                            "Start screen sharing from the pill and " +
+                            "I'll look at the picture itself, or say " +
+                            "\"go back\" and I'll try another way."
+                    },
                 )
             }
+            visionStalls = 0
+            visionBackUsed = false
 
             // Auto-select / auto-switch skill for this screen.
             val skill = skillProvider?.invoke(task, snapshot)
@@ -372,12 +532,28 @@ class AgentLoop(
                 continue
             }
 
+            if (act.hasCoordinateTarget &&
+                (act.targetX!! !in 0..snapshot.screenWidth ||
+                    act.targetY!! !in 0..snapshot.screenHeight)
+            ) {
+                record(act, "coordinate target off screen", modelMillis)
+                history += "That tap point is off screen; choose a " +
+                    "listed element or a point inside the screen."
+                continue
+            }
+
             var effectiveAction = act
-            if (ConfirmationPolicy.requiresReview(act, targetNode?.label)) {
+            if (ConfirmationPolicy.requiresReview(
+                    act, targetNode?.label ?: act.targetLabel,
+                )
+            ) {
                 onState(AgentState.WAITING_REVIEW, "Check before sending")
                 device.caption("Check this before it goes out")
                 when (val decision = reviewGate.review(
-                    act, ConfirmationPolicy.reviewSummary(act, targetNode?.label),
+                    act,
+                    ConfirmationPolicy.reviewSummary(
+                        act, targetNode?.label ?: act.targetLabel,
+                    ),
                 )) {
                     ReviewDecision.Approved -> Unit
                     is ReviewDecision.Edited ->
@@ -481,6 +657,8 @@ class AgentLoop(
         record: suspend (AgentAction?, String, Long, Long) -> Unit,
         waitIfPaused: suspend () -> Boolean,
         history: MutableList<String>,
+        observeStable: suspend () -> ScreenSnapshot?,
+        task: String,
     ): FastOutcome {
         suspend fun act(action: AgentAction, snapshot: ScreenSnapshot): ExecuteOutcome {
             nextStep()
@@ -512,9 +690,11 @@ class AgentLoop(
             if (!outcome.success) {
                 return FastOutcome.HandOver("could not open ${plan.appLabel}: ${outcome.detail}")
             }
-            sleeper(900)
             val beforePackage = snapshot.packageName
-            snapshot = device.observe() ?: return FastOutcome.HandOver("screen lost after opening app")
+            // Splash screens have empty trees; wait for it to settle
+            // instead of one look after a fixed sleep (Phase 13).
+            snapshot = observeStable()
+                ?: return FastOutcome.HandOver("screen lost after opening app")
             val opened = if (plan.appPackage != null) {
                 snapshot.packageName == plan.appPackage
             } else {
@@ -574,6 +754,31 @@ class AgentLoop(
             }
             field = ElementFinder.queryField(snapshot)
         }
+        if (field == null && device.visionAvailable) {
+            // Sparse tree (e.g. YouTube Shorts): the Search icon is
+            // visible in the shared frame even when no element is.
+            device.caption("Looking for Search on the shared screen…")
+            val target = device.visionGround(
+                "Tap the Search icon to search for \"$query\"",
+                history,
+            )
+            if (target != null) {
+                act(
+                    AgentAction(
+                        AgentActionType.TAP,
+                        caption = "Tapping ${target.label}…",
+                        targetX = target.x, targetY = target.y,
+                        targetLabel = target.label,
+                    ),
+                    snapshot,
+                )
+                snapshot = observeStable()
+                    ?: return FastOutcome.HandOver(
+                        "screen lost after vision Search tap",
+                    )
+                field = ElementFinder.queryField(snapshot)
+            }
+        }
         val targetField = field
             ?: return FastOutcome.HandOver("no search box found in ${plan.appLabel}")
 
@@ -619,8 +824,8 @@ class AgentLoop(
             AgentAction(AgentActionType.SUBMIT, caption = "Searching…"),
             snapshot,
         )
-        sleeper(900)
-        snapshot = device.observe() ?: return FastOutcome.HandOver("screen lost after submit")
+        snapshot = observeStable()
+            ?: return FastOutcome.HandOver("screen lost after submit")
         if (!ElementFinder.resultsVisible(snapshot, query)) {
             ElementFinder.submitButton(snapshot)?.let { button ->
                 act(
@@ -630,8 +835,7 @@ class AgentLoop(
                     ),
                     snapshot,
                 )
-                sleeper(900)
-                snapshot = device.observe()
+                snapshot = observeStable()
                     ?: return FastOutcome.HandOver("screen lost after search button")
             }
         }
@@ -648,6 +852,7 @@ class AgentLoop(
         val result = ElementFinder.resultMatch(snapshot, query)
             ?: return FastOutcome.HandOver("no result clearly matching \"$query\" to play")
         if (waitIfPaused()) return FastOutcome.Stopped
+        val beforePlay = fingerprint(snapshot)
         act(
             AgentAction(
                 AgentActionType.TAP, elementIndex = result.index,
@@ -655,7 +860,12 @@ class AgentLoop(
             ),
             snapshot,
         )
-        sleeper(900)
+        val afterPlay = observeStable()
+        if (afterPlay == null || fingerprint(afterPlay) == beforePlay) {
+            return FastOutcome.HandOver(
+                "tapped the result but the screen did not change",
+            )
+        }
         return FastOutcome.Done("Playing \"${result.label.take(80)}\" on ${plan.appLabel}.")
     }
 

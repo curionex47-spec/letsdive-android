@@ -118,8 +118,14 @@ fun ProviderCenterScreen(
     var tab by remember { mutableStateOf<ProviderTab?>(null) }
     var expanded by remember { mutableStateOf(setOf<ProviderCategory>()) }
 
-    val keyedIds = remember(keyVersion) {
-        ProviderRegistry.ALL.map { it.keyProviderId }.distinct()
+    val customStore = remember {
+        app.letsdive.provider.CustomProviderStore(context)
+    }
+    var customVersion by remember { mutableStateOf(0) }
+    val customDefs = remember(customVersion) { customStore.all() }
+    val keyedIds = remember(keyVersion, customVersion) {
+        (ProviderRegistry.ALL.map { it.keyProviderId } +
+            customDefs.map { it.providerId }).distinct()
             .filter { runCatching { keyStore.hasKey(it) }.getOrDefault(false) }
             .toSet()
     }
@@ -182,6 +188,26 @@ fun ProviderCenterScreen(
                                 ?: settings.selectedModelId,
                         )
                         onResult(service.connectionTest(fresh))
+                    }
+                },
+                onTestEntered = { enteredKey, onResult ->
+                    scope.launch {
+                        onResult(
+                            service.testWithEnteredKey(
+                                provider,
+                                provider.defaultModel?.modelId ?: "",
+                                enteredKey,
+                                adapterOverride = customDefs
+                                    .firstOrNull {
+                                        it.providerId ==
+                                            provider.providerId
+                                    }
+                                    ?.let {
+                                        app.letsdive.provider
+                                            .customAdapterFor(it)
+                                    },
+                            ),
+                        )
                     }
                 },
             )
@@ -321,6 +347,56 @@ fun ProviderCenterScreen(
             }
         }
 
+        // ---- Custom providers (Phase 13) ----
+        GlassSectionTitle("Your providers")
+        customDefs.forEachIndexed { index, def ->
+            card(def.toProfile(), index)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Position ${def.chainPosition + 1} in the order · " +
+                        def.shape.label +
+                        if (def.visionCapable) " · can see screen" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    customStore.remove(def.providerId)
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { keyStore.deleteKey(def.providerId) }
+                    }
+                    customVersion++
+                    keyVersion++
+                }) {
+                    Text(
+                        "Remove",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        CustomProviderForm(
+            existingIds = customDefs.map { it.providerId }.toSet(),
+            service = service,
+            onSaved = { def, enteredKey ->
+                customStore.save(def)
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        keyStore.saveKey(def.providerId, enteredKey)
+                    }
+                    withContext(Dispatchers.Main) {
+                        customVersion++
+                        keyVersion++
+                    }
+                }
+            },
+        )
+
         Spacer(Modifier.height(8.dp))
         Entrance(4) {
             GlassCard(Modifier.fillMaxWidth()) {
@@ -390,7 +466,7 @@ fun ProviderCenterScreen(
                 }
             }
         }
-        Spacer(Modifier.height(110.dp))
+        Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -472,6 +548,8 @@ private fun ProviderCard(
     routingVersion: Int,
     onRoutingChanged: () -> Unit,
     onTest: ((ChatResult) -> Unit) -> Unit,
+    onTestEntered: (String, (ChatResult) -> Unit) -> Unit =
+        { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     var keyInput by remember(provider.providerId) { mutableStateOf("") }
@@ -481,6 +559,20 @@ private fun ProviderCard(
     var saving by remember(provider.providerId) { mutableStateOf(false) }
     var showDetails by remember(provider.providerId) { mutableStateOf(false) }
     var confirmDelete by remember(provider.providerId) { mutableStateOf(false) }
+    // Phase 13 test-before-save: Save unlocks only after the exact
+    // entered key tested green. Editing the key locks it again.
+    var testState by remember(provider.providerId) {
+        mutableStateOf(
+            app.letsdive.core.provider.TestBeforeSaveState(),
+        )
+    }
+    val fingerprint = testState.fingerprint(
+        provider.providerId,
+        provider.endpoint ?: "",
+        "",
+        provider.defaultModel?.modelId ?: "",
+        keyInput,
+    )
 
     val hint = remember(keyVersion, provider.providerId) {
         runCatching { keyStore.hint(provider.keyProviderId) }.getOrNull()
@@ -524,7 +616,7 @@ private fun ProviderCard(
         val verification = Verification.of(provider)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Mode: " + when (verification) {
+            "Cost: " + when (verification) {
                 VerificationState.TRIAL -> "free trial credit"
                 VerificationState.RESEARCH_ONLY ->
                     "being checked — manual Test only"
@@ -533,6 +625,8 @@ private fun ProviderCard(
                 VerificationState.VERIFIED_FREE_EXACT -> "free"
                 VerificationState.UNKNOWN -> "cost not confirmed yet"
                 VerificationState.PAID -> "paid"
+                VerificationState.OWNER_CUSTOM ->
+                    "added by you — cost depends on your account"
             },
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
@@ -673,7 +767,12 @@ private fun ProviderCard(
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = keyInput,
-                onValueChange = { keyInput = it; message = null },
+                onValueChange = {
+                    keyInput = it
+                    message = null
+                    connected = false
+                    testState = testState.onEdited()
+                },
                 modifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = "${provider.displayName} API key, masked"
                 },
@@ -703,14 +802,75 @@ private fun ProviderCard(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Row(
+            // Test FIRST, Save second (Phase 13). Never save-then-test.
+            Text(
+                when {
+                    provider.isChatUsable && testState.canSave(fingerprint) ->
+                        "Connected ✓ — now Save."
+                    provider.isChatUsable && keyInput.isNotBlank() ->
+                        "Tap Test first. Save unlocks when it connects."
+                    provider.isChatUsable && hasKey ->
+                        "Key saved. Paste a new key to replace it — " +
+                            "Test first, then Save."
+                    provider.isChatUsable ->
+                        "Paste your key, tap Test, then Save."
+                    else ->
+                        "This kind has no test here yet — Save stores " +
+                            "the key on this phone."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (testState.canSave(fingerprint)) Green
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.foundation.layout.FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (provider.isChatUsable) {
+                    GradientButton(
+                        text = if (testing) "Testing…" else "1 · Test",
+                        enabled = !testing &&
+                            (keyInput.isNotBlank() || hasKey),
+                        onClick = {
+                            testing = true
+                            message = null
+                            testState = testState.onTestStarted()
+                            val entered = keyInput
+                            val handle: (ChatResult) -> Unit = { result ->
+                                testing = false
+                                when (result) {
+                                    is ChatResult.Success -> {
+                                        connected = true
+                                        testState = testState
+                                            .onTestPassed(fingerprint)
+                                        message = "Connected ✓  " +
+                                            result.response.text.take(80)
+                                    }
+                                    is ChatResult.Failure -> {
+                                        connected = false
+                                        testState = testState.onTestFailed(
+                                            result.failure.message,
+                                        )
+                                        message = "Not connected — " +
+                                            result.failure.message
+                                    }
+                                }
+                            }
+                            if (entered.isNotBlank()) {
+                                onTestEntered(entered, handle)
+                            } else {
+                                onTest(handle)
+                            }
+                        },
+                    )
+                }
                 GradientButton(
-                    text = if (saving) "Saving…" else "Save key",
-                    enabled = keyInput.isNotBlank() && !saving,
+                    text = if (saving) "Saving…" else "2 · Save key",
+                    enabled = !saving && keyInput.isNotBlank() &&
+                        (!provider.isChatUsable ||
+                            testState.canSave(fingerprint)),
                     onClick = {
                         saving = true
                         val toSave = keyInput
@@ -728,12 +888,7 @@ private fun ProviderCard(
                             when (outcome) {
                                 KeySaveOutcome.Saved -> {
                                     keyInput = ""
-                                    connected = false
-                                    message = if (provider.isChatUsable) {
-                                        "Saved ✓  Now tap Test."
-                                    } else {
-                                        "Saved ✓  Ready when voice/memory needs it."
-                                    }
+                                    message = "Saved ✓ Connected and ready."
                                     onKeyChanged()
                                     onKeySaved()
                                     if (provider.isChatUsable) {
@@ -750,36 +905,11 @@ private fun ProviderCard(
                         }
                     },
                 )
-                if (provider.isChatUsable) {
-                    GlassButton(
-                        text = if (testing) "Testing…" else "Test",
-                        enabled = hasKey && !testing,
-                        onClick = {
-                            testing = true
-                            message = null
-                            onTest { result ->
-                                testing = false
-                                when (result) {
-                                    is ChatResult.Success -> {
-                                        connected = true
-                                        message = "Connected ✓  " +
-                                            result.response.text.take(80)
-                                    }
-                                    is ChatResult.Failure -> {
-                                        connected = false
-                                        message =
-                                            "Not connected — ${result.failure.message}"
-                                    }
-                                }
-                            }
-                        },
-                    )
-                }
-                Spacer(Modifier.weight(1f))
                 if (hasKey) {
-                    TextButton(onClick = { confirmDelete = true }) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
-                    }
+                    app.letsdive.ui.designsystem.DangerButton(
+                        "Delete",
+                        onClick = { confirmDelete = true },
+                    )
                 }
             }
         } else if (!local) {
@@ -1084,4 +1214,339 @@ private fun RoutingSummary(
             }
         }
     }
+}
+
+/**
+ * Add your own provider (Phase 13): name, base/endpoint URL, shape
+ * (OpenAI-compatible or Anthropic-compatible), model ID, API key,
+ * position in the fallback order, vision capability. Test FIRST with
+ * the entered key; Save unlocks only on green Connected.
+ */
+@Composable
+private fun CustomProviderForm(
+    existingIds: Set<String>,
+    service: ProviderService,
+    onSaved: (
+        app.letsdive.core.provider.CustomProviderDef, String,
+    ) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("") }
+    var modelId by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
+    // Null = auto-detect from URL + probe + test (Phase 13 owner
+    // add). Picking a kind manually overrides detection.
+    var shapeChoice by remember {
+        mutableStateOf<app.letsdive.core.provider.CustomApiShape?>(null)
+    }
+    var detectedShape by remember {
+        mutableStateOf<app.letsdive.core.provider.CustomApiShape?>(null)
+    }
+    val shape = shapeChoice ?: detectedShape
+        ?: app.letsdive.core.provider.CustomApiShape
+            .OPENAI_COMPATIBLE
+    var position by remember { mutableStateOf(0) }
+    var vision by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    var testState by remember {
+        mutableStateOf(
+            app.letsdive.core.provider.TestBeforeSaveState(),
+        )
+    }
+    val providerId = remember(name, existingIds) {
+        app.letsdive.core.provider.CustomProviderRules
+            .providerIdFor(name.ifBlank { "provider" }, existingIds)
+    }
+    val fingerprint = testState.fingerprint(
+        providerId, baseUrl,
+        (shapeChoice ?: detectedShape)?.name ?: "AUTO",
+        modelId, apiKey,
+    )
+    fun edited() {
+        testState = testState.onEdited()
+        detectedShape = null
+        message = null
+    }
+    fun def() = app.letsdive.core.provider.CustomProviderDef(
+        providerId = providerId,
+        displayName = name.trim(),
+        baseUrl = app.letsdive.core.provider.CustomProviderRules
+            .normaliseBaseUrl(baseUrl),
+        shape = shape,
+        modelId = modelId.trim(),
+        chainPosition = position,
+        visionCapable = vision,
+    )
+
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Add your own provider",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Any base URL + key + model. I detect the kind " +
+                        "and test first — then you save.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            GlassButton(
+                if (open) "Close" else "Add",
+                onClick = { open = !open },
+            )
+        }
+        AnimatedVisibility(open) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                @Composable
+                fun field(
+                    value: String,
+                    onChange: (String) -> Unit,
+                    placeholder: String,
+                    password: Boolean = false,
+                ) {
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { onChange(it); edited() },
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .semantics {
+                                contentDescription = placeholder
+                            },
+                        placeholder = { Text(placeholder) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        visualTransformation = if (password) {
+                            PasswordVisualTransformation()
+                        } else {
+                            androidx.compose.ui.text.input
+                                .VisualTransformation.None
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (password) {
+                                KeyboardType.Password
+                            } else {
+                                KeyboardType.Uri
+                            },
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = IndigoSoft,
+                            unfocusedBorderColor =
+                                Color.White.copy(alpha = 0.18f),
+                        ),
+                    )
+                }
+                field(name, { name = it }, "Name, like My gateway")
+                field(
+                    baseUrl, { baseUrl = it },
+                    "Base URL, like https://api.example.com/v1",
+                )
+                field(
+                    modelId, { modelId = it },
+                    "Model ID, exactly as named there",
+                )
+                field(apiKey, { apiKey = it }, "API key", password = true)
+                Text(
+                    "Kind" + (detectedShape?.let {
+                        " — detected: ${it.label}"
+                    } ?: ""),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (shapeChoice == null) {
+                        GradientButton("Auto-detect", onClick = {})
+                    } else {
+                        GlassButton("Auto-detect", onClick = {
+                            shapeChoice = null
+                            edited()
+                        })
+                    }
+                    app.letsdive.core.provider.CustomApiShape.entries
+                        .forEach { option ->
+                            if (option == shapeChoice) {
+                                GradientButton(option.label, onClick = {})
+                            } else {
+                                GlassButton(option.label, onClick = {
+                                    shapeChoice = option
+                                    edited()
+                                })
+                            }
+                        }
+                }
+                Text(
+                    "Auto-detect reads the URL and safely probes " +
+                        "the address you entered. Pick a kind " +
+                        "yourself only if detection is unsure.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Position in the order",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "1 = tried first when others fail. " +
+                                "Now: ${position + 1}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                    GlassButton("−", onClick = {
+                        position = (position - 1).coerceAtLeast(0)
+                    })
+                    Spacer(Modifier.size(8.dp))
+                    GlassButton("+", onClick = {
+                        position = (position + 1).coerceAtMost(17)
+                    })
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "This model can see images",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "Lets it find things to tap on video " +
+                                "screens while you share your screen.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = vision,
+                        onCheckedChange = { vision = it; edited() },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Model can see images"
+                        },
+                    )
+                }
+                message?.let {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (testState.canSave(fingerprint)) {
+                            Green
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GradientButton(
+                        text = if (testing) {
+                            "Detecting…"
+                        } else if (shapeChoice == null) {
+                            "1 · Detect & Test"
+                        } else {
+                            "1 · Test"
+                        },
+                        enabled = !testing,
+                        onClick = {
+                            val problem =
+                                app.letsdive.core.provider
+                                    .CustomProviderRules
+                                    .validationProblem(
+                                        name, baseUrl, modelId, apiKey,
+                                    )
+                            if (problem != null) {
+                                message = problem
+                                return@GradientButton
+                            }
+                            testing = true
+                            message = null
+                            testState = testState.onTestStarted()
+                            val definition = def()
+                            scope.launch {
+                                val result =
+                                    service.detectAndTestCustom(
+                                        definition,
+                                        apiKey.trim(),
+                                        manualShape = shapeChoice,
+                                    )
+                                testing = false
+                                detectedShape = result.shape
+                                message = result.message +
+                                    (result.suggestedModelId
+                                        ?.takeIf {
+                                            it != modelId.trim()
+                                        }
+                                        ?.let {
+                                            " Model list also shows: $it"
+                                        } ?: "")
+                                testState = if (result.connected &&
+                                    result.shape != null
+                                ) {
+                                    testState.onTestPassed(
+                                        testState.fingerprint(
+                                            providerId, baseUrl,
+                                            result.shape.name,
+                                            modelId, apiKey,
+                                        ),
+                                    )
+                                } else {
+                                    testState.onTestFailed(
+                                        result.message,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                    GradientButton(
+                        text = "2 · Save provider",
+                        enabled = testState.canSave(fingerprint),
+                        onClick = {
+                            onSaved(def(), apiKey.trim())
+                            message = "Saved ✓ ${name.trim()} is in " +
+                                "the order at position " +
+                                "${position + 1}."
+                            name = ""
+                            baseUrl = ""
+                            modelId = ""
+                            apiKey = ""
+                            testState =
+                                app.letsdive.core.provider
+                                    .TestBeforeSaveState()
+                            detectedShape = null
+                            shapeChoice = null
+                            open = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
 }

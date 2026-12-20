@@ -32,6 +32,7 @@ class TaskRepository(private val dao: TaskDao) {
         objective: String,
         attachments: List<AttachmentRef>,
         nowMillis: Long = System.currentTimeMillis(),
+        sessionId: String? = null,
     ): Long = dao.insert(
         TaskEntity(
             title = title.trim(),
@@ -40,6 +41,7 @@ class TaskRepository(private val dao: TaskDao) {
             attachmentsEncoded = AttachmentCodec.encode(attachments),
             createdAtMillis = nowMillis,
             updatedAtMillis = nowMillis,
+            sessionId = sessionId,
         ),
     )
 
@@ -55,6 +57,7 @@ class TaskRepository(private val dao: TaskDao) {
                 updatedAtMillis = System.currentTimeMillis(),
                 statusReason = task.statusReason,
                 resultSummary = task.resultSummary,
+                sessionId = task.sessionId,
             ),
         )
     }
@@ -89,9 +92,12 @@ data class AppSettings(
     val zeroSpendEnabled: Boolean = true,
     /** Legacy mirror of voiceMode == SILENT (kept for update-in-place). */
     val silentMode: Boolean = true,
-    /** Phase 11 modes: SILENT Quiet (default) / CONVERSATIONAL / LIVE_NARRATOR. */
+    /**
+     * Legacy Phase 11 mode/TTS values, kept only so update-in-place
+     * decodes old settings. Phase 13: one silent mode, voice input
+     * only, no spoken replies — these are never read for behaviour.
+     */
     val voiceMode: String = "SILENT",
-    /** Phase 11: read replies aloud. Off unless owner turns it on. */
     val speakReplies: Boolean = false,
     /** Spec §3: reduced motion replaces non-essential animation. */
     val reducedMotion: Boolean = false,
@@ -176,13 +182,11 @@ class SettingsRepository(private val context: Context) {
                 ThemeChoice.valueOf(prefs[Keys.themeChoice] ?: ThemeChoice.SYSTEM.name)
             }.getOrDefault(ThemeChoice.SYSTEM),
             zeroSpendEnabled = prefs[Keys.zeroSpend] ?: true,
-            silentMode = app.letsdive.core.ui.AssistantMode.fromName(
-                prefs[Keys.voiceMode], prefs[Keys.silentMode] ?: true,
-            ) == app.letsdive.core.ui.AssistantMode.SILENT,
-            voiceMode = app.letsdive.core.ui.AssistantMode.fromName(
-                prefs[Keys.voiceMode], prefs[Keys.silentMode] ?: true,
-            ).name,
-            speakReplies = prefs[Keys.speakReplies] ?: false,
+            // Phase 13: one silent mode. Legacy values decode but
+            // never drive behaviour.
+            silentMode = true,
+            voiceMode = "SILENT",
+            speakReplies = false,
             reducedMotion = prefs[Keys.reducedMotion] ?: false,
             floatingEnabled = prefs[Keys.floatingEnabled] ?: false,
             floatingPaused = prefs[Keys.floatingPaused] ?: false,
@@ -217,30 +221,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setZeroSpend(value: Boolean) =
         context.dataStore.edit { it[Keys.zeroSpend] = value }
 
-    suspend fun setSilentMode(value: Boolean) = setVoiceMode(
-        if (value) "SILENT" else "CONVERSATIONAL",
-    )
-
-    suspend fun setVoiceMode(mode: String) =
-        context.dataStore.edit {
-            val normalized =
-                app.letsdive.core.ui.AssistantMode.fromName(mode).name
-            it[Keys.voiceMode] = normalized
-            it[Keys.silentMode] = normalized == "SILENT"
-        }
-
-    suspend fun setSpeakReplies(value: Boolean) =
-        context.dataStore.edit {
-            it[Keys.speakReplies] = value
-            if (value &&
-                app.letsdive.core.ui.AssistantMode.fromName(it[Keys.voiceMode]) ==
-                app.letsdive.core.ui.AssistantMode.SILENT
-            ) {
-                // Speaking replies needs a talking mode.
-                it[Keys.voiceMode] = "CONVERSATIONAL"
-                it[Keys.silentMode] = false
-            }
-        }
+    // Phase 13: mode/TTS setters removed with the modes themselves.
+    // Stored legacy keys are ignored on read (see settings flow).
 
     suspend fun setReducedMotion(value: Boolean) =
         context.dataStore.edit { it[Keys.reducedMotion] = value }

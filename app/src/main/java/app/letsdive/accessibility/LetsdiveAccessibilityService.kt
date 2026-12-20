@@ -28,9 +28,13 @@ import kotlinx.coroutines.launch
  * and perform taps/long-presses/swipes/scrolls/text entry that its risk
  * policy allows. Password field contents are never read, stored or
  * journalled, and password fields are never acted on. Semantic screen
- * summaries are sent to the owner's chosen verified-free provider only
- * while an agent task runs (Phase 5+); capture frames are never uploaded.
- * The owner can disable
+ * summaries are sent to the owner's chosen provider only while an
+ * agent task runs. Phase 13: when a screen exposes no readable
+ * controls (video/Shorts) AND the owner is actively screen-sharing,
+ * one downscaled frame may be sent to a vision-capable provider the
+ * owner keyed (Gemini first) to find the exact thing to tap. Frames
+ * are never sent on password screens, never stored, and never sent
+ * outside an active sharing session. The owner can disable
  * the service in Android Settings at any time; the app detects that live
  * and stops automating.
  *

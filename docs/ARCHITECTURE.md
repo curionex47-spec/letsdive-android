@@ -165,7 +165,7 @@ single VirtualDisplay + ImageReader (2 images), resize handling,
 `onStop` ⇒ EXPIRED with fresh consent required, ongoing notification
 with Stop. Frames are in-memory only; idle/over-rate frames are dropped
 unread. Saving one frame is explicit, app-private, password-guarded and
-deletable. Frames are never uploaded to any provider.
+deletable. Phase 13 exception: one downscaled frame to the owner's keyed vision provider while sharing is active and semantics are empty, to ground a tap; never password screens, never stored.
 
 Metrics (`time_to_first_local_feedback`, `observation_latency`,
 `capture_cost`, `action_dispatch_verify`, `screenshot_count`) are

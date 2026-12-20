@@ -41,11 +41,25 @@ data class AgentAction(
     val reason: String = "",
     /** Model-declared external effect: send/post/submit/payment/delete. */
     val externalEffect: String? = null,
+    /**
+     * Phase 13 vision-grounded tap point (screen pixels) + what is
+     * there. Set only from a validated vision reply or a model action
+     * that named its target; the cursor travels to this exact centre.
+     */
+    val targetX: Int? = null,
+    val targetY: Int? = null,
+    val targetLabel: String? = null,
 ) {
+    /** True when this action carries a validated coordinate target. */
+    val hasCoordinateTarget: Boolean
+        get() = targetX != null && targetY != null &&
+            !targetLabel.isNullOrBlank()
+
     /** Stable signature for loop detection. */
     val signature: String
         get() = "${type.name}|${elementIndex ?: ""}|${direction ?: ""}|" +
-            "${appPackage ?: appLabel ?: ""}|${text?.take(40) ?: ""}"
+            "${appPackage ?: appLabel ?: ""}|${text?.take(40) ?: ""}|" +
+            "${targetX ?: ""},${targetY ?: ""}"
 
     /**
      * Point-of-action review is required only for external effects:
@@ -203,14 +217,23 @@ object AgentProtocol {
             caption = caption.take(120),
             reason = (str("reason") ?: "").take(300),
             externalEffect = str("external"),
+            targetX = int("x"),
+            targetY = int("y"),
+            targetLabel = str("target") ?: str("target_label"),
         )
         validate(action)?.let { return ActionParseResult.Invalid(it) }
         return ActionParseResult.Parsed(action)
     }
 
     private fun validate(action: AgentAction): String? = when (action.type) {
-        AgentActionType.TAP, AgentActionType.LONG_PRESS ->
-            if (action.elementIndex == null) "${action.type} needs an element index" else null
+        AgentActionType.TAP, AgentActionType.LONG_PRESS -> when {
+            action.elementIndex != null -> null
+            // Coordinate taps must name what is there; bare x/y is
+            // exactly the blind tapping LETSDIVE refuses.
+            action.hasCoordinateTarget -> null
+            else -> "${action.type} needs an element index, or x/y " +
+                "with a target label"
+        }
         AgentActionType.SET_TEXT -> when {
             action.elementIndex == null -> "set_text needs an element index"
             action.text == null -> "set_text needs text"

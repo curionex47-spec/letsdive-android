@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -220,7 +223,7 @@ private fun CreateAssignmentDialog(
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectDetail(
     assignment: ProjectAssignment,
@@ -265,7 +268,11 @@ private fun ProjectDetail(
                     modifier = Modifier.padding(top = DiveSpacing.sm),
                 )
             }
-            Row(Modifier.padding(vertical = DiveSpacing.md)) {
+            FlowRow(
+                Modifier.padding(vertical = DiveSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+            ) {
                 if (!terminal && !isRunning) {
                     Button(onClick = { ProjectWorkerRunner.run(context, a.id) }) {
                         Text(
@@ -280,7 +287,7 @@ private fun ProjectDetail(
                 if (isRunning) {
                     OutlinedButton(
                         onClick = { ProjectWorkerRunner.requestPause(a.id) },
-                    ) { Text("Pause after stage") }
+                    ) { Text("Pause after stage", maxLines = 1, softWrap = false) }
                 }
                 OutlinedButton(
                     onClick = {
@@ -290,7 +297,7 @@ private fun ProjectDetail(
                         )
                     },
                     modifier = Modifier.padding(start = DiveSpacing.sm),
-                ) { Text("Run agent in apps") }
+                ) { Text("Run agent in apps", maxLines = 1, softWrap = false) }
             }
             if (a.state == ProjectState.PAUSED && a.qa != null &&
                 a.qa!!.failed.isEmpty() && !a.manualQaApproved

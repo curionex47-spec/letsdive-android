@@ -204,6 +204,8 @@ fun GradientButton(
             style = MaterialTheme.typography.labelLarge,
             color = Color.White,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -231,7 +233,9 @@ fun GlassButton(
             text,
             style = MaterialTheme.typography.labelLarge,
             color = if (enabled) MaterialTheme.colorScheme.onBackground
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -251,7 +255,12 @@ fun StatusChip(text: String, dotColor: Color, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-        Text(text, style = MaterialTheme.typography.labelMedium)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -348,5 +357,42 @@ fun BackChip(label: String = "Back", onBack: () -> Unit, modifier: Modifier = Mo
                 fontWeight = FontWeight.Bold)
         }
         Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * Destructive action button (Phase 13): solid, high-contrast red so
+ * Delete is always clearly visible and tappable in light and dark —
+ * never faded glass. Callers confirm before deleting.
+ */
+@Composable
+fun DangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (enabled) Color(0xFFDC2626)
+                else Color(0xFFDC2626).copy(alpha = 0.45f),
+                shape,
+            )
+            .border(1.dp, Color(0xFFFCA5A5).copy(alpha = 0.7f), shape)
+            .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .padding(horizontal = 18.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }

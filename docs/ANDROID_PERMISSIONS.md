@@ -12,7 +12,7 @@ live, and keep the app fully usable when access is denied or revoked.
 | `FOREGROUND_SERVICE` | Host the floating assistant in a user-started foreground service so Android does not kill it while the icon is visible | Manifest declaration; service starts only when the owner enables the icon (or on app launch if they left it enabled and the overlay grant still holds) | n/a (install-time). Stopping from Settings, the panel or the notification ends the service immediately. |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Required type permission for `foregroundServiceType="specialUse"` when targeting Android 14+ / targetSdk 36; no narrower type covers a user-enabled assistant overlay. Subtype explanation is declared in the manifest property. | Manifest declaration | n/a (install-time). |
 | `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Required type permission for the `mediaProjection` foreground service that hosts a consented screen-capture session on Android 14+ / targetSdk 36 (§4.2, Phase 4) | Manifest declaration; the service itself starts only after the owner grants Android's per-session screen-capture consent | n/a (install-time). No consent = no service, no capture. |
-| `INTERNET` | HTTPS calls to pinned official provider hosts only (`openrouter.ai`; `api.groq.com` adapter present but firewall-blocked until verified), with the owner's own free API key, behind the Zero-Spend Firewall pre-flight on every request (Phase 5). Cleartext disabled app-wide (`usesCleartextTraffic=false` + network security config); redirects with auth headers are refused; capture frames are never uploaded. Semantic screen summaries go to the provider only while an agent task runs. | Manifest declaration; no call happens until the owner saves a key in Provider Center and runs a test/task | Revoke by deleting the key in Provider Center and/or in the provider console; quota exhaustion pauses work — there is no paid fallback. |
+| `INTERNET` | HTTPS calls to pinned official provider hosts only (`openrouter.ai`; `api.groq.com` adapter present but firewall-blocked until verified), with the owner's own free API key, behind the Zero-Spend Firewall pre-flight on every request (Phase 5). Cleartext disabled app-wide (`usesCleartextTraffic=false` + network security config); redirects with auth headers are refused; Phase 13: one downscaled frame may go to the owner's keyed vision provider while sharing is active and the tree is empty (never password screens, never stored). Semantic screen summaries go to the provider only while an agent task runs. | Manifest declaration; no call happens until the owner saves a key in Provider Center and runs a test/task | Revoke by deleting the key in Provider Center and/or in the provider console; quota exhaustion pauses work — there is no paid fallback. |
 | `RECEIVE_BOOT_COMPLETED` | Auto-resume interrupted RUNNING agent/project tasks after reboot or app update (owner directive, Phase 7). Owner-paused/stopped tasks never auto-resume; tasks older than the configurable window (default 24 h) are marked stale and notified. Android 12+ background FGS restrictions may block direct restart — then a high-priority 'Tap to resume task' notification is posted instead. | Manifest declaration; receivers only evaluate the persisted checkpoint and grants | Force-stop blocks this (and every auto-start) until manual launch — Android rule, documented honestly; auto-resume then fires on launch. Disable via auto-resume setting. |
 | `POST_NOTIFICATIONS` | Show the ongoing foreground-service notification with Pause/Resume and Stop while the icon is on screen | Runtime request (Android 13+) at the moment the owner enables the icon, with the reason stated in Settings copy | Icon still works; Android may hide the ongoing notification from the drawer (it remains in the foreground-service task manager). Pause/Stop stay available in the panel and Settings. |
 
@@ -28,14 +28,15 @@ never read — events only invalidate the snapshot (150 ms debounce).
 Password field contents are dropped at capture, never displayed, stored
 or journalled, and password fields are never acted on. Semantic screen
 summaries are sent to the owner's verified-free provider only while an
-agent task runs; capture frames never leave the device.
+agent task runs; Phase 13 vision-grounding frame exception as above.
 
 Screen capture (Phase 4) uses MediaProjection, which is not a manifest
 permission: Android shows its own consent dialog for **every** session
 (the token is single-use), the owner chooses what to share, and LETSDIVE
 shows education before that dialog explaining exactly what is captured
-(downscaled frames), where they go (device memory only — frames are
-never uploaded to any provider), and how to stop (in-app
+(downscaled frames), where they go (device memory; one frame may go
+to the owner's keyed vision provider while sharing, only when the
+screen has no readable controls — Phase 13), and how to stop (in-app
 Stop or the ongoing notification's Stop action, in addition to Android's
 own indicators). Idle sampling is zero; live sampling is off by default
 and rate-capped. Saving one frame to app-private storage is an explicit

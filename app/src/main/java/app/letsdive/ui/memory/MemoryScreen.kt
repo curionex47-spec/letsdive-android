@@ -3,6 +3,9 @@ package app.letsdive.ui.memory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +67,7 @@ import kotlinx.coroutines.withContext
  * provider handoffs, export/backup/restore with preview + checksums.
  * Secrets are never shown or exported.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -206,9 +210,17 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(Modifier.padding(vertical = DiveSpacing.sm)) {
+            FlowRow(
+                Modifier.padding(vertical = DiveSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+            ) {
                 Button(onClick = { pickWorkspace.launch(null) }) {
-                    Text(if (workspaceUri == null) "Choose folder" else "Change folder")
+                    Text(
+                        if (workspaceUri == null) "Choose folder"
+                        else "Change folder",
+                        maxLines = 1, softWrap = false,
+                    )
                 }
                 if (workspaceUri != null && wsStatus.accessible) {
                     OutlinedButton(
@@ -235,7 +247,13 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                                 "Your place was saved; resuming checks the screen first.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Row(Modifier.padding(top = DiveSpacing.sm)) {
+                        FlowRow(
+                            Modifier.padding(top = DiveSpacing.sm),
+                            horizontalArrangement =
+                                Arrangement.spacedBy(DiveSpacing.sm),
+                            verticalArrangement =
+                                Arrangement.spacedBy(DiveSpacing.sm),
+                        ) {
                             Button(onClick = {
                                 AgentRunner.resumeCheckpoint(context, latestCheckpoint)
                                 message = "Resuming — watch the cursor/captions."
@@ -255,10 +273,14 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             }
 
             GlassSectionTitle("💾  Backup & restore")
-            Row(Modifier.padding(vertical = DiveSpacing.sm)) {
+            FlowRow(
+                Modifier.padding(vertical = DiveSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+            ) {
                 Button(onClick = {
                     exportLauncher.launch("letsdive-backup.zip")
-                }) { Text("Export backup") }
+                }) { Text("Export backup", maxLines = 1, softWrap = false) }
                 OutlinedButton(
                     onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) },
                     modifier = Modifier.padding(start = DiveSpacing.sm),

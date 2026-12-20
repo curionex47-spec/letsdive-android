@@ -67,6 +67,7 @@ class ProviderService(
     )
     private val keyStore = SecureKeyStore(appContext)
     private val routingStore = ProviderRoutingStore(appContext)
+    private val customStore = CustomProviderStore(appContext)
 
     /** Last routing explanation (primary/next/skipped reasons). */
     @Volatile
@@ -96,6 +97,7 @@ class ProviderService(
         sensitivity: DataSensitivity = DataSensitivity.PERSONAL,
         nowMillis: Long = System.currentTimeMillis(),
         localAskApprovedCloud: Boolean = false,
+        requiredCapabilities: Set<Capability> = setOf(Capability.TEXT),
     ): ChatResult {
         // Optional local intelligence gate (Phase 11): Local-only and
         // local-only/ask policies stop here, before any external AI
@@ -132,7 +134,9 @@ class ProviderService(
                 ),
             )
         }
-        val result = buildChain(settings, sensitivity, nowMillis)
+        val result = buildChain(
+            settings, sensitivity, nowMillis, requiredCapabilities,
+        )
         lastRoutingExplanation = result.explanation()
         val chain = result.chain
         if (chain.isEmpty()) {
@@ -209,6 +213,217 @@ class ProviderService(
     }
 
     /**
+     * Phase 13 vision grounding: one frame + one question to a
+     * vision-capable provider (Gemini first in the master order, then
+     * any owner custom provider marked vision-capable). Only called
+     * while the owner is screen-sharing and semantics are empty.
+     */
+    suspend fun visionChat(
+        settings: AppSettings,
+        prompt: String,
+        imageBase64: String,
+        imageMimeType: String = "image/jpeg",
+    ): ChatResult = chatMessages(
+        settings = settings,
+        messages = listOf(
+            ChatMessage(
+                role = "user",
+                content = prompt,
+                imageBase64 = imageBase64,
+                imageMimeType = imageMimeType,
+            ),
+        ),
+        sensitivity = DataSensitivity.PERSONAL,
+        requiredCapabilities = setOf(Capability.TEXT, Capability.VISION),
+    )
+
+    /** True when some keyed, test-passed provider can see images. */
+    suspend fun visionReady(settings: AppSettings): Boolean =
+        buildChain(
+            settings, DataSensitivity.PERSONAL,
+            System.currentTimeMillis(),
+            setOf(Capability.TEXT, Capability.VISION),
+        ).chain.isNotEmpty()
+
+    /**
+     * Phase 13 test-before-save: one tiny real request with the
+     * ENTERED, unsaved key. Nothing is persisted except the recorded
+     * test pass (which only matters once a key is actually saved).
+     * Works for catalogue and custom providers alike.
+     */
+    suspend fun testWithEnteredKey(
+        provider: ProviderProfile,
+        modelId: String,
+        enteredKey: String,
+        /** For a not-yet-saved custom provider definition. */
+        adapterOverride: ChatAdapter? = null,
+    ): ChatResult {
+        val model = provider.models.firstOrNull { it.modelId == modelId }
+            ?: provider.defaultModel
+            ?: return ChatResult.Failure(
+                ProviderFailure(
+                    ProviderErrorKind.BLOCKED_LOCALLY,
+                    "Pick a model first, then test.",
+                ),
+            )
+        if (enteredKey.isBlank()) {
+            return ChatResult.Failure(
+                ProviderFailure(
+                    ProviderErrorKind.BLOCKED_LOCALLY,
+                    "Paste your API key first, then test.",
+                ),
+            )
+        }
+        val result = attempt(
+            provider, model,
+            listOf(ChatMessage("user", "Reply with the single word: ok")),
+            apiKeyOverride = enteredKey.trim(),
+            adapterOverride = adapterOverride,
+        )
+        if (result is ChatResult.Success &&
+            !RefusalDetector.isRefusal(result.response.text)
+        ) {
+            routingStore.recordTestPass(provider.providerId)
+        }
+        return result
+    }
+
+    /**
+     * Phase 13 Detect & Test for a custom provider: work out
+     * OpenAI-compatible vs Anthropic-compatible from the URL, a safe
+     * GET /models probe, and minimal 1-word test requests — then
+     * report the detected type and whether it connected. The entered
+     * key goes only to the host the owner entered. [manualShape]
+     * overrides detection when the owner picked a kind themselves.
+     * Nothing is saved here; Save still happens after green.
+     */
+    suspend fun detectAndTestCustom(
+        template: app.letsdive.core.provider.CustomProviderDef,
+        enteredKey: String,
+        manualShape: app.letsdive.core.provider.CustomApiShape?,
+    ): app.letsdive.core.provider.ProviderDetection.Result {
+        val detection = app.letsdive.core.provider.ProviderDetection
+        val key = enteredKey.trim()
+        if (manualShape != null) {
+            val def = template.copy(shape = manualShape)
+            val result = testWithEnteredKey(
+                def.toProfile(), def.modelId, key,
+                adapterOverride = customAdapterFor(def),
+            )
+            val connected = result is ChatResult.Success
+            return app.letsdive.core.provider.ProviderDetection.Result(
+                shape = manualShape,
+                connected = connected,
+                message = if (connected) {
+                    "Connected ✓ (${manualShape.label}) — now Save."
+                } else {
+                    "Not connected — " +
+                        (result as ChatResult.Failure).failure.message
+                },
+            )
+        }
+        val hint = detection.hintFromUrl(template.baseUrl)
+        val modelsProbe = withContext(Dispatchers.IO) {
+            probeModels(template.baseUrl, key)
+        }
+        val suggestedModel = detection.firstModelId(modelsProbe.body)
+        val probeDecision = detection.decide(hint, modelsProbe)
+        // Try shapes in evidence order; a successful 1-word test is
+        // both detection and connection proof.
+        val order = if (probeDecision.shape != null &&
+            probeDecision.confidence ==
+            app.letsdive.core.provider.ProviderDetection.Confidence.CERTAIN
+        ) {
+            listOf(probeDecision.shape)
+        } else {
+            detection.tryOrder(hint)
+        }
+        var openAiOutcome:
+            app.letsdive.core.provider.ProviderDetection
+                .ProbeOutcome? = null
+        var anthropicOutcome:
+            app.letsdive.core.provider.ProviderDetection
+                .ProbeOutcome? = null
+        var lastFailure: String? = null
+        for (shape in order) {
+            val def = template.copy(shape = shape)
+            val result = testWithEnteredKey(
+                def.toProfile(), def.modelId, key,
+                adapterOverride = customAdapterFor(def),
+            )
+            when (result) {
+                is ChatResult.Success -> {
+                    val decision = detection.decide(
+                        hint, modelsProbe,
+                        openAiTest = if (
+                            shape == app.letsdive.core.provider
+                                .CustomApiShape.OPENAI_COMPATIBLE
+                        ) {
+                            app.letsdive.core.provider.ProviderDetection.ProbeOutcome(
+                                200, testSucceeded = true,
+                            )
+                        } else {
+                            openAiOutcome
+                        },
+                        anthropicTest = if (
+                            shape == app.letsdive.core.provider
+                                .CustomApiShape.ANTHROPIC_COMPATIBLE
+                        ) {
+                            app.letsdive.core.provider.ProviderDetection.ProbeOutcome(
+                                200, testSucceeded = true,
+                            )
+                        } else {
+                            anthropicOutcome
+                        },
+                    )
+                    return app.letsdive.core.provider.ProviderDetection.Result(
+                        shape = shape,
+                        connected = true,
+                        message = detection.detectedLine(
+                            decision, connected = true,
+                        ),
+                        suggestedModelId = suggestedModel,
+                    )
+                }
+                is ChatResult.Failure -> {
+                    lastFailure = result.failure.message
+                    val outcome = app.letsdive.core.provider.ProviderDetection.ProbeOutcome(
+                        httpStatus = result.failure.httpStatus,
+                    )
+                    if (shape == app.letsdive.core.provider
+                            .CustomApiShape.OPENAI_COMPATIBLE
+                    ) {
+                        openAiOutcome = outcome
+                    } else {
+                        anthropicOutcome = outcome
+                    }
+                    // Auth failure in the hinted/certain shape means
+                    // shape is right, key/model wrong: don't spray
+                    // the other shape with the key unnecessarily.
+                    if (result.failure.kind ==
+                        ProviderErrorKind.AUTH &&
+                        (hint == shape ||
+                            probeDecision.confidence ==
+                            app.letsdive.core.provider.ProviderDetection.Confidence.CERTAIN)
+                    ) {
+                        break
+                    }
+                }
+            }
+        }
+        val decision = detection.decide(
+            hint, modelsProbe, openAiOutcome, anthropicOutcome,
+        )
+        return app.letsdive.core.provider.ProviderDetection.Result(
+            shape = decision.shape,
+            connected = false,
+            message = detection.detectedLine(decision, false) +
+                (lastFailure?.let { " ($it)" } ?: ""),
+            suggestedModelId = suggestedModel,
+        )
+    }
+
+    /**
      * Connection test = one tiny real request to the SELECTED provider
      * only (never silently falls back, so "Connected" always means this
      * provider). Bypasses chain ordering, cooldown, auth-skip and the
@@ -251,13 +466,17 @@ class ProviderService(
         settings: AppSettings,
         sensitivity: DataSensitivity,
         nowMillis: Long,
+        requiredCapabilities: Set<Capability> = setOf(Capability.TEXT),
     ): app.letsdive.core.provider.ChainResult {
         val testPassed = routingStore.testPassedIds()
         val trialEnabled = routingStore.trialEnabledIds()
         val manualOrder = routingStore.manualOrder()
         val accountIdPresent =
             keyStore.hasKey(ProviderRoutingStore.CLOUDFLARE_ACCOUNT_KEY_ID)
-        val candidates = ProviderRegistry.CHAT_PROVIDERS.map { provider ->
+        val customDefs = customStore.all()
+        val allProviders = ProviderRegistry.CHAT_PROVIDERS +
+            customDefs.map { it.toProfile() }
+        val candidates = allProviders.map { provider ->
             ChainCandidate(
                 provider = provider,
                 model = if (provider.providerId == settings.selectedProviderId) {
@@ -280,13 +499,16 @@ class ProviderService(
                 trialEnabled = provider.providerId in trialEnabled,
                 accountIdPresent = accountIdPresent,
                 manualRank = manualOrder.indexOf(provider.providerId)
-                    .takeIf { it >= 0 },
+                    .takeIf { it >= 0 }
+                    ?: customDefs.firstOrNull {
+                        it.providerId == provider.providerId
+                    }?.chainPosition?.takeIf { it != Int.MAX_VALUE },
             )
         }
         return FallbackChain.orderWithReasons(
             candidates = candidates,
             preferredProviderId = settings.selectedProviderId,
-            requiredCapabilities = setOf(Capability.TEXT),
+            requiredCapabilities = requiredCapabilities,
             sensitivity = sensitivity,
             nowMillis = nowMillis,
         )
@@ -297,8 +519,11 @@ class ProviderService(
         provider: ProviderProfile,
         model: ModelProfile,
         messages: List<ChatMessage>,
+        apiKeyOverride: String? = null,
+        adapterOverride: ChatAdapter? = null,
     ): ChatResult {
-        val apiKey = keyStore.readKey(provider.keyProviderId)
+        val apiKey = apiKeyOverride
+            ?: keyStore.readKey(provider.keyProviderId)
             ?: return ChatResult.Failure(
                 ProviderFailure(
                     ProviderErrorKind.BLOCKED_LOCALLY,
@@ -306,7 +531,7 @@ class ProviderService(
                         "Add your key in Providers.",
                 ),
             )
-        val adapter = adapterFor(provider)
+        val adapter = adapterOverride ?: adapterFor(provider)
             ?: return ChatResult.Failure(
                 ProviderFailure(
                     ProviderErrorKind.BLOCKED_LOCALLY,
@@ -385,6 +610,9 @@ class ProviderService(
                 path = "/client/v4/accounts/$accountId/ai/v1/chat/completions",
             )
         }
+        customStore.all().firstOrNull {
+            it.providerId == provider.providerId
+        }?.let { return customAdapterFor(it) }
         return adapters[provider.providerId]
     }
 

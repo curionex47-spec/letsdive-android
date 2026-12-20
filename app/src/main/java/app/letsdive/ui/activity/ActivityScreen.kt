@@ -1,6 +1,9 @@
 package app.letsdive.ui.activity
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +39,7 @@ import java.util.Date
  * real step progress, skill/provider switches, per-event detail.
  * Every row is a persisted event; no fake progress.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActivityScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -94,23 +98,37 @@ fun ActivityScreen(modifier: Modifier = Modifier) {
                     }
                 }
                 if (status.running) {
-                    Row(Modifier.fillMaxWidth().padding(top = DiveSpacing.sm)) {
-                        OutlinedButton(onClick = { AgentRunner.pause() }) { Text("Pause") }
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(top = DiveSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+                    ) {
+                        OutlinedButton(onClick = { AgentRunner.pause() }) {
+                            Text("Pause", maxLines = 1, softWrap = false)
+                        }
                         Button(
                             onClick = { AgentRunner.stop() },
                             modifier = Modifier.padding(start = DiveSpacing.sm),
-                        ) { Text("Stop everything") }
+                        ) { Text("Stop everything", maxLines = 1, softWrap = false) }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth()) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(DiveSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(DiveSpacing.xs),
+            ) {
                 filters.forEach { f ->
                     if (f == filter) {
                         Button(onClick = { filter = f },
-                            modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f) }
+                            modifier = Modifier.padding(end = DiveSpacing.xs)) {
+                            Text(f, maxLines = 1, softWrap = false)
+                        }
                     } else {
                         OutlinedButton(onClick = { filter = f },
-                            modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f) }
+                            modifier = Modifier.padding(end = DiveSpacing.xs)) {
+                            Text(f, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }

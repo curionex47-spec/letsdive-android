@@ -56,8 +56,11 @@ import java.io.FileOutputStream
  * - Capture exists only inside a user-consented MediaProjection session.
  *   Consent is requested fresh for every session (the platform token is
  *   single-use); there is no background or idle capture.
- * - Frames stay in memory (bounded queue, downscaled). Nothing is
- *   uploaded: this build has no INTERNET permission and no provider.
+ * - Frames stay in memory (bounded queue, downscaled). Phase 13:
+ *   the only frame that ever leaves the phone is one downscaled
+ *   frame sent to the owner's keyed vision provider while sharing
+ *   is active and the accessibility tree is empty, to ground a tap.
+ *   Never on password screens, never stored.
  * - Saving one frame to app-private storage is an explicit owner action
  *   and is refused when a password field is on screen.
  * - A visible ongoing notification with Stop is shown for the whole

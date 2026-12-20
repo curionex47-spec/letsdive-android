@@ -63,10 +63,19 @@ enum class VerificationState(val plainWords: String) {
     TRIAL("Free trial credit"),
     UNKNOWN("Cost not confirmed yet"),
     PAID("Paid"),
+    /**
+     * Phase 13: provider the owner added themselves (custom base URL
+     * + key + model), tested green before saving. Cost stays honestly
+     * unconfirmed, but the owner's explicit setup + test is consent
+     * to route to it at their chosen chain position.
+     */
+    OWNER_CUSTOM("Added by you — cost depends on your account"),
 }
 
 object Verification {
     fun of(provider: ProviderProfile): VerificationState = when {
+        provider.providerId.startsWith("custom-") ->
+            VerificationState.OWNER_CUSTOM
         provider.providerId in MasterSequence.RESEARCH_ONLY ->
             VerificationState.RESEARCH_ONLY
         // Gemini/Groq: free tier real, exact free quota not officially
@@ -96,6 +105,7 @@ object Verification {
         VerificationState.UNVERIFIED_QUOTA -> testPassed
         VerificationState.RESEARCH_ONLY -> testPassed
         VerificationState.TRIAL -> trialEnabled && testPassed
+        VerificationState.OWNER_CUSTOM -> testPassed
         VerificationState.UNKNOWN, VerificationState.PAID -> false
     }
 

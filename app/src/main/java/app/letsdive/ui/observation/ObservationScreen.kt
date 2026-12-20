@@ -122,8 +122,11 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Text("Screen watching", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "I read screen labels first. Watching the screen itself happens only Capture happens only inside a " +
-                "inside a session you allow in Android's dialog, and pictures never leave this phone.",
+            "I read screen labels first. Screen sharing happens only " +
+                "inside a session you allow in Android's dialog. When " +
+                "a screen has no readable controls (like video), one " +
+                "picture may go to your vision AI to find what to " +
+                "tap — never on password screens, never saved.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
