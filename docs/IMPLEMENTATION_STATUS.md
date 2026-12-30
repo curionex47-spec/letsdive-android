@@ -1,5 +1,35 @@
 # LETSDIVE Implementation Status
 
+## Current state — v1.5.0 (first stable release), 2026-12-30
+
+- **Version:** 1.5.0 (versionCode 18), stable-signed (cert SHA-256
+  `c7e67f52…f8`); updates install in place over v1.4.2 vc17.
+- **What shipped since the history below:** Phase 13 grounding overhaul
+  (wait-for-stable, merged window roots, vision coordinate grounding,
+  human-like icon tap), voice replies and all modes removed (one silent
+  mode, mic tap-once continuous listening, whole-command endpointing),
+  session-grouped tasks (Room v10), custom providers with
+  OpenAI/Anthropic auto-detection + usable-model fetch,
+  test-first-then-save, clickable provider URLs, permanent stable
+  signing, and the v1.5.0 audit/fix cycles (dead switches wired, false
+  privacy copy corrected, 48dp targets, contrast fixes, confirm dialogs).
+- **Evidence:** 351/351 unit tests PASS (37 classes), lint 0 errors,
+  assembleDebug + assembleRelease PASS, apksigner cert `c7e67f52…f8`
+  on both APKs — see `RELEASE_NOTES_v1.5.0.md` for exact hashes.
+- **NOT RUN:** on-device behaviour of v1.5.0 and live provider/vision
+  calls at release-prep time. Unit tests are not a device pass.
+- **Known partial:** skill discovery (policy/gate, no autonomous web
+  search), declarative-only plugins, built-in catalogue 82 skills,
+  on-device model downloads disabled until verified.
+
+Everything below this section is **history** (per-phase record as it was
+written at the time). Where it disagrees with the current state above —
+three modes, floating icon, zero-spend toggle, "tasks are stored, not
+executed", unsigned release — the current state wins; those designs were
+superseded.
+
+---
+
 Last updated: 2026-12-19 (1.3.0-phase12 Skills B-H; previously 1.2.0-phase11 owner-feedback fixes, local staging; 1.0.0-rc1 pushed at `a4cdc17` on `muse/phase-0-1-shell`)
 
 ## Provenance

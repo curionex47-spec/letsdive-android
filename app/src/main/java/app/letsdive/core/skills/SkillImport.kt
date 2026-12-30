@@ -81,7 +81,15 @@ object ArchiveInspector {
                     if (ext == "zip" || ext == "skillpack") {
                         problems += "nested archive not allowed: $name"
                     }
-                    val data = zip.readBytes()
+                    // Bounded read: a zip bomb entry is cut off at
+                    // the remaining budget, never fully inflated.
+                    val remaining = (MAX_EXPANDED - expanded)
+                        .coerceAtLeast(0)
+                    val data = app.letsdive.core.security.BoundedRead
+                        .bytes(zip, remaining + 1) ?: ByteArray(0)
+                    if (data.size > remaining) {
+                        problems += "expanded size over limit"
+                    }
                     expanded += data.size
                     if (expanded > MAX_EXPANDED) problems += "expanded size over limit"
                     if (bytes.isNotEmpty() && expanded / maxOf(1, bytes.size) > MAX_RATIO) {
@@ -146,6 +154,10 @@ object GitHubUrlParser {
     fun parse(url: String): Result<GitHubRef> = runCatching {
         val u = url.trim()
         require(u.startsWith("https://")) { "only https GitHub links are accepted" }
+        require('@' !in u && '?' !in u && '#' !in u && '%' !in u) {
+            "link contains characters that are not accepted"
+        }
+        require(".." !in u) { "link contains a path traversal segment" }
         val host = u.removePrefix("https://").substringBefore('/')
         require(host == "github.com" || host == "raw.githubusercontent.com") {
             "not a GitHub link (host: $host)"
@@ -153,8 +165,9 @@ object GitHubUrlParser {
         val parts = u.removePrefix("https://$host/").split('/').filter { it.isNotBlank() }
         require(parts.size >= 2) { "link must include owner and repository" }
         val owner = parts[0]; val repo = parts[1].removeSuffix(".git")
-        require(Regex("[A-Za-z0-9_.-]+").matches(owner) &&
-            Regex("[A-Za-z0-9_.-]+").matches(repo)) { "invalid owner/repository" }
+        require(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})").matches(owner) &&
+            Regex("[A-Za-z0-9_.-]{1,100}").matches(repo) &&
+            repo != "." && repo != "..") { "invalid owner/repository" }
         when {
             host == "raw.githubusercontent.com" -> {
                 require(parts.size >= 4) { "raw link needs owner/repo/ref/path" }

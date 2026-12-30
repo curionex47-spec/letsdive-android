@@ -317,7 +317,7 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     "Android will ask whether LETSDIVE may capture the screen. " +
                         "You choose what to share in that system dialog.\n\n" +
                         "• Captured: downscaled frames of the shared screen/app, only while the session runs.\n" +
-                        "• Where frames go: this device's memory only. No upload, no provider, no internet permission in this build.\n" +
+                        "• Where frames go: kept in this device's memory. A frame is sent to your chosen vision AI provider, with your own API key, only when the screen cannot be read from its labels. Password screens are refused.\n" +
                         "• Saved only if you tap \"Save this frame\" (app-private storage, deletable; refused if a password field is present).\n" +
                         "• Visible: an ongoing notification with Stop, plus Android's own capture indicators.\n" +
                         "• Ending: Stop here or in the notification. Android may also end it; then new consent is required. Consent is per session.",

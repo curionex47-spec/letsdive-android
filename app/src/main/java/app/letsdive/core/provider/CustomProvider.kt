@@ -37,9 +37,13 @@ data class CustomProviderDef(
     /** Owner says this model can see images (vision grounding). */
     val visionCapable: Boolean = false,
 ) {
-    /** Host the adapter pins requests to. */
+    /** Host (no port) the adapter pins requests to. */
     val apiHost: String
-        get() = baseUrl.removePrefix("https://").substringBefore('/')
+        get() = CustomProviderRules.hostOf(baseUrl)
+
+    /** Explicit port from the base URL, or -1 for the https default. */
+    val apiPort: Int
+        get() = CustomProviderRules.portOf(baseUrl)
 
     /** Full chat endpoint for the chosen shape. */
     val endpointUrl: String
@@ -57,8 +61,11 @@ data class CustomProviderDef(
 
     /** Path component of [endpointUrl] for the pinned-host adapter. */
     val endpointPath: String
-        get() = endpointUrl.removePrefix("https://$apiHost")
-            .ifBlank { "/" }
+        get() {
+            val authority = if (apiPort > 0) "$apiHost:$apiPort" else apiHost
+            return endpointUrl.removePrefix("https://$authority")
+                .ifBlank { "/" }
+        }
 
     /** Catalogue-shaped profile so routing/fallback treat it uniformly. */
     fun toProfile(): ProviderProfile = ProviderProfile(
@@ -117,12 +124,13 @@ object CustomProviderRules {
         baseUrl.isBlank() -> "Paste the base URL, like https://api.example.com/v1"
         !normaliseBaseUrl(baseUrl).startsWith("https://") ->
             "The URL must start with https:// so your key stays private."
+        authorityProblem(baseUrl) != null -> authorityProblem(baseUrl)
         hostOf(normaliseBaseUrl(baseUrl)).isBlank() ||
             '.' !in hostOf(normaliseBaseUrl(baseUrl)) ->
             "That URL doesn't look complete — check the host part."
         modelId.isBlank() ->
             "Fetch the models and pick one, or type a model ID."
-        apiKey.isBlank() -> "Paste your API key — it stays on this phone."
+        apiKey.isBlank() -> "Paste your API key — stored encrypted on this phone, sent only to that provider."
         apiKey.any { it.isWhitespace() } ->
             "The key has spaces in it — paste it again without spaces."
         else -> null
@@ -139,10 +147,11 @@ object CustomProviderRules {
         baseUrl.isBlank() -> "Paste the base URL, like https://api.example.com/v1"
         !normaliseBaseUrl(baseUrl).startsWith("https://") ->
             "The URL must start with https:// so your key stays private."
+        authorityProblem(baseUrl) != null -> authorityProblem(baseUrl)
         hostOf(normaliseBaseUrl(baseUrl)).isBlank() ||
             '.' !in hostOf(normaliseBaseUrl(baseUrl)) ->
             "That URL doesn't look complete — check the host part."
-        apiKey.isBlank() -> "Paste your API key — it stays on this phone."
+        apiKey.isBlank() -> "Paste your API key — stored encrypted on this phone, sent only to that provider."
         apiKey.any { it.isWhitespace() } ->
             "The key has spaces in it — paste it again without spaces."
         else -> null
@@ -158,7 +167,44 @@ object CustomProviderRules {
 
     fun hostOf(url: String): String =
         url.removePrefix("https://").removePrefix("http://")
-            .substringBefore('/').substringBefore(':')
+            .substringBefore('/').substringBefore('@')
+            .substringBefore(':').lowercase()
+
+    fun portOf(url: String): Int {
+        val authority = url.removePrefix("https://")
+            .removePrefix("http://").substringBefore('/')
+            .substringAfter('@')
+        return authority.substringAfter(':', "")
+            .toIntOrNull()?.takeIf { it in 1..65535 } ?: -1
+    }
+
+    /** Plain-words problem with the URL authority, or null. */
+    fun authorityProblem(baseUrl: String): String? {
+        val url = normaliseBaseUrl(baseUrl)
+        val authority = url.removePrefix("https://")
+            .substringBefore('/')
+        if ('@' in authority) {
+            return "Remove the username/password part from the URL."
+        }
+        val host = hostOf(url)
+        val portText = authority.substringAfter(':', "")
+        if (portText.isNotEmpty() &&
+            portText.toIntOrNull()?.let { it in 1..65535 } != true
+        ) {
+            return "That port number in the URL is not valid."
+        }
+        val privateHost = host == "localhost" ||
+            host.endsWith(".local") ||
+            Regex("^(10|127)\\.").containsMatchIn(host) ||
+            Regex("^192\\.168\\.").containsMatchIn(host) ||
+            Regex("^172\\.(1[6-9]|2[0-9]|3[01])\\.").containsMatchIn(host) ||
+            Regex("^169\\.254\\.").containsMatchIn(host)
+        if (privateHost) {
+            return "That address points inside your own network, " +
+                "so LETSDIVE will not send your key there."
+        }
+        return null
+    }
 
     /** Stable id from the display name; collisions get a numeric tail. */
     fun providerIdFor(name: String, existingIds: Set<String>): String {

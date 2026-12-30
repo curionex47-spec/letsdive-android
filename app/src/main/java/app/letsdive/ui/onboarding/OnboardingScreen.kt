@@ -119,7 +119,7 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(DiveSpacing.sm))
             Text(
-                "Three quick permissions. Skip any — change them later in Settings.",
+                "A few quick permissions. Skip any — change them later in Settings.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -166,7 +166,7 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
             )
             PermissionCard(
                 title = "Screen capture — later, per session",
-                detail = "Android asks each session, only if needed. Frames stay on this phone.",
+                detail = "Android asks each session, only if needed. Only while you share your screen, one frame may go to your chosen vision AI to find a tap. Never on password screens.",
                 granted = null,
                 onEnable = null,
             )

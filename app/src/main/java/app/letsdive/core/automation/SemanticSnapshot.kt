@@ -55,7 +55,7 @@ data class NodeSnapshot(
 
     fun sanitised(): NodeSnapshot = copy(
         text = if (password) null else text?.take(MAX_TEXT_CHARS),
-        contentDescription = contentDescription?.take(MAX_TEXT_CHARS),
+        contentDescription = if (password) null else contentDescription?.take(MAX_TEXT_CHARS),
     )
 
     companion object { const val MAX_TEXT_CHARS = 200 }

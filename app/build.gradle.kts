@@ -13,13 +13,13 @@ android {
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        // Placeholder applicationId pending owner confirmation of the final
-        // store identity. Changing it later is a one-line change before release.
+        // Permanent application identity: changing it would break
+        // update-in-place for every installed copy.
         applicationId = "app.letsdive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.4.2-phase13"
+        versionCode = 18
+        versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
@@ -109,6 +109,9 @@ android {
         }
     }
     buildFeatures { compose = true }
+    // Room schema export: committed schemas make every future
+    // migration reviewable and testable (additive-only rule).
+    ksp { arg("room.schemaLocation", "$projectDir/schemas") }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
     lint { abortOnError = true; warningsAsErrors = false }
 }

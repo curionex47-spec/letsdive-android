@@ -193,7 +193,7 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 "Ready. The workflow below runs through the real automation engine."
             } else {
                 "Enable LETSDIVE automation in Android Settings first " +
-                    "(Settings → Full Autopilot readiness). The test will report " +
+                    "(Settings → Advanced). The test will report " +
                     "BLOCKED honestly until then."
             },
         )

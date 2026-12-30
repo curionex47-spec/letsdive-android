@@ -349,8 +349,11 @@ class MemoryRepository(private val dao: MemoryDao) {
                     title = title, body = body,
                     project = m["project"] as? String ?: "",
                     provenance = (m["provenance"] as? String ?: "import") + " (restored)",
-                    confidence = (m["confidence"] as? Number)?.toFloat() ?: 0.5f,
-                    userConfirmed = m["confirmed"] as? Boolean ?: false,
+                    confidence = ((m["confidence"] as? Number)?.toFloat() ?: 0.5f).coerceIn(0f, 0.9f),
+                    // A backup file cannot confirm its own contents:
+                    // restored entries are unconfirmed until the
+                    // owner reviews them in Memory.
+                    userConfirmed = false,
                     createdAtMillis = (m["createdAt"] as? Number)?.toLong() ?: 0,
                 ),
             )

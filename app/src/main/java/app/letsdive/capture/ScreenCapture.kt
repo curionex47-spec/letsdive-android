@@ -92,7 +92,15 @@ object ScreenCaptureController {
         _reason.value = machine.lastReason
     }
 
+    @Volatile private var latestFrameAtMillis: Long = 0L
+
+    /** Age of the newest captured frame; Long.MAX_VALUE if none. */
+    fun frameAgeMillis(nowMillis: Long = System.currentTimeMillis()): Long =
+        if (latestFrameAtMillis == 0L) Long.MAX_VALUE
+        else nowMillis - latestFrameAtMillis
+
     internal fun publishFrame(bitmap: Bitmap, info: String) {
+        latestFrameAtMillis = System.currentTimeMillis()
         frameQueue.offer(bitmap)?.let { evicted ->
             if (evicted !== bitmap && !evicted.isRecycled) evicted.recycle()
         }
@@ -156,6 +164,7 @@ object ScreenCaptureController {
     internal fun clearFrames() {
         frameQueue.clear().forEach { if (!it.isRecycled) it.recycle() }
         _latestFrame.value = null
+        latestFrameAtMillis = 0L
         _frameInfo.value = null
         oneShotRequestedAtElapsed = null
         lastAcceptedAtMillis = null
@@ -360,7 +369,11 @@ class ScreenCaptureService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("LETSDIVE is observing the screen")
-            .setContentText("Consented session. Frames stay on this device. Tap Stop to end.")
+            .setContentText(
+                "Consented session. A frame may go to your chosen " +
+                    "vision AI to find a tap. Tap Stop to end.",
+            )
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(openIntent)
             .addAction(0, "Stop", stopIntent)
             .setOngoing(true)

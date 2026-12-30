@@ -59,7 +59,7 @@ interface TaskDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class, ActivityEventEntity::class, TaskTodoEntity::class, SkillInvocationEntity::class], version = 10, exportSchema = false)
+@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class, ActivityEventEntity::class, TaskTodoEntity::class, SkillInvocationEntity::class], version = 10, exportSchema = true)
 abstract class LetsdiveDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun actionJournalDao(): ActionJournalDao
@@ -118,6 +118,7 @@ object AttachmentCodec {
                 val colon = encoded.indexOf(':', i)
                 if (colon < 0) return result
                 val len = encoded.substring(i, colon).toIntOrNull() ?: return result
+                if (len < 0 || len > 100_000) return result
                 val start = colon + 1
                 if (start + len > encoded.length) return result
                 fields += encoded.substring(start, start + len)

@@ -71,12 +71,13 @@ class MainActivity : ComponentActivity() {
                     },
                     onCreateTask = { title, objective, attachments ->
                         lifecycleScope.launch {
+                            val sessionId = app.letsdive.voice
+                                .ListeningSession.currentSessionId()
                             app.letsdive.voice.ListeningSession
                                 .noteCommand()
                             taskRepository.createTask(
                                 title, objective, attachments,
-                                sessionId = app.letsdive.voice
-                                    .ListeningSession.currentSessionId(),
+                                sessionId = sessionId,
                             )
                         }
                     },
@@ -97,12 +98,13 @@ class MainActivity : ComponentActivity() {
                         // Create + run as one operation so the task record
                         // tracks the run (Phase 10 bug 11/12).
                         lifecycleScope.launch {
+                            val sessionId = app.letsdive.voice
+                                .ListeningSession.currentSessionId()
                             app.letsdive.voice.ListeningSession
                                 .noteCommand()
                             val id = taskRepository.createTask(
                                 title, objective, attachments,
-                                sessionId = app.letsdive.voice
-                                    .ListeningSession.currentSessionId(),
+                                sessionId = sessionId,
                             )
                             if (app.letsdive.overlay.OverlayPermission
                                     .canDraw(applicationContext)

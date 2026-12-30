@@ -166,8 +166,8 @@ fun LocalIntelligenceScreen(
                 Spacer(Modifier.height(8.dp))
                 StatusChip("Now: ${prefs.mode.label}", Green)
                 Text(
-                    "Nothing downloads by itself. Listening and speaking " +
-                        "keep using Android's built-in voice. There is " +
+                    "Nothing downloads by itself. Listening keeps using " +
+                        "Android's built-in speech recognition. There is " +
                         "no background microphone and no wake word " +
                         "unless you turn it on below.",
                     style = MaterialTheme.typography.bodySmall,
@@ -480,12 +480,9 @@ fun LocalIntelligenceScreen(
                     Text(
                         "• Microphone: only while you tap the mic and " +
                             "speak. No background listening.\n" +
-                            "• Wake word: its own switch above, " +
-                            if (prefs.wakeWordEnabled) {
-                                "currently ON because you turned it on."
-                            } else {
-                                "currently OFF."
-                            } + "\n" +
+                            "• Wake word: not available yet — no engine " +
+                            "is included, so nothing listens in the " +
+                            "background.\n" +
                             "• Local-only really blocks the cloud: tasks " +
                             "stop with a plain message and a saved " +
                             "place instead of sending anything out.\n" +
@@ -800,11 +797,6 @@ private fun CapabilityCard(
                     text = "Test",
                     enabled = engine.platformWorking,
                     onClick = { onTest(engine) },
-                )
-                GlassButton(
-                    text = "Stop",
-                    enabled = state == EngineState.RUNNING,
-                    onClick = { },
                 )
                 if (!engine.platformWorking) {
                     GlassButton(

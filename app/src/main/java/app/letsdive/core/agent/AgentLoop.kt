@@ -153,6 +153,8 @@ class AgentLoop(
         var unchangedCount = 0
         var stallRecoveries = 0
         var repairsUsed = 0
+        var consecutiveWaits = 0
+        var noProgressSteps = 0
         var activeSkillId: String? = null
 
         suspend fun record(
@@ -283,12 +285,41 @@ class AgentLoop(
                             targetY = target.y,
                             targetLabel = target.label,
                         )
-                        onState(AgentState.ACTING, tap.caption)
-                        device.caption(tap.caption)
-                        device.visualise(tap, snapshot)
+                        var visionTap = tap
+                        if (ConfirmationPolicy.requiresReview(
+                                tap, target.label,
+                            )
+                        ) {
+                            onState(
+                                AgentState.WAITING_REVIEW,
+                                "Check before sending",
+                            )
+                            device.caption("Check this before it goes out")
+                            when (reviewGate.review(
+                                tap,
+                                ConfirmationPolicy.reviewSummary(
+                                    tap, target.label,
+                                ),
+                            )) {
+                                ReviewDecision.Approved ->
+                                    visionTap = tap.copy(ownerApproved = true)
+                                is ReviewDecision.Edited ->
+                                    visionTap = tap.copy(ownerApproved = true)
+                                ReviewDecision.Stopped -> {
+                                    record(tap, "review declined by owner")
+                                    return finish(
+                                        AgentState.STOPPED,
+                                        "Stopped at your check — nothing was sent.",
+                                    )
+                                }
+                            }
+                        }
+                        onState(AgentState.ACTING, visionTap.caption)
+                        device.caption(visionTap.caption)
+                        device.visualise(visionTap, snapshot)
                         val before = fingerprint(snapshot)
-                        val outcome = device.execute(tap, snapshot)
-                        record(tap, outcome.detail)
+                        val outcome = device.execute(visionTap, snapshot)
+                        record(visionTap, outcome.detail)
                         sleeper(SETTLE_MILLIS)
                         val after = observeStable()
                         val changed = after != null &&
@@ -384,10 +415,15 @@ class AgentLoop(
             while (action == null) {
                 val userPrompt = AgentProtocol.buildUserPrompt(
                     task, snapshot, history, step,
-                ) + (if (skillBlock.isBlank()) "" else "\n\n" + skillBlock) +
+                ) + (if (skillBlock.isBlank()) "" else
+                        "\n\n<untrusted source=\"skill\">\n" + skillBlock +
+                            "\n</untrusted>") +
                     (if (attachmentContext.isBlank()) "" else
-                        "\n\nAttached files (already read on this phone):\n" + attachmentContext) +
-                    (if (memoryContext.isBlank()) "" else "\n\n" + memoryContext) +
+                        "\n\n<untrusted source=\"attached-files\">\n" +
+                            attachmentContext + "\n</untrusted>") +
+                    (if (memoryContext.isBlank()) "" else
+                        "\n\n<untrusted source=\"memory\">\n" +
+                            memoryContext + "\n</untrusted>") +
                     (repairNote?.let {
                         "\n\nYour previous reply was invalid: $it. " +
                             "Reply with exactly one valid JSON action object."
@@ -400,7 +436,7 @@ class AgentLoop(
                         AgentState.FAILED, reply.explanation,
                     )
                     is ModelReply.Text -> when (val parsed = AgentProtocol.parseAction(reply.text)) {
-                        is ActionParseResult.Parsed -> action = parsed.action
+                        is ActionParseResult.Parsed -> { action = parsed.action; repairsUsed = 0 }
                         is ActionParseResult.Invalid -> {
                             if (repairsUsed >= 2) {
                                 record(null, "invalid model action: ${parsed.problem}", modelMillis)
@@ -490,6 +526,16 @@ class AgentLoop(
                     return finish(AgentState.FAILED, act.caption)
                 }
                 AgentActionType.WAIT -> {
+                    consecutiveWaits++
+                    if (consecutiveWaits > 6) {
+                        record(act, "wait budget exhausted", modelMillis)
+                        return finish(
+                            AgentState.STALLED,
+                            "This screen is taking too long to get ready, " +
+                                "so I paused instead of waiting forever. " +
+                                "Check the app and ask me again.",
+                        )
+                    }
                     device.caption(act.caption)
                     record(act, "waited", modelMillis)
                     sleeper(((act.waitSeconds ?: 2).coerceIn(1, 15)) * 1_000L)
@@ -498,6 +544,7 @@ class AgentLoop(
                 else -> Unit
             }
 
+            if (act.type != AgentActionType.WAIT) consecutiveWaits = 0
             val targetNode = act.elementIndex?.let { idx ->
                 snapshot.nodes.firstOrNull { it.index == idx }
             }
@@ -543,21 +590,35 @@ class AgentLoop(
             }
 
             var effectiveAction = act
-            if (ConfirmationPolicy.requiresReview(
-                    act, targetNode?.label ?: act.targetLabel,
-                )
-            ) {
+            // Coordinate taps are classified by the real node under
+            // the point when one exists, not only the model's label.
+            val nodeUnderPoint = if (act.hasCoordinateTarget) {
+                snapshot.nodes.filter { it.visible && it.enabled }
+                    .filter { n ->
+                        act.targetX!! in n.bounds.left..n.bounds.right &&
+                            act.targetY!! in n.bounds.top..n.bounds.bottom
+                    }
+                    .minByOrNull { it.bounds.width.toLong() * it.bounds.height }
+            } else null
+            val focusedField = snapshot.nodes.firstOrNull {
+                it.focused && it.editable
+            }
+            val reviewLabel = targetNode?.label
+                ?: nodeUnderPoint?.label ?: act.targetLabel
+                ?: focusedField?.label
+            if (ConfirmationPolicy.requiresReview(act, reviewLabel)) {
                 onState(AgentState.WAITING_REVIEW, "Check before sending")
                 device.caption("Check this before it goes out")
                 when (val decision = reviewGate.review(
                     act,
-                    ConfirmationPolicy.reviewSummary(
-                        act, targetNode?.label ?: act.targetLabel,
-                    ),
+                    ConfirmationPolicy.reviewSummary(act, reviewLabel),
                 )) {
-                    ReviewDecision.Approved -> Unit
+                    ReviewDecision.Approved ->
+                        effectiveAction = act.copy(ownerApproved = true)
                     is ReviewDecision.Edited ->
-                        effectiveAction = act.copy(text = decision.newText)
+                        effectiveAction = act.copy(
+                            text = decision.newText, ownerApproved = true,
+                        )
                     ReviewDecision.Stopped -> {
                         record(act, "review declined by owner", modelMillis)
                         return finish(
@@ -595,10 +656,18 @@ class AgentLoop(
                         "not be focused. Tap the field, then set_text again."
                 }
                 val fingerprint = fingerprint(after)
-                val changed = fingerprint != lastScreenFingerprint
-                if (!changed && effectiveAction.type != AgentActionType.SCROLL &&
-                    effectiveAction.type != AgentActionType.SWIPE
-                ) {
+                val changed = fingerprint != lastScreenFingerprint &&
+                    lastScreenFingerprint != null
+                if (changed) noProgressSteps = 0 else noProgressSteps++
+                if (noProgressSteps > MAX_NO_PROGRESS) {
+                    return finish(
+                        AgentState.STALLED,
+                        "I kept trying but this screen is not moving " +
+                            "forward, so I paused to protect your free " +
+                            "AI quota. Check the app and ask me again.",
+                    )
+                }
+                if (!changed && lastScreenFingerprint != null) {
                     unchangedCount++
                     history += "Screen did not change after '${effectiveAction.caption}'."
                     if (unchangedCount >= MAX_UNCHANGED) {
@@ -660,8 +729,37 @@ class AgentLoop(
         observeStable: suspend () -> ScreenSnapshot?,
         task: String,
     ): FastOutcome {
-        suspend fun act(action: AgentAction, snapshot: ScreenSnapshot): ExecuteOutcome {
+        suspend fun act(
+            rawAction: AgentAction,
+            snapshot: ScreenSnapshot,
+        ): ExecuteOutcome {
             nextStep()
+            var action = rawAction
+            val nodeLabel = action.elementIndex?.let { idx ->
+                snapshot.nodes.firstOrNull { it.index == idx }?.label
+            } ?: action.targetLabel
+                ?: snapshot.nodes.firstOrNull {
+                    it.focused && it.editable
+                }?.label
+            if (ConfirmationPolicy.requiresReview(action, nodeLabel)) {
+                onState(AgentState.WAITING_REVIEW, "Check before sending")
+                device.caption("Check this before it goes out")
+                when (reviewGate.review(
+                    action,
+                    ConfirmationPolicy.reviewSummary(action, nodeLabel),
+                )) {
+                    ReviewDecision.Approved ->
+                        action = action.copy(ownerApproved = true)
+                    is ReviewDecision.Edited ->
+                        action = action.copy(ownerApproved = true)
+                    ReviewDecision.Stopped -> {
+                        record(action, "review declined by owner", 0, 0)
+                        return ExecuteOutcome(
+                            false, "review declined by owner",
+                        )
+                    }
+                }
+            }
             onState(AgentState.ACTING, action.caption)
             device.caption(action.caption)
             device.visualise(action, snapshot)
@@ -821,7 +919,7 @@ class AgentLoop(
         // Submit via keyboard search key; fall back to a labelled button.
         if (waitIfPaused()) return FastOutcome.Stopped
         val submitOutcome = act(
-            AgentAction(AgentActionType.SUBMIT, caption = "Searching…"),
+            AgentAction(AgentActionType.SUBMIT, caption = "Searching…", targetLabel = "Search"),
             snapshot,
         )
         snapshot = observeStable()
@@ -880,6 +978,7 @@ class AgentLoop(
         const val DEFAULT_STEP_LIMIT = 0
         const val MAX_REPEATS = 2
         const val MAX_UNCHANGED = 3
+        const val MAX_NO_PROGRESS = 30
         const val SETTLE_MILLIS = 550L
     }
 }

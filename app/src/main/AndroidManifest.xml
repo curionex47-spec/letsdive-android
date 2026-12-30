@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Phase 9 manifest audit: allowBackup=false — memory/tasks/journal never
+  Manifest audit: allowBackup=false — memory/tasks/journal never
   go to cloud backup or device transfer; owner backup is the explicit
   checksum-verified export in the Memory tab. Every permission/service
   below is justified in
-  docs/ANDROID_PERMISSIONS.md. INTERNET is used only for owner-keyed
-  provider calls to pinned official hosts (Phase 5); capture frames and
-  screen content are never uploaded.
+  docs/ANDROID_PERMISSIONS.md. INTERNET is used only for provider calls
+  with the user's own API key (built-in providers: pinned official hosts;
+  custom providers: the exact host the user entered). Screen frames are
+  captured only inside a user-consented session and are sent to a vision
+  provider only when the accessibility tree is too thin to ground a
+  target; password screens are refused. See docs/SECURITY_MODEL.md.
   MediaProjection capture exists only inside a per-session owner-consented
-  foreground service (Phase 4). The
+  foreground service (The
   Accessibility service is owner-enabled in Android Settings only.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -23,7 +26,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Required type permission for mediaProjection FGS (Android 14+ / targetSdk 36). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <!-- Phase 5: HTTPS calls to pinned official provider hosts only, with the
+    <!-- HTTPS calls to pinned official provider hosts only, with the
          owner's own free API key, behind the Zero-Spend Firewall. Cleartext
          is disabled app-wide via networkSecurityConfig. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -32,7 +35,7 @@
          docs/ANDROID_PERMISSIONS.md. Force-stop still blocks until the
          owner launches the app manually (Android rule). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Phase 11 voice: only while you tap the mic and speak; education
+    <!-- Voice: only while you tap the mic and speak; education
          is shown before Android asks. Nothing records in background. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
@@ -42,9 +45,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <!-- Speech recognition + text-to-speech discovery (Phase 11). -->
+        <!-- Speech recognition discovery for voice commands. -->
         <intent><action android:name="android.speech.RecognitionService" /></intent>
-        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
     <application
@@ -82,7 +84,7 @@
                 android:value="User-enabled floating control pill and cursor overlay that must stay visible over other apps at the owner's request, with pause/stop controls in its ongoing notification." />
         </service>
         <!--
-          Accessibility bridge (Phase 3). Exported with
+          Accessibility bridge. Exported with
           BIND_ACCESSIBILITY_SERVICE as Android requires; only the system
           can bind it. Minimal config in res/xml; honest disclosure in
           strings.xml and in-app before the Settings handoff.
@@ -112,7 +114,7 @@
         <receiver
             android:name=".agent.WatchdogReceiver"
             android:exported="false" />
-        <!-- Screen observation (Phase 4): user-consented MediaProjection session only. -->
+        <!-- Screen observation: user-consented MediaProjection session only. -->
         <service
             android:name=".capture.ScreenCaptureService"
             android:exported="false"

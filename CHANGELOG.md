@@ -1,3 +1,46 @@
+## 1.5.0 (versionCode 18) — First stable release
+
+- Professional repository: README fully rewritten (banner, poster,
+  architecture diagram, honest limitations), MIT LICENSE, CONTRIBUTING,
+  SECURITY, CODE_OF_CONDUCT, issue/PR templates, release notes.
+- Deep audit fix cycles: false "no internet permission" privacy copy
+  corrected in accessibility/capture education; dead Settings switches
+  wired for real ("Pause everything" pauses the agent, "Talking bubble"
+  and "Show action cursor" gate captions/cursor during tasks); stale
+  voice-reply/speaking/version copy removed; dead local-engine Stop
+  button removed; skill Delete and custom-provider Remove now confirm;
+  editing an approved/built-in skill returns it to draft for review.
+- UI: all design-system buttons meet 48dp touch targets; gradient teal
+  darkened so white button text passes contrast (~5.0:1); onboarding
+  and loading respect status-bar/cutout/nav insets; task-list entrance
+  animation capped; Back chip announces its real destination.
+- Manifest: stale comments and the unused TTS query removed; privacy
+  comment now matches actual vision-provider behaviour.
+- Security cycle: review card now stamps a per-action owner approval
+  the model cannot forge; vision/FastPath/coordinate taps go through
+  the same review gate and are classified by the real node under the
+  point; confirmation policy catches consent/consent-like labels and
+  message-submit; screen/history/skill/attachment/memory content is
+  fenced as untrusted data in prompts; vision frames require a fresh
+  non-password snapshot before and after capture and are never served
+  from a stale cache; FastPath only types into positively-identified
+  search fields and never taps sponsored results; bounded reads for
+  skill archives/GitHub/picker; import gate wired (rejected packs save
+  nothing, imported ids cannot overwrite built-ins, always
+  quarantined); restored memory is unconfirmed; data wipe also clears
+  custom providers, routing prefs, project files, cache and all URI
+  grants; notifications hidden on the lock screen; custom-provider
+  URLs reject userinfo/private hosts and support non-default ports;
+  provider test results are bound to the exact fields tested.
+- Reliability cycle: no-op taps no longer verify as success; voice
+  partials block dispatch while still speaking; provider-switch
+  collector is run-scoped; agent runs off the UI thread; pause/resume
+  can no longer resurrect a stopped checkpoint; uncertain-submission
+  auto-resume now notifies instead of acting; gesture dispatch has a
+  timeout; session rotation fixed; Room schema export enabled.
+- Evidence: see RELEASE_NOTES_v1.5.0.md and the v1.5.0 audit report.
+  Device/live behaviour NOT RUN at release preparation.
+
 ## 1.4.2-phase13 (versionCode 17) — Stable signing, updates fixed
 
 - Root cause of "conflicting, can't update": ephemeral debug

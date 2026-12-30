@@ -155,7 +155,7 @@ fun TasksScreen(
                             sessions,
                             key = { _, session -> session.sessionId },
                         ) { index, session ->
-                            Entrance(index) {
+                            Entrance(index.coerceAtMost(4)) {
                                 app.letsdive.ui.designsystem.SessionCard(
                                     session = session,
                                     hasApiKey = hasApiKey,

@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Phase 5 network policy: cleartext disabled everywhere. Provider calls go
-  only to the pinned official hosts in the registry (openrouter.ai,
-  api.groq.com, generativelanguage.googleapis.com) over HTTPS with system
-  trust anchors. Certificate pinning is deliberately not used: pin rotation
-  failures would brick the free route; host pinning + no-redirect handling
-  in the adapter is the enforced boundary (docs/SECURITY_MODEL.md).
+  Network policy: cleartext disabled everywhere. Catalogue provider
+  calls go only to each provider's pinned official host; custom
+  providers go only to the exact HTTPS host (and port) the owner
+  entered and tested — private-network hosts and URL userinfo are
+  refused. System trust anchors; certificate pinning is deliberately
+  not used (pin rotation would brick the free route); host pinning +
+  no-redirect handling in the adapters is the enforced boundary
+  (docs/SECURITY_MODEL.md).
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />

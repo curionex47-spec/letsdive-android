@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,7 @@ import kotlin.math.sin
 object DiveGradient {
     val Indigo = Color(0xFF4F46E5)
     val Violet = Color(0xFF9333EA)
-    val Teal = Color(0xFF14B8A6)
+    val Teal = Color(0xFF0F766E) // darkened: white text on this stop is ~5.0:1 (was 2.49:1)
     val Cyan = Color(0xFF22D3EE)
 
     val signature: Brush = Brush.linearGradient(listOf(Indigo, Violet, Teal))
@@ -196,6 +197,7 @@ fun GradientButton(
                 shape,
             )
             .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .defaultMinSize(minHeight = 48.dp)
             .padding(horizontal = 22.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -226,6 +228,7 @@ fun GlassButton(
             .background(glassFill(dark), shape)
             .border(1.dp, glassBorder(dark), shape)
             .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .defaultMinSize(minHeight = 48.dp)
             .padding(horizontal = 18.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -344,7 +347,7 @@ fun BackChip(label: String = "Back", onBack: () -> Unit, modifier: Modifier = Mo
             .border(1.dp, glassBorder(dark), RoundedCornerShape(50))
             .clickable(role = Role.Button) { onBack() }
             .padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp)
-            .semantics { contentDescription = "Back" },
+            .semantics { contentDescription = if (label == "Back") "Back" else "Back to $label" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -383,6 +386,7 @@ fun DangerButton(
             )
             .border(1.dp, Color(0xFFFCA5A5).copy(alpha = 0.7f), shape)
             .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .defaultMinSize(minHeight = 48.dp)
             .padding(horizontal = 18.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {

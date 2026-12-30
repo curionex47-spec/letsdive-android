@@ -27,8 +27,14 @@ object VoiceEndpointing {
         "ruk", "ruko", "band karo", "bas",
     )
 
-    fun isStopCommand(text: String): Boolean =
-        text.trim().lowercase().trim('.', '!', ',') in STOP_WORDS
+    fun isStopCommand(text: String): Boolean {
+        val clean = text.trim().lowercase().trim('.', '!', ',')
+        if (clean in STOP_WORDS) return true
+        // Hinglish stop phrases also stop. "stop the video" does
+        // NOT: that is a task for the agent, not an agent stop.
+        val firstTwo = clean.split(Regex("\\s+")).take(2).joinToString(" ")
+        return firstTwo in setOf("ruk jao", "band karo")
+    }
 
     /**
      * Accumulates one spoken command across recogniser restarts.
@@ -43,6 +49,7 @@ object VoiceEndpointing {
     ) {
         private val parts = mutableListOf<String>()
         private var lastFinalAtMillis: Long = Long.MIN_VALUE
+        private var lastSpeechAtMillis: Long = Long.MIN_VALUE
         private var partial: String = ""
 
         /** What the bubble shows while listening (never dispatched). */
@@ -54,9 +61,16 @@ object VoiceEndpointing {
 
         val hasPendingCommand: Boolean get() = parts.isNotEmpty()
 
-        /** Partial result: display only. Returns live text. */
-        fun onPartial(text: String): String {
+        /**
+         * Partial result: display only, never dispatched. It DOES
+         * count as speech activity: a command is never dispatched
+         * while the owner is still speaking a continuation.
+         */
+        fun onPartial(text: String, nowMillis: Long = 0L): String {
             partial = text.trim()
+            if (partial.isNotEmpty() && nowMillis > 0L) {
+                lastSpeechAtMillis = nowMillis
+            }
             return liveText
         }
 
@@ -89,7 +103,11 @@ object VoiceEndpointing {
          */
         fun pollDispatch(nowMillis: Long): String? {
             if (parts.isEmpty()) return null
-            if (nowMillis - lastFinalAtMillis < debounceMillis) return null
+            // Still speaking (a live partial newer than the last
+            // final): the whole command has not been heard yet.
+            if (partial.isNotEmpty()) return null
+            val lastActivity = maxOf(lastFinalAtMillis, lastSpeechAtMillis)
+            if (nowMillis - lastActivity < debounceMillis) return null
             val command = parts.joinToString(" ").trim()
             parts.clear()
             partial = ""
@@ -108,6 +126,8 @@ object VoiceEndpointing {
      * FIFO for commands spoken while the agent is busy. "Stop" jumps
      * the queue and clears it — the owner never waits to be obeyed.
      */
+    const val MAX_QUEUED_COMMANDS = 8
+
     class CommandQueue {
         private val queue = ArrayDeque<String>()
 
@@ -122,6 +142,7 @@ object VoiceEndpointing {
                 queue.clear()
                 return true
             }
+            if (queue.size >= MAX_QUEUED_COMMANDS) queue.removeFirst()
             queue.addLast(clean)
             return false
         }

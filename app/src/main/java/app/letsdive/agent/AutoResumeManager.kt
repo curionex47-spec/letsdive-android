@@ -116,7 +116,20 @@ object AutoResumeManager {
             uncertainSubmission = uncertain,
             enabled = settings.autoResumeEnabled,
         )) {
-            AutoResumeDecision.Resume, AutoResumeDecision.InspectOnly -> {
+            AutoResumeDecision.InspectOnly -> {
+                // An external submission may or may not have landed.
+                // Never resume acting automatically: notify the owner
+                // to inspect first, so nothing is ever duplicated.
+                notify(
+                    context,
+                    "Check before resuming",
+                    "\"${checkpoint!!.task.take(80)}\" was interrupted " +
+                        "around a send/submit, so LETSDIVE will not " +
+                        "resume it by itself. Open the app, check " +
+                        "whether it went through, then resume manually.",
+                )
+            }
+            AutoResumeDecision.Resume -> {
                 // Pill + cursor need the overlay FGS; background-start may be
                 // blocked (Android 12+) — fall back to a tap notification.
                 val overlayStarted = if (settings.floatingEnabled) {
@@ -136,11 +149,7 @@ object AutoResumeManager {
                     )
                     return
                 }
-                AgentRunner.captionHook?.invoke(
-                    if (decision == AutoResumeDecision.InspectOnly) {
-                        "Resuming task — inspecting before acting…"
-                    } else "Resuming task…",
-                )
+                AgentRunner.captionHook?.invoke("Resuming task…")
                 AgentRunner.autoResumeCheckpoint(context, checkpoint!!)
             }
             is AutoResumeDecision.Defer -> {
@@ -196,6 +205,7 @@ object AutoResumeManager {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(pending)
             .build()
         runCatching { manager.notify(NOTIFICATION_ID, notification) }

@@ -200,9 +200,10 @@ fun AutomationSettings(
                         "taps, long-presses, swipes, scrolling and text entry " +
                         "that LETSDIVE's risk policy allows.\n\n" +
                         "What it never does: read or store password contents, " +
-                        "tap or type into password fields, bypass biometrics, " +
-                        "MFA or CAPTCHAs, or send screen content anywhere — " +
-                        "this build has no internet permission.\n\n" +
+                        "tap or type into password fields, or bypass biometrics, " +
+                        "MFA or CAPTCHAs. Screen labels are sent to the AI " +
+                        "provider you chose, using your own API key, so it " +
+                        "can decide the next step.\n\n" +
                         "Everything I do is saved on this phone with its " +
                         "risk level and verification result. Medium-risk " +
                         "actions ask first; high-risk actions are manual-only " +

@@ -168,7 +168,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Only with your per-session OK. Frames stay on this phone.",
+                    "Only with your per-session OK. Only while you share your screen, one frame may go to your chosen vision AI to find a tap. Never on password screens.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -265,7 +265,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                "LETSDIVE 1.2.0 · Phase 11",
+                "LETSDIVE 1.5.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -66,11 +66,16 @@ sealed interface Postcondition {
     data class ScreenChanged(
         val baselinePackage: String?,
         val baselineNodeSignature: Int,
+        val baselineCapability: ScreenCapability = ScreenCapability.SUPPORTED,
     ) : Postcondition {
         override val description get() = "screen changed after tap"
         override fun verify(snapshot: ScreenSnapshot): Boolean =
             snapshot.packageName != baselinePackage ||
-                snapshot.capability != ScreenCapability.UNSUPPORTED ||
+                // Only a TRANSITION from unreadable to readable counts.
+                // A screen that was already readable and did not change
+                // means the tap did nothing — never verified.
+                (baselineCapability == ScreenCapability.UNSUPPORTED &&
+                    snapshot.capability != ScreenCapability.UNSUPPORTED) ||
                 nodeSignature(snapshot) != baselineNodeSignature
 
         companion object {
@@ -80,7 +85,7 @@ sealed interface Postcondition {
                     .hashCode()
 
             fun from(snapshot: ScreenSnapshot): ScreenChanged =
-                ScreenChanged(snapshot.packageName, nodeSignature(snapshot))
+                ScreenChanged(snapshot.packageName, nodeSignature(snapshot), snapshot.capability)
         }
     }
 }

@@ -123,6 +123,7 @@ fun ProviderCenterScreen(
         app.letsdive.provider.CustomProviderStore(context)
     }
     var customVersion by remember { mutableStateOf(0) }
+    var confirmRemoveCustom by remember { mutableStateOf<app.letsdive.core.provider.CustomProviderDef?>(null) }
     val customDefs = remember(customVersion) { customStore.all() }
     val keyedIds = remember(keyVersion, customVersion) {
         (ProviderRegistry.ALL.map { it.keyProviderId } +
@@ -144,7 +145,7 @@ fun ProviderCenterScreen(
 
     val filtering = query.isNotBlank() || tab != null
     val visible = ProviderRegistry.ALL.filter { p ->
-        (tab == null || tab!!.contains(p)) &&
+        (tab?.contains(p) != false) &&
             (query.isBlank() ||
                 p.displayName.contains(query, ignoreCase = true) ||
                 p.plainNote.contains(query, ignoreCase = true) ||
@@ -364,14 +365,7 @@ fun ProviderCenterScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = {
-                    customStore.remove(def.providerId)
-                    scope.launch(Dispatchers.IO) {
-                        runCatching { keyStore.deleteKey(def.providerId) }
-                    }
-                    customVersion++
-                    keyVersion++
-                }) {
+                TextButton(onClick = { confirmRemoveCustom = def }) {
                     Text(
                         "Remove",
                         color = MaterialTheme.colorScheme.error,
@@ -380,6 +374,34 @@ fun ProviderCenterScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+        confirmRemoveCustom?.let { def ->
+            AlertDialog(
+                onDismissRequest = { confirmRemoveCustom = null },
+                title = { Text("Remove this provider?") },
+                text = {
+                    Text(
+                        "\"${def.displayName}\" and its saved API key will be " +
+                            "deleted from this phone. This cannot be undone.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        customStore.remove(def.providerId)
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { keyStore.deleteKey(def.providerId) }
+                        }
+                        customVersion++
+                        keyVersion++
+                        confirmRemoveCustom = null
+                    }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmRemoveCustom = null }) {
+                        Text("Cancel")
+                    }
+                },
+            )
         }
         CustomProviderForm(
             existingIds = customDefs.map { it.providerId }.toSet(),
@@ -861,13 +883,19 @@ private fun ProviderCard(
                             message = null
                             testState = testState.onTestStarted()
                             val entered = keyInput
+                            val testedFingerprint = fingerprint
                             val handle: (ChatResult) -> Unit = { result ->
                                 testing = false
-                                when (result) {
+                                if (keyInput != entered) {
+                                    // Edited while testing: this result
+                                    // is for a key no longer in the box.
+                                    testState = testState.onEdited()
+                                    message = "Key changed — tap Test again."
+                                } else when (result) {
                                     is ChatResult.Success -> {
                                         connected = true
                                         testState = testState
-                                            .onTestPassed(fingerprint)
+                                            .onTestPassed(testedFingerprint)
                                         message = "Connected ✓  " +
                                             result.response.text.take(80)
                                     }
@@ -1229,8 +1257,8 @@ private fun RoutingSummary(
                     )
                 }
                 Text(
-                    "Both off by default. Voice replies stay silent " +
-                        "until you turn them on in Voice settings.",
+                    "Both off by default. Replies are always silent text " +
+                        "in the bubble below the cursor.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1691,12 +1719,25 @@ private fun CustomProviderForm(
                             fetchState = fetchState.onFetchStarted()
                             testState = testState.onEdited()
                             message = null
+                            val fetchUrl = baseUrl
+                            val fetchKey = apiKey
+                            val fetchShape = shapeChoice
                             scope.launch {
                                 val result =
                                     service.detectAndFetchModels(
-                                        baseUrl, apiKey,
-                                        manualShape = shapeChoice,
+                                        fetchUrl, fetchKey,
+                                        manualShape = fetchShape,
                                     )
+                                if (baseUrl != fetchUrl ||
+                                    apiKey != fetchKey ||
+                                    shapeChoice != fetchShape
+                                ) {
+                                    fetchState = fetchState
+                                        .onConnectionEdited()
+                                    message = "Details changed — " +
+                                        "fetch models again."
+                                    return@launch
+                                }
                                 detectedShape = result.shape
                                 fetchState = if (result.models != null) {
                                     fetchState.onFetchSucceeded(
@@ -1740,12 +1781,18 @@ private fun CustomProviderForm(
                             message = null
                             testState = testState.onTestStarted()
                             val definition = def()
+                            val enteredKey = apiKey.trim()
+                            val testedFingerprint = testState.fingerprint(
+                                definition.providerId, definition.baseUrl,
+                                definition.shape.name, definition.modelId,
+                                enteredKey,
+                            )
                             scope.launch {
                                 val result =
                                     service.testWithEnteredKey(
                                         definition.toProfile(),
                                         definition.modelId,
-                                        apiKey.trim(),
+                                        enteredKey,
                                         adapterOverride =
                                             app.letsdive.provider
                                                 .customAdapterFor(
@@ -1753,6 +1800,14 @@ private fun CustomProviderForm(
                                                 ),
                                     )
                                 testing = false
+                                if (def() != definition ||
+                                    apiKey.trim() != enteredKey
+                                ) {
+                                    testState = testState.onEdited()
+                                    message = "Details changed — " +
+                                        "tap Test again."
+                                    return@launch
+                                }
                                 val connected =
                                     result is ChatResult.Success
                                 message = if (connected) {
@@ -1765,13 +1820,7 @@ private fun CustomProviderForm(
                                             .failure.message
                                 }
                                 testState = if (connected) {
-                                    testState.onTestPassed(
-                                        testState.fingerprint(
-                                            providerId, baseUrl,
-                                            definition.shape.name,
-                                            modelId, apiKey,
-                                        ),
-                                    )
+                                    testState.onTestPassed(testedFingerprint)
                                 } else {
                                     testState.onTestFailed(
                                         message ?: "Test failed.",

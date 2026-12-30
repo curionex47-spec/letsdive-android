@@ -64,6 +64,7 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
     val adapters = adapterEntities.map { it.toDomain() }
     var message by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<SkillDefinition?>(null) }
+    var confirmDelete by remember { mutableStateOf<SkillDefinition?>(null) }
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
     var detail by remember { mutableStateOf<SkillDefinition?>(null) }
@@ -115,16 +116,27 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
             message = "Checking that pack safely…"
             val bytes = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    context.contentResolver.openInputStream(uri)?.use {
+                        app.letsdive.core.security.BoundedRead.bytes(it, 20_000_000)
+                    }
                 }.getOrNull()
             }
             if (bytes == null) {
-                message = "Could not read that file."
+                message = "Could not read that file, or it is over the 20 MB limit."
             } else {
                 val review = app.letsdive.data.SkillImportService
                     .reviewArchive(bytes, uri.lastPathSegment ?: "skill pack")
-                review.skills.forEach { repo.save(it) }
-                message = review.summary()
+                val decision = app.letsdive.core.skills.AcquisitionGate
+                    .decide(review, app.letsdive.core.skills.AcquisitionPolicy())
+                if (decision == app.letsdive.core.skills
+                        .AcquisitionDecision.REJECT
+                ) {
+                    message = "Import rejected — nothing was saved.\n" +
+                        review.summary()
+                } else {
+                    review.skills.forEach { repo.saveImported(it) }
+                    message = review.summary()
+                }
             }
         }
     }
@@ -256,9 +268,9 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                         }
                         TextButton(onClick = { detail = skill }) { Text("Details", maxLines = 1, softWrap = false) }
                         TextButton(onClick = { editing = skill }) { Text("Edit", maxLines = 1, softWrap = false) }
-                        TextButton(onClick = {
-                            scope.launch { repo.delete(skill.id) }
-                        }) { Text("Delete", maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { confirmDelete = skill }) {
+                            Text("Delete", maxLines = 1, softWrap = false)
+                        }
                     }
             }
         }
@@ -316,8 +328,23 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                         message = app.letsdive.data.SkillImportService
                             .reviewGitHub(url).fold(
                                 onSuccess = { review ->
-                                    review.skills.forEach { repo.save(it) }
-                                    review.summary()
+                                    val decision = app.letsdive.core.skills
+                                        .AcquisitionGate.decide(
+                                            review,
+                                            app.letsdive.core.skills
+                                                .AcquisitionPolicy(),
+                                        )
+                                    if (decision == app.letsdive.core.skills
+                                            .AcquisitionDecision.REJECT
+                                    ) {
+                                        "Import rejected — nothing was saved.\n" +
+                                            review.summary()
+                                    } else {
+                                        review.skills.forEach {
+                                            repo.saveImported(it)
+                                        }
+                                        review.summary()
+                                    }
                                 },
                                 onFailure = { "Import failed: ${it.message}" },
                             )
@@ -352,6 +379,31 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
             },
         )
     }
+    confirmDelete?.let { skill ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete this skill?") },
+            text = {
+                Text(
+                    "\"${skill.name}\" will be removed. " +
+                        if (skill.trust == SkillTrust.BUILT_IN) {
+                            "Built-in skills come back on next launch; use Disable to keep it off."
+                        } else {
+                            "This cannot be undone."
+                        },
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch { repo.delete(skill.id) }
+                    confirmDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
     editing?.let { skill ->
         var name by remember(skill.id) { mutableStateOf(skill.name) }
         var steps by remember(skill.id) { mutableStateOf(skill.steps.joinToString("\n")) }
@@ -366,7 +418,7 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                         minLines = 4,
                     )
                     Text(
-                        "Editing bumps the version and keeps trust state.",
+                        "Editing bumps the version. An approved or built-in skill goes back to draft for your review before I use it again.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -380,6 +432,15 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                                 steps = steps.lines().map { it.trim() }.filter { it.isNotBlank() }
                                     .ifEmpty { skill.steps },
                                 version = skill.version + 1,
+                                // Edited steps are unreviewed steps:
+                                // approved/built-in trust does not carry.
+                                trust = if (skill.trust == SkillTrust.APPROVED ||
+                                    skill.trust == SkillTrust.BUILT_IN
+                                ) {
+                                    SkillTrust.DRAFT
+                                } else {
+                                    skill.trust
+                                },
                             ),
                         )
                     }

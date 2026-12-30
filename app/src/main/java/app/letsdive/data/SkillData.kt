@@ -92,13 +92,25 @@ class SkillRepository(private val dao: SkillDao) {
         return dao.allSkills().mapNotNull { it.toDomain() }
     }
 
+    /**
+     * Imported skills always land QUARANTINED, and an imported id can
+     * never overwrite a built-in skill (id collision gets a suffix).
+     */
+    suspend fun saveImported(s: SkillDefinition) {
+        val builtInIds = BuiltInSkills.all.map { it.id }.toSet()
+        val safe = if (s.id in builtInIds) {
+            s.copy(id = s.id + ".imported")
+        } else s
+        save(safe.copy(trust = SkillTrust.QUARANTINED))
+    }
+
     suspend fun setTrust(s: SkillDefinition, trust: SkillTrust) = save(s.copy(trust = trust))
     suspend fun delete(id: String) = dao.deleteSkill(id)
 
     /** Import: checksum-verified, always quarantined (enforced in SkillPack). */
     suspend fun importPack(text: String): Result<Int> = runCatching {
         val skills = SkillPack.import(text).getOrThrow()
-        skills.forEach { save(it) }
+        skills.forEach { saveImported(it) }
         skills.size
     }
 

@@ -37,15 +37,26 @@ object DataWiper {
             settingsRepo.settings.first().workspaceUri
         }.getOrNull()
         var released = false
+        // Release every persisted URI grant LETSDIVE holds, not only
+        // the workspace pointer (attachments/projects may hold more).
+        val grants = runCatching {
+            app.contentResolver.persistedUriPermissions
+        }.getOrDefault(emptyList())
+        grants.forEach { grant ->
+            val flags = (if (grant.isReadPermission) {
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            } else 0) or (if (grant.isWritePermission) {
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            } else 0)
+            if (flags != 0) {
+                runCatching {
+                    app.contentResolver
+                        .releasePersistableUriPermission(grant.uri, flags)
+                }
+            }
+        }
         if (workspaceUri != null) {
-            released = runCatching {
-                app.contentResolver.releasePersistableUriPermission(
-                    Uri.parse(workspaceUri),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-                true
-            }.getOrDefault(false)
+            released = grants.any { it.uri.toString() == workspaceUri }
         }
 
         LetsdiveDatabase.get(app).clearAllTables()
@@ -53,6 +64,20 @@ object DataWiper {
         val captures = File(app.filesDir, "captures")
         val captureCount = captures.listFiles()?.size ?: 0
         captures.deleteRecursively()
+        // Custom provider definitions + routing/test state live in
+        // SharedPreferences outside Room/settings: wipe them too.
+        listOf("custom_providers", "provider_routing").forEach { name ->
+            runCatching {
+                app.getSharedPreferences(name, Context.MODE_PRIVATE)
+                    .edit().clear().commit()
+            }
+        }
+        // App-private project files and cache (inspect temp files).
+        listOf(
+            File(app.filesDir, "projects"),
+            File(app.filesDir, "project_files"),
+        ).forEach { it.deleteRecursively() }
+        app.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
         settingsRepo.clearAll()
         Result(keys, released, captureCount)
     }

@@ -123,7 +123,11 @@ object AgentRunner {
     fun captionOnly(text: String?) {
         captionHook?.invoke(text)
     }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // Agent work (model calls, observation, journal) runs off the UI
+    // thread; overlay hooks hop to Main where they touch views.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var switchJob: Job? = null
+    @Volatile private var runGeneration: Long = 0L
     private var job: Job? = null
 
     val isRunning: Boolean get() = job?.isActive == true
@@ -246,6 +250,7 @@ object AgentRunner {
         attachments: List<AttachmentRef> = emptyList(),
     ) {
         if (job?.isActive == true) return
+        val generation = ++runGeneration
         val appContext = context.applicationContext
         appContextRef = appContext
         currentTask = task
@@ -431,6 +436,9 @@ object AgentRunner {
                 }
               }
             }
+            if (generation == runGeneration) {
+                switchJob?.cancel(); switchJob = null
+            }
             _status.value = Status(
                 result.finalState, result.summary, task, running = false,
                 lastModelMillis = result.steps.lastOrNull { it.modelMillis > 0 }
@@ -509,6 +517,7 @@ object AgentRunner {
     }
 
     fun pause() {
+        if (!isRunning) return
         controls.pauseRequested = true
         persistOwnerState("PAUSED_BY_OWNER")
         if (_status.value.running) {
@@ -519,6 +528,10 @@ object AgentRunner {
     }
 
     fun resume() {
+        // Resume only un-pauses a live run. When idle it must never
+        // rewrite a stopped/finished checkpoint back to RUNNING
+        // (that would resurrect it on the next auto-resume check).
+        if (!isRunning) return
         controls.pauseRequested = false
         persistOwnerState("RUNNING")
     }
@@ -529,6 +542,8 @@ object AgentRunner {
      * "Stopping…" while a provider call blocks. Works when idle too.
      */
     fun stop() {
+        runGeneration++
+        switchJob?.cancel(); switchJob = null
         controls.stopRequested = true
         controls.pauseRequested = false
         persistOwnerState("STOPPED_BY_OWNER")
@@ -583,7 +598,8 @@ object AgentRunner {
         val providerService = ProviderService(context)
         // Provider fallback bubble: "Switching to X…" (sibling contract:
         // ProviderService.switchEvents: StateFlow<String?>).
-        scope.launch {
+        switchJob?.cancel()
+        switchJob = scope.launch {
             providerService.switchEvents.collect { message ->
                 // Sibling emits full bubble text, e.g. "Switching to Gemini…".
                 if (!message.isNullOrBlank() && isRunning) {
@@ -806,10 +822,20 @@ private class AndroidAgentDevice(
         history: List<String>,
     ): app.letsdive.core.agent.Grounding.VisionTarget? {
         if (!visionAvailable) return null
-        // Never send a frame of a password screen anywhere.
-        val snapshot = observe()
-        if (snapshot?.nodes?.any { it.password } == true) return null
+        // Never send a frame of a password screen anywhere. The
+        // snapshot must exist and be fresh: an unreadable tree is
+        // exactly when a password field could be hiding.
+        val snapshot = observe() ?: return null
+        if (snapshot.nodes.any { it.password }) return null
+        if (System.currentTimeMillis() - snapshot.capturedAtMillis > 5_000) {
+            return null
+        }
         val frame = freshFrame() ?: return null
+        // Re-check after the frame wait: the screen may have moved
+        // onto a password field while the frame was captured.
+        val recheck = observe() ?: return null
+        if (recheck.nodes.any { it.password }) return null
+        if (recheck.packageName != snapshot.packageName) return null
         val encoded = withContext(Dispatchers.Default) {
             val stream = java.io.ByteArrayOutputStream()
             frame.compress(
@@ -831,10 +857,10 @@ private class AndroidAgentDevice(
             reply = text,
             frameWidth = frame.width,
             frameHeight = frame.height,
-            screenWidth = snapshot?.screenWidth
-                ?.takeIf { it > 0 } ?: display.widthPixels,
-            screenHeight = snapshot?.screenHeight
-                ?.takeIf { it > 0 } ?: display.heightPixels,
+            screenWidth = snapshot.screenWidth
+                .takeIf { it > 0 } ?: display.widthPixels,
+            screenHeight = snapshot.screenHeight
+                .takeIf { it > 0 } ?: display.heightPixels,
         )
     }
 
@@ -848,12 +874,16 @@ private class AndroidAgentDevice(
         repeat(10) {
             delay(150)
             val now = controller.latestFrame.value
-            if (now != null && now !== before && !now.isRecycled) {
+            if (now != null && now !== before && !now.isRecycled &&
+                controller.frameAgeMillis() <= MAX_FRAME_AGE_MILLIS
+            ) {
                 return now
             }
         }
-        return controller.latestFrame.value
-            ?.takeIf { !it.isRecycled }
+        // No fresh frame arrived. A cached frame could show a
+        // different (possibly private) screen than the one now in
+        // front, so it is never sent.
+        return null
     }
 
     override fun caption(text: String?) {
@@ -902,7 +932,7 @@ private class AndroidAgentDevice(
         snapshot: ScreenSnapshot,
     ): ExecuteOutcome = when (action.type) {
         AgentActionType.BACK -> global(AccessibilityService.GLOBAL_ACTION_BACK, "back")
-        AgentActionType.SUBMIT -> submitSearch(snapshot)
+        AgentActionType.SUBMIT -> submitSearch(action, snapshot)
         AgentActionType.HOME -> global(AccessibilityService.GLOBAL_ACTION_HOME, "home")
         AgentActionType.OPEN_APP -> openApp(action, snapshot)
         AgentActionType.TAP, AgentActionType.LONG_PRESS, AgentActionType.SWIPE,
@@ -915,13 +945,27 @@ private class AndroidAgentDevice(
      * Keyboard search/enter key on the focused field (YouTube/Chrome
      * search flow). Falls back to tapping a labelled Search/Go button.
      */
-    private suspend fun submitSearch(snapshot: ScreenSnapshot): ExecuteOutcome {
+    private suspend fun submitSearch(
+        action: AgentAction,
+        snapshot: ScreenSnapshot,
+    ): ExecuteOutcome {
         val service = AccessibilityBridge.service()
             ?: return ExecuteOutcome(false, "Accessibility service not connected")
         val root = service.rootInActiveWindow
         val focused = root?.findFocus(
             android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT,
         )
+        val focusedLabel = snapshot.nodes.firstOrNull {
+            it.focused && it.editable
+        }?.label ?: action.targetLabel
+        if (!action.ownerApproved &&
+            ConfirmationPolicy.requiresReview(action, focusedLabel)
+        ) {
+            return ExecuteOutcome(
+                false,
+                "submit needs your check first — nothing was sent",
+            )
+        }
         if (focused != null && android.os.Build.VERSION.SDK_INT >=
             android.os.Build.VERSION_CODES.R
         ) {
@@ -936,6 +980,10 @@ private class AndroidAgentDevice(
                     AgentAction(
                         AgentActionType.TAP, elementIndex = button.index,
                         caption = "Searching…",
+                        targetLabel = button.label,
+                        // The loop already reviewed this SUBMIT (or
+                        // classified it as a search submit).
+                        ownerApproved = action.ownerApproved,
                     ),
                 snapshot,
             )
@@ -1133,7 +1181,16 @@ private class AndroidAgentDevice(
             AgentActionType.SET_TEXT -> ActionVerb.SET_TEXT
             else -> return ExecuteOutcome(false, "unsupported verb")
         }
-        val targetLabel = node?.label ?: action.targetLabel
+        val nodeUnderPoint = if (node == null && action.hasCoordinateTarget) {
+            snapshot.nodes.filter { it.visible && it.enabled }
+                .filter { n ->
+                    action.targetX!! in n.bounds.left..n.bounds.right &&
+                        action.targetY!! in n.bounds.top..n.bounds.bottom
+                }
+                .minByOrNull { it.bounds.width.toLong() * it.bounds.height }
+        } else null
+        val targetLabel = node?.label ?: nodeUnderPoint?.label
+            ?: action.targetLabel
         val kind = when (action.externalEffect?.lowercase()) {
             "send" -> ActionKind.SEND_MESSAGE
             "post", "publish" -> ActionKind.POST_CONTENT
@@ -1151,10 +1208,18 @@ private class AndroidAgentDevice(
                 }
             }
         }
-        // The loop's review card is the point-of-action confirmation for
-        // external effects; the engine still enforces its own gate, which
-        // this confirm satisfies only after that review happened.
-        val reviewed = ConfirmationPolicy.requiresReview(action, targetLabel)
+        // The review card is the point-of-action confirmation. It
+        // stamps ownerApproved on the exact action; nothing else can.
+        // An external action arriving without that stamp is refused
+        // here even if a caller forgot the review gate.
+        val needsReview = ConfirmationPolicy.requiresReview(action, targetLabel)
+        if (needsReview && !action.ownerApproved) {
+            return ExecuteOutcome(
+                false,
+                "needs your check first — nothing was sent",
+            )
+        }
+        val reviewed = needsReview && action.ownerApproved
         val report = engine.run(
             ActionRequest(
                 verb = verb,
@@ -1188,5 +1253,9 @@ private class AndroidAgentDevice(
             success = report.outcome == ActionOutcome.COMPLETED,
             detail = "${report.outcome}: ${report.detail}",
         )
+    }
+
+    private companion object {
+        const val MAX_FRAME_AGE_MILLIS = 3_000L
     }
 }

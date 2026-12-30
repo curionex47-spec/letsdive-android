@@ -26,7 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
@@ -77,7 +77,7 @@ import app.letsdive.ui.tasks.TasksScreen
 
 private enum class Destination(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Filled.Home),
-    TASKS("Tasks", Icons.Filled.List),
+    TASKS("Tasks", Icons.AutoMirrored.Filled.List),
     MEMORY("Memory", Icons.Filled.Star),
     SETTINGS("Settings", Icons.Filled.Settings),
 }
@@ -110,11 +110,27 @@ fun AppShell(
         onboardingComplete = settings?.onboardingComplete ?: false,
     )) {
         app.letsdive.core.onboarding.OnboardingGate.Destination.LOADING -> {
-            app.letsdive.ui.designsystem.LoadingState(label = "Loading LETSDIVE…")
+            Box(
+                Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+            ) {
+                app.letsdive.ui.designsystem.LoadingState(
+                    label = "Loading LETSDIVE…",
+                )
+            }
             return
         }
         app.letsdive.core.onboarding.OnboardingGate.Destination.ONBOARDING -> {
-            OnboardingScreen(onFinish = onFinishOnboarding)
+            Box(
+                Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+            ) {
+                OnboardingScreen(onFinish = onFinishOnboarding)
+            }
             return
         }
         app.letsdive.core.onboarding.OnboardingGate.Destination.HOME -> Unit

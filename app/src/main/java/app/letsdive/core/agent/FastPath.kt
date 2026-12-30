@@ -120,16 +120,47 @@ object ElementFinder {
             )
             .firstOrNull()
 
-    /** The editable field to type a query into (focused first). */
-    fun queryField(snapshot: ScreenSnapshot): NodeSnapshot? =
-        snapshot.nodes
-            .filter { it.visible && it.enabled && it.editable && !it.password }
+    /**
+     * The editable SEARCH field to type a query into. Positive
+     * identification only: the field must say it is for searching
+     * (label/hint/id), or be the only editable field on a screen that
+     * also shows a Search control. A generic message/compose field is
+     * NEVER chosen — typing a query there and pressing enter could
+     * send a message the owner never wrote.
+     */
+    fun queryField(snapshot: ScreenSnapshot): NodeSnapshot? {
+        val fields = snapshot.nodes.filter {
+            it.visible && it.enabled && it.editable && !it.password
+        }
+        val searchWords = listOf(
+            "search", "find", "query", "look up", "type to search",
+        )
+        val composeWords = listOf(
+            "message", "reply", "comment", "type a message", "chat",
+            "write", "post", "caption", "status",
+        )
+        fun isSearchField(node: NodeSnapshot): Boolean {
+            val s = node.searchText()
+            if (composeWords.any { it in s }) return false
+            return searchWords.any { it in s }
+        }
+        fields.filter(::isSearchField)
             .sortedWith(
                 compareByDescending<NodeSnapshot> { it.focused }
-                    .thenByDescending { "search" in it.searchText() }
                     .thenBy { it.bounds.top },
             )
-            .firstOrNull()
+            .firstOrNull()?.let { return it }
+        // Single unlabelled field + a Search control on the same
+        // screen: this is a search box that forgot its label.
+        val only = fields.singleOrNull() ?: return null
+        val s = only.searchText()
+        if (composeWords.any { it in s }) return null
+        return if (searchAffordance(snapshot) != null || only.focused) {
+            only
+        } else {
+            null
+        }
+    }
 
     /** A labelled submit/search/go button, if the keyboard key is not enough. */
     fun submitButton(snapshot: ScreenSnapshot): NodeSnapshot? =
@@ -146,11 +177,19 @@ object ElementFinder {
         val words = query.lowercase().split(Regex("[^a-z0-9]+"))
             .filter { it.length > 2 }.toSet()
         if (words.isEmpty()) return null
+        val adWords = listOf(
+            "sponsored", "advertisement", "promoted", "ad ·", "· ad",
+        )
         return snapshot.nodes
             .filter { it.visible && it.enabled && it.clickable && !it.editable && isLabelled(it) }
+            .filter { node ->
+                val s = node.searchText()
+                adWords.none { it in s }
+            }
             .map { node ->
-                val label = node.searchText()
-                node to words.count { it in label }
+                val labelWords = node.searchText()
+                    .split(Regex("[^a-z0-9]+")).toSet()
+                node to words.count { it in labelWords }
             }
             .filter { it.second > 0 }
             .sortedWith(
@@ -162,11 +201,20 @@ object ElementFinder {
 
     /** True when the screen plausibly shows results for [query]. */
     fun resultsVisible(snapshot: ScreenSnapshot, query: String): Boolean {
-        val q = query.lowercase()
-        if (snapshot.nodes.any { q in it.searchText() && it.visible }) return true
-        val words = q.split(Regex("[^a-z0-9]+")).filter { it.length > 2 }
-        return words.isNotEmpty() && snapshot.nodes.any { node ->
-            node.visible && words.any { it in node.searchText() }
+        val words = query.lowercase().split(Regex("[^a-z0-9]+"))
+            .filter { it.length > 2 }.toSet()
+        if (words.isEmpty()) return false
+        // The search box echoing the query is not results. A result
+        // is a non-editable, labelled, clickable row sharing a whole
+        // query word (word boundaries, not substrings).
+        return snapshot.nodes.any { node ->
+            if (!node.visible || node.editable || !isLabelled(node)) {
+                false
+            } else {
+                val labelWords = node.searchText()
+                    .split(Regex("[^a-z0-9]+")).toSet()
+                words.any { it in labelWords }
+            }
         }
     }
 

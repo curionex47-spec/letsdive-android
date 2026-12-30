@@ -205,7 +205,7 @@ class VoiceController(private val context: Context) {
                 // Display only. Partials NEVER start work (Phase 13
                 // root cause: "Open YouTube" acted on mid-sentence).
                 if (text.isNotEmpty()) {
-                    onLiveText?.invoke(accumulator.onPartial(text))
+                    onLiveText?.invoke(accumulator.onPartial(text, System.currentTimeMillis()))
                 }
             }
 

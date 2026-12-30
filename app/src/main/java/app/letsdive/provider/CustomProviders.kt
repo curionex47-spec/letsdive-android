@@ -99,11 +99,13 @@ fun customAdapterFor(def: CustomProviderDef): ChatAdapter =
             providerId = def.providerId,
             apiHost = def.apiHost,
             path = def.endpointPath,
+            apiPort = def.apiPort,
         )
         CustomApiShape.ANTHROPIC_COMPATIBLE -> AnthropicCompatibleAdapter(
             providerId = def.providerId,
             apiHost = def.apiHost,
             path = def.endpointPath,
+            apiPort = def.apiPort,
         )
     }
 
@@ -116,13 +118,14 @@ class AnthropicCompatibleAdapter(
     override val providerId: String,
     private val apiHost: String,
     private val path: String,
+    private val apiPort: Int = -1,
     private val sleeper: (Long) -> Unit = { Thread.sleep(it) },
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : ChatAdapter {
 
     override fun chat(request: ChatRequest, apiKey: String): ChatResult {
-        val url = URL("https://$apiHost$path")
-        if (url.protocol != "https" || url.host != apiHost) {
+        val url = URL("https", apiHost, apiPort, path)
+        if (url.protocol != "https" || url.host != apiHost || url.port != apiPort) {
             return ChatResult.Failure(
                 ProviderFailure(
                     ProviderErrorKind.BLOCKED_LOCALLY,

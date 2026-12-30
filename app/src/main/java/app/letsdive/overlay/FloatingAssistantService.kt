@@ -82,6 +82,7 @@ class FloatingAssistantService : Service() {
     private val handler = Handler(Looper.getMainLooper())
 
     private var settings = AppSettings()
+    private var pausedBySettingsSwitch = false
     private var cursorView: CursorOverlayView? = null
     private var pillView: LinearLayout? = null
     private var pillParams: WindowManager.LayoutParams? = null
@@ -192,7 +193,23 @@ class FloatingAssistantService : Service() {
     private fun observeState() {
         scope.launch {
             settingsRepository.settings.collectLatest { updated ->
+                val wasPaused = settings.floatingPaused
                 settings = updated
+                // "Pause everything" (Settings) must actually pause:
+                // agent holds, cursor/bubble clear. Unpausing resumes
+                // only a task this switch paused.
+                if (updated.floatingPaused && !wasPaused) {
+                    pausedBySettingsSwitch = AgentRunner.isRunning
+                    if (pausedBySettingsSwitch) AgentRunner.pause()
+                    cursorView?.stop()
+                } else if (!updated.floatingPaused && wasPaused &&
+                    pausedBySettingsSwitch
+                ) {
+                    pausedBySettingsSwitch = false
+                    AgentRunner.resume()
+                }
+                if (!updated.captionEnabled) cursorView?.setCaption(null)
+                if (!updated.cursorEnabled) cursorView?.stop()
                 if (!updated.floatingEnabled && windowsAdded && pillVisible) {
                     // Pill off (incl. pill Stop): hide pill, keep the
                     // bring-back notification. Explicit service stop is
@@ -416,8 +433,8 @@ class FloatingAssistantService : Service() {
                     return
                 }
                 cursorView?.setCaption(plan.reply)
-                ListeningSession.noteCommand()
                 val sessionId = ListeningSession.currentSessionId()
+                ListeningSession.noteCommand()
                 scope.launch {
                     val taskId = runCatching {
                         TaskRepository(
@@ -852,12 +869,22 @@ class FloatingAssistantService : Service() {
     private fun registerAgentHooks() {
         AgentRunner.visualiseHook = { primitive, target, label ->
             handler.post {
-                ensureWindows()
-                cursorView?.play(primitive, settings.reducedMotion, target, label, demo = false)
+                // "Show action cursor" off = no cursor during real tasks.
+                if (settings.cursorEnabled && !settings.floatingPaused) {
+                    ensureWindows()
+                    cursorView?.play(primitive, settings.reducedMotion, target, label, demo = false)
+                }
             }
         }
         AgentRunner.captionHook = { text ->
-            handler.post { if (windowsAdded) cursorView?.setCaption(text) }
+            handler.post {
+                // "Talking bubble" off = no captions; cursor still works.
+                if (windowsAdded && settings.captionEnabled &&
+                    settings.cursorEnabled
+                ) {
+                    cursorView?.setCaption(text)
+                }
+            }
         }
         AgentRunner.pillHook = { show ->
             handler.post {
@@ -1019,6 +1046,7 @@ class FloatingAssistantService : Service() {
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setPriority(NotificationCompat.PRIORITY_LOW)
         if (!pillVisible) {
             return builder

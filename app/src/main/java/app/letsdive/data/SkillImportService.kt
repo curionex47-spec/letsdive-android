@@ -25,9 +25,12 @@ object SkillImportService {
         conn.setRequestProperty("User-Agent", "LETSDIVE-Android")
         conn.instanceFollowRedirects = false
         val code = conn.responseCode
-        require(code in 200..299) { "GitHub returned $code for $url" }
-        val bytes = conn.inputStream.use { it.readBytes() }
-        require(bytes.size <= maxBytes) { "file too large" }
+        require(code in 200..299) { "GitHub returned $code" }
+        val bytes = conn.inputStream.use {
+            app.letsdive.core.security.BoundedRead.bytes(
+                it, maxBytes.toLong(),
+            )
+        } ?: throw IllegalStateException("file too large")
         return bytes.decodeToString()
     }
 
@@ -51,7 +54,8 @@ object SkillImportService {
                 val defaultBranch = meta["default_branch"] as? String ?: "main"
                 val branch = ref.ref.ifBlank { defaultBranch }
                 val branchMeta = MiniJson.parse(
-                    get("https://api.github.com/repos/${ref.owner}/${ref.repo}/branches/$branch"),
+                    get("https://api.github.com/repos/${ref.owner}/${ref.repo}/branches/" +
+                        java.net.URLEncoder.encode(branch, "UTF-8")),
                 ) as Map<*, *>
                 val sha = ((branchMeta["commit"] as? Map<*, *>)?.get("sha") as? String)
                     ?: throw IllegalStateException("could not pin commit")

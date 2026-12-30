@@ -177,7 +177,7 @@ internal object NodeSnapshotter {
                 depth = depth,
                 // Password text is dropped here, at capture, unconditionally.
                 text = if (node.isPassword) null else node.text?.toString(),
-                contentDescription = node.contentDescription?.toString(),
+                contentDescription = if (node.isPassword) null else node.contentDescription?.toString(),
                 className = node.className?.toString(),
                 viewId = node.viewIdResourceName,
                 bounds = NodeBounds(rect.left, rect.top, rect.right, rect.bottom),
@@ -439,7 +439,8 @@ class AccessibilityActionExecutor : ActionExecutor {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
-        return suspendCancellableCoroutine { continuation ->
+        return kotlinx.coroutines.withTimeoutOrNull(3_000) {
+            suspendCancellableCoroutine { continuation ->
             val accepted = service.dispatchGesture(
                 gesture,
                 object : AccessibilityService.GestureResultCallback() {
@@ -468,6 +469,10 @@ class AccessibilityActionExecutor : ActionExecutor {
                         detail = "platform refused gesture dispatch"),
                 )
             }
-        }
+            }
+        } ?: PerformResult(
+            false, method = "dispatchGesture",
+            detail = "gesture timed out; outcome unknown, not retried",
+        )
     }
 }
