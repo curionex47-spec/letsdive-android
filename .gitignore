@@ -7,3 +7,6 @@ local.properties
 *.aab
 .idea/
 captures/
+keystore.properties
+*.jks
+*.keystore

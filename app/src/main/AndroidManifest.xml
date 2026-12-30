@@ -1,21 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Phase 1 manifest: deliberately minimal permissions (none). Overlay,
-  Accessibility and MediaProjection are NOT declared here; they arrive in
-  Phases 2-4 with their permission-education flows. No INTERNET permission:
-  this build makes no network calls.
+  Manifest audit: allowBackup=false — memory/tasks/journal never
+  go to cloud backup or device transfer; owner backup is the explicit
+  checksum-verified export in the Memory tab. Every permission/service
+  below is justified in
+  docs/ANDROID_PERMISSIONS.md. INTERNET is used only for provider calls
+  with the user's own API key (built-in providers: pinned official hosts;
+  custom providers: the exact host the user entered). Screen frames are
+  captured only inside a user-consented session and are sent to a vision
+  provider only when the accessibility tree is too thin to ground a
+  target; password screens are refused. See docs/SECURITY_MODEL.md.
+  MediaProjection capture exists only inside a per-session owner-consented
+  foreground service (The
+  Accessibility service is owner-enabled in Android Settings only.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Control pill + cursor windows; owner grants in Android Settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- User-started foreground service hosting the floating assistant. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Required type permission for specialUse on Android 14+ (targetSdk 36). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Ongoing notification with Pause/Stop while the pill is visible. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Required type permission for mediaProjection FGS (Android 14+ / targetSdk 36). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- HTTPS calls to pinned official provider hosts only, with the
+         owner's own free API key, behind the Zero-Spend Firewall. Cleartext
+         is disabled app-wide via networkSecurityConfig. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Auto-resume after reboot / app update: interrupted RUNNING tasks
+         resume by themselves (owner pause/stop never does). Justified in
+         docs/ANDROID_PERMISSIONS.md. Force-stop still blocks until the
+         owner launches the app manually (Android rule). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Voice: only while you tap the mic and speak; education
+         is shown before Android asks. Nothing records in background. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Lets the agent resolve "open <app label>" to installed launcher apps. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Speech recognition discovery for voice commands. -->
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+    </queries>
+
     <application
         android:name=".LetsdiveApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.Letsdive">
         <activity
             android:name=".MainActivity"
@@ -26,6 +70,55 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Transparent file-picker trampoline for the pill composer. -->
+        <activity
+            android:name=".overlay.AttachActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".overlay.FloatingAssistantService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled floating control pill and cursor overlay that must stay visible over other apps at the owner's request, with pause/stop controls in its ongoing notification." />
+        </service>
+        <!--
+          Accessibility bridge. Exported with
+          BIND_ACCESSIBILITY_SERVICE as Android requires; only the system
+          can bind it. Minimal config in res/xml; honest disclosure in
+          strings.xml and in-app before the Settings handoff.
+        -->
+        <service
+            android:name=".accessibility.LetsdiveAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+        <!-- Auto-resume: boot/update + inexact watchdog. Boot receiver is
+             exported for protected system broadcasts only. -->
+        <receiver
+            android:name=".agent.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".agent.WatchdogReceiver"
+            android:exported="false" />
+        <!-- Screen observation: user-consented MediaProjection session only. -->
+        <service
+            android:name=".capture.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 
 </manifest>

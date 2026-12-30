@@ -1,36 +1,217 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="LETSDIVE — You give the assignment once. LETSDIVE owns the process." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/curionex47-spec/letsdive-android/releases"><img src="https://img.shields.io/badge/release-v1.5.0-35B6C2?style=flat-square" alt="Release v1.5.0"></a>
+  <img src="https://img.shields.io/badge/platform-Android%208.0%2B-0C2B33?style=flat-square" alt="Android 8.0+">
+  <img src="https://img.shields.io/badge/Kotlin-100%25-6D5DF6?style=flat-square" alt="Kotlin">
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square" alt="Jetpack Compose">
+  <img src="https://img.shields.io/badge/unit%20tests-351%20passing-2E7D32?style=flat-square" alt="351 unit tests passing">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-35B6C2?style=flat-square" alt="MIT licence"></a>
+</p>
+
 # LETSDIVE
 
-> You give the assignment once. LETSDIVE owns the process.
+**An autonomous assistant that actually operates your Android phone.**
 
-LETSDIVE is an Android-first autonomous assistant, phone-control surface
-and persistent project/task workspace for the owner's Realme 15T. It is
-local-first, silent by default, and built under a hard Zero-Spend rule:
-free tools and genuinely free quotas only, with paid usage blocked
-technically rather than merely discouraged.
+You say what you want done — by voice or text — and LETSDIVE plans it,
+opens the right apps, moves a visible cursor to the real target, taps,
+types, searches, checks the result, and keeps going until the assignment
+is finished or it hits a boundary that genuinely needs you. It works
+silently: no voice replies, no chatter, just a small control pill, a
+travelling cursor, and a short text bubble under the cursor saying what
+it is doing.
 
-**Current state: Phase 0/1 shell.** This build contains the original
-brand and design system, onboarding with permission education, a home
-task composer with document-picker attachments (inventory only), a task
-list/detail backed by real on-device persistence (Room), settings with
-theme choice and the Zero-Spend Firewall switch (ON by default), and the
-tested core policy logic (Zero-Spend decisions, action risk
-classification, automation and project-worker state machines, idempotency
-guard). It does **not** yet contain the floating overlay, Accessibility
-automation, screen capture, AI providers, or the Project Worker execution
-loop — those are Phases 2–7. The app declares no Android permissions and
-makes no network calls in this phase.
+LETSDIVE is bring-your-own-key. It routes across free AI provider tiers
+with automatic failover, and a hard zero-spend rule means it can never
+quietly run up a bill: only verified-free models are auto-routed by default; anything else joins only after you test it and explicitly enable it.
 
-## Repository
+<p align="center">
+  <img src="docs/assets/poster.svg" alt="LETSDIVE feature poster (illustration)" width="88%">
+</p>
 
-- Target: `curionex47-spec/letsdive-android` (private), confirmed by the
-  owner on 2026-12-19. Product/display name: LETSDIVE.
-- Baseline: `baseline/phase-0` from the initial commit `ae93afd…`.
-- Development branch for this phase: `muse/phase-0-1-shell`. `main` is not
-  merged to without owner approval.
-- Specification: LETSDIVE Ultra Master Execution Prompt v1 and Master
-  Roadmap v6 (verbatim copy in `docs/LETSDIVE_MASTER_ROADMAP_V6.md`).
+> The images in this README are illustrations of the product, not
+> screenshots. We would rather label them honestly than fake a capture.
 
-## Build
+<p align="center">
+  <img src="docs/assets/demo.svg" alt="Animated illustration: cursor travels to a search result, bubble below it, listening pill" width="420">
+</p>
+
+<details>
+<summary><b>Contents</b></summary>
+
+- [Why LETSDIVE](#why-letsdive)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Install](#install)
+- [First-run setup](#first-run-setup)
+- [Usage examples](#usage-examples)
+- [Providers and the zero-spend rule](#providers-and-the-zero-spend-rule)
+- [Privacy and safety](#privacy-and-safety)
+- [Known limitations](#known-limitations)
+- [Building from source](#building-from-source)
+- [Testing](#testing)
+- [Documentation](#documentation)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [Licence](#licence)
+
+</details>
+
+## Why LETSDIVE
+
+Most phone assistants answer questions. LETSDIVE is built to finish
+assignments: multi-step work across apps, with a persistent todo list,
+checkpoints, and a full Activity History of everything it did. If a
+provider hits its free limit mid-task, it switches to the next one and
+resumes from the exact same checkpoint — your task, memory and progress
+are never lost because an API said "429".
+
+## Features
+
+| Area | What you get |
+| --- | --- |
+| **Voice that listens first** | Tap the mic once and it stays open. It hears the *whole* command before acting — never jumps in on a half-finished sentence. Say "stop" and it stops immediately. |
+| **Silent by design** | One mode: silent. Replies are short text in the bubble below the cursor. No text-to-speech, no wasted tokens. |
+| **Real grounding** | Targets are found in the accessibility tree first; if a screen is too thin to read (video feeds, splash screens), a consented screen frame goes to a vision model that returns exact coordinates. The cursor travels to the target centre, taps, then re-observes to verify. |
+| **Human-like app opening** | It finds the app icon, moves the cursor onto it and taps — like you would. Direct launch is only a fallback, and it says so. |
+| **82 built-in skills** | Real guidance skills (search, messaging, files, research, forms, media and more), auto-selected with recorded reasons and combined into dependency-aware multi-skill plans. |
+| **Skill import** | Import skills from a ZIP archive or a GitHub link. Everything is inspected (traversal, archive bombs, executables, licence) and quarantined until you explicitly trust it. |
+| **Provider ecosystem** | A researched catalogue of 51 providers with honest free/trial/unknown status, a quality-first free fallback chain, quota tracking and health-aware routing. |
+| **Custom providers** | Paste a base URL and API key: LETSDIVE auto-detects OpenAI- vs Anthropic-compatible, fetches the model list, and shows only models it can actually use — best one pre-picked. |
+| **Test first, then save** | For chat providers, your key is tested *before* it is saved. Green "Connected" first, Save second. |
+| **Persistent work** | Todo lists, detailed checkpoints, auto-resume after reboot or process death, and session-grouped task history with auto-generated headlines. |
+| **Activity History** | A truthful, append-only timeline of what the agent is doing and has done, with pause/stop controls. |
+| **Memory that carries over** | Shared memory across all providers, plus lessons learned from every task, distilled into draft skills that only become usable after you approve them. |
+| **Optional on-device AI** | Local intelligence is opt-in only: off by default, no automatic downloads, no wake word, no background microphone. |
+| **Attachments** | Attach text, Markdown, ZIPs, images or APKs (inspected, never installed) and ask about them. |
+
+## How it works
+
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="LETSDIVE architecture diagram" width="92%">
+</p>
+
+```mermaid
+flowchart LR
+    A[Voice / text command] --> B[Intent + skill planner]
+    B --> C[Todo DAG + checkpoints]
+    C --> D[Provider chain<br/>your free keys]
+    D --> E[Perception<br/>accessibility tree, vision fallback]
+    E --> F[Cursor action + verify]
+    F -->|not done| E
+    F -->|done| G[Activity History + memory]
+    D -.->|429 / failure| D
+```
+
+Each step is journalled before and after it runs. Verification is part
+of the loop, not an afterthought: if a tap does not change the screen,
+LETSDIVE re-grounds from the new screen instead of repeating itself.
+
+## Install
+
+1. Download the latest APK from
+   [Releases](https://github.com/curionex47-spec/letsdive-android/releases).
+2. Open it on your phone and allow installs from that source when Android
+   asks. LETSDIVE is distributed as a direct APK, not through an app
+   store.
+3. Updates install over the top and keep your data — every release is
+   signed with the same permanent key (certificate SHA-256
+   `c7e67f52de31d140e6030d96dd2a9bc43e06ba8ddfe2de9c330cd75175d286f8`).
+
+**Requirements:** Android 8.0 (API 26) or newer. A free API key from at
+least one supported provider (for example Google AI Studio or
+OpenRouter) to power the agent.
+
+## First-run setup
+
+1. **Permissions.** On first launch LETSDIVE walks through each
+   permission in plain words — display over other apps (the pill and
+   cursor), accessibility (reading and tapping the screen), and screen
+   sharing (asked per session when you start autopilot) — with an Enable
+   button that opens the right Android settings screen. Microphone is
+   asked only when you first tap the mic.
+2. **Add a provider key.** Open Providers, pick one, tap "Get a key" to
+   open its console in your browser, paste the key, tap **Test**, wait
+   for green, then **Save**. Keys are stored in the Android Keystore and
+   never leave the phone except to that provider.
+3. **Start autopilot.** One tap: allow screen sharing, and LETSDIVE
+   minimises to its pill and cursor on your home screen.
+
+## Usage examples
+
+- "Open YouTube and search Techno Gamer"
+- "Open WhatsApp" — then keep talking; listening stays open
+- "Play the short video on screen"
+- "Click on music"
+- Attach a ZIP or document and ask what is inside
+- Give a longer assignment and watch the todo list and Activity History
+  while it works; pause or stop any time from the pill
+
+## Providers and the zero-spend rule
+
+LETSDIVE ships a researched catalogue of 51 AI providers (chat, speech,
+embeddings, OCR, local engines), each marked verified-free, free-limited,
+trial or unknown — with sources, and quotas never invented. The
+automatic fallback chain is quality-first and free-only:
+
+Gemini → Groq → Requesty → OpenRouter → Cloudflare Workers AI → Z.AI →
+SambaNova → Cerebras → NVIDIA NIM → Alibaba Cloud → Cohere → OpenTyphoon
+→ Scaleway → AnyAPI → LLM7 → Merkium → Api.Airforce → UnoRouter
+
+Unavailable, incompatible, paid, unverified or out-of-quota routes are
+skipped automatically. A refusal or cancellation is never bypassed by
+switching providers. Trial providers only join if you explicitly enable
+them. There is no zero-spend toggle to forget: the rule is always on.
+
+Custom providers (any OpenAI- or Anthropic-compatible endpoint) join the
+chain at a position you choose, after a successful test.
+
+## Privacy and safety
+
+- **Your keys, your phone.** API keys live in the Android Keystore,
+  are never logged, and are excluded from backups, exports and learning.
+- **No cloud backup.** App data is excluded from Android cloud backup and
+  device transfer; backup is an explicit, checksum-verified export.
+- **Screen content.** Captured only inside a session you consented to.
+  A frame is sent to a vision provider only when the accessibility tree
+  cannot ground the target, and password screens are refused. Password
+  fields are redacted at capture and never acted on.
+- **Hard boundaries.** LETSDIVE never bypasses Android permissions, MFA,
+  biometrics, CAPTCHA or app security, and never sends passwords, OTPs
+  or payment details to a model. Sending, posting, paying or deleting
+  always shows a review card first.
+- **Untrusted imports.** Skills and plugins from ZIP/GitHub are
+  quarantined until you trust them; executable plugin code is never run.
+- **HTTPS only.** Cleartext traffic is disabled app-wide.
+
+Details: [SECURITY.md](SECURITY.md) ·
+[docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) ·
+[docs/ANDROID_PERMISSIONS.md](docs/ANDROID_PERMISSIONS.md)
+
+## Known limitations
+
+Honesty is a feature here, so, plainly:
+
+- LETSDIVE is young. Complex, multi-app workflows can still fail, and
+  some apps expose very little to accessibility services; vision
+  grounding helps but is not magic.
+- Free provider tiers have real limits (requests per day, context,
+  data-use terms). When every route is exhausted, the task pauses with a
+  plain reason instead of pretending.
+- Provider free-tier terms change over time; the catalogue is dated and
+  re-verified periodically, but a provider may change its limits before
+  we update it.
+- On-device model downloads are disabled until a model is verified
+  end-to-end; local engines are optional and off by default.
+- Executable plugins are deliberately not supported — there is no safe
+  sandbox for arbitrary code yet, so plugins are declarative only.
+- It is an APK install, not a store listing; some Android skins are
+  aggressive about background services and may need a battery-optimisation
+  exemption for auto-resume.
+
+## Building from source
 
 Requirements: JDK 17, Android SDK platform 36, build-tools 35.0.0.
 
@@ -38,33 +219,58 @@ Requirements: JDK 17, Android SDK platform 36, build-tools 35.0.0.
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
-Toolchain is pinned in `gradle/libs.versions.toml` (AGP 8.13.2, Gradle
-8.13, Kotlin 2.2.21, Compose BOM 2025.12.01, compileSdk/targetSdk 36,
-minSdk 26). Rationale and sources: `docs/ARCHITECTURE.md`.
+Toolchain is pinned in `gradle/libs.versions.toml` (AGP 8.13.2,
+Gradle 8.13, Kotlin 2.2.21, Compose BOM 2025.12.01, compile/target
+SDK 36, minSdk 26). Release builds are minified with R8 and require the
+project's stable signing key, which is not in this repository — see
+[docs/SIGNING.md](docs/SIGNING.md). Contributor debug builds work
+without it.
 
-The Gradle wrapper jar is a binary. If it is missing after a text-only
-snapshot push, regenerate it once with any local Gradle
-(`gradle wrapper --gradle-version 8.13`) — CI does this automatically.
+## Testing
 
-## Install on the Realme 15T (owner test)
-
-1. Download the `letsdive-debug-apk` artifact from the GitHub Actions run
-   (or take `app/build/outputs/apk/debug/app-debug.apk` from a local build).
-2. Verify its SHA-256 against `apk-sha256.txt` in the same artifact.
-3. Transfer the APK to the phone and install it (Android will ask to allow
-   installs from that source; this is a debug build, not a store release).
-4. First launch shows onboarding. No permissions are requested. Create a
-   task from Home, attach a file if you like, then force-stop and reopen
-   the app — the task must still be there (Room persistence check).
+The unit suite covers the agent loop and grounding (including simulated
+YouTube/WhatsApp-style screens), voice endpointing, provider routing,
+custom-provider detection and model filtering, skill planning, sessions,
+security guards and UI logic. Lint is kept at zero errors. Device-only
+behaviour is reported as NOT RUN until it has run on a real phone —
+passing tests are never presented as a device pass.
 
 ## Documentation
 
-- `PROJECT_RULES.md` — non-negotiable engineering and safety rules.
-- `docs/ARCHITECTURE.md` — modules, toolchain, data flow.
-- `docs/UI_UX_SPEC.md` — design system, screens, motion, accessibility.
-- `docs/BRAND_GUIDE.md` — logo concepts, chosen mark, usage rules.
-- `docs/SECURITY_MODEL.md` — threat model and trust boundaries.
-- `docs/TEST_PLAN.md` — test pyramid and acceptance matrix.
-- `docs/IMPLEMENTATION_STATUS.md` — done / in progress / blocked, with evidence.
-- `docs/REPOSITORY_RECONNAISSANCE.md` — Step A findings.
-- `CHANGELOG.md` — owner-visible changes.
+<details>
+<summary><b>Full documentation index</b></summary>
+
+- [Architecture](docs/ARCHITECTURE.md) — modules, toolchain, data flow
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md) — done / partial / not run, with evidence
+- [Provider catalogue](docs/PROVIDER_MASTER_CATALOGUE.md) and [fallback sequence](docs/LLM_FALLBACK_SEQUENCE.md)
+- [Skills system](docs/SKILLS_SYSTEM_ARCHITECTURE.md) and [built-in catalogue](docs/BUILT_IN_SKILL_CATALOGUE.md)
+- [Activity History](docs/ACTIVITY_HISTORY_AND_EVENT_SCHEMA.md) and [workflow recovery](docs/AUTONOMOUS_WORKFLOW_RECOVERY.md)
+- [Security model](docs/SECURITY_MODEL.md) · [Permissions](docs/ANDROID_PERMISSIONS.md) · [Signing](docs/SIGNING.md)
+- [Changelog](CHANGELOG.md) · [Release notes](RELEASE_NOTES_v1.5.0.md)
+
+</details>
+
+## Roadmap
+
+- Broader built-in skill catalogue and better long-workflow planning
+- Verified on-device models with checksum-gated downloads
+- More capability chains (OCR, embeddings) with the same zero-spend rule
+- Store-grade distribution when the app has earned it
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The short version: no fake
+functionality, no paid auto-routing, keys never leave the device, and
+honest NOT RUN reporting. Bug reports with a short screen recording are
+gold.
+
+## Licence
+
+[MIT](LICENSE) © 2026 Himesh Raj.
+
+## Acknowledgements
+
+LETSDIVE was designed and directed by Himesh Raj and built iteratively
+with AI assistance, with every phase device-tested and corrected from
+real screenshots and recordings. Reference projects were studied for
+concepts only; the implementation is original.

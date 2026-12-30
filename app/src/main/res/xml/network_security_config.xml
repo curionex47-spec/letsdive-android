@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Network policy: cleartext disabled everywhere. Catalogue provider
+  calls go only to each provider's pinned official host; custom
+  providers go only to the exact HTTPS host (and port) the owner
+  entered and tested — private-network hosts and URL userinfo are
+  refused. System trust anchors; certificate pinning is deliberately
+  not used (pin rotation would brick the free route); host pinning +
+  no-redirect handling in the adapters is the enforced boundary
+  (docs/SECURITY_MODEL.md).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">openrouter.ai</domain>
+        <domain includeSubdomains="false">api.groq.com</domain>
+        <domain includeSubdomains="false">generativelanguage.googleapis.com</domain>
+    </domain-config>
+</network-security-config>

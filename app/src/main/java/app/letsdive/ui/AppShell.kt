@@ -1,97 +1,232 @@
 package app.letsdive.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import app.letsdive.data.AppSettings
+import app.letsdive.data.SecureKeyStore
 import app.letsdive.data.ThemeChoice
 import app.letsdive.domain.AttachmentRef
 import app.letsdive.domain.TaskItem
 import app.letsdive.domain.TaskStatus
+import app.letsdive.ui.automation.SelfTestScreen
+import app.letsdive.ui.designsystem.DiveGradient
+import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.LocalMotionTokens
+import app.letsdive.ui.designsystem.glassBorder
+import app.letsdive.ui.designsystem.glassFill
 import app.letsdive.ui.home.HomeScreen
+import app.letsdive.ui.local.LocalIntelligenceScreen
+import app.letsdive.ui.memory.MemoryScreen
+import app.letsdive.ui.observation.ObservationScreen
 import app.letsdive.ui.onboarding.OnboardingScreen
+import app.letsdive.ui.projects.ProjectsScreen
+import app.letsdive.ui.providers.ProviderCenterScreen
 import app.letsdive.ui.settings.SettingsScreen
+import app.letsdive.ui.activity.ActivityScreen
+import app.letsdive.ui.skills.SkillsScreen
 import app.letsdive.ui.tasks.TaskDetailScreen
 import app.letsdive.ui.tasks.TasksScreen
 
 private enum class Destination(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Filled.Home),
-    TASKS("Tasks", Icons.Filled.List),
+    TASKS("Tasks", Icons.AutoMirrored.Filled.List),
+    MEMORY("Memory", Icons.Filled.Star),
     SETTINGS("Settings", Icons.Filled.Settings),
 }
 
 /**
- * App shell: onboarding gate, then Home / Tasks / Settings (spec §2.9).
- * Workspace joins the bar when LETSDIVE_HOME lands (Phase 6) rather than
- * shipping a dead destination now.
+ * App shell (Phase 10): onboarding gate, then four tabs over a floating
+ * glass pill nav with gradient active indicator. Projects/Skills/
+ * Providers open as full screens from Home/Settings.
  */
 @Composable
 fun AppShell(
-    settings: AppSettings,
+    settings: AppSettings?,
     tasks: List<TaskItem>?,
     onFinishOnboarding: () -> Unit,
     onCreateTask: (String, String, List<AttachmentRef>) -> Unit,
     onSetTaskStatus: (TaskItem, TaskStatus) -> Unit,
     onDeleteTask: (TaskItem) -> Unit,
     onThemeChoice: (ThemeChoice) -> Unit,
-    onZeroSpend: (Boolean) -> Unit,
-    onSilentMode: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
+    onFloatingEnabled: (Boolean) -> Unit,
+    onFloatingPaused: (Boolean) -> Unit,
+    onIconSizeDp: (Int) -> Unit,
+    onIconOpacity: (Float) -> Unit,
+    onCursorEnabled: (Boolean) -> Unit,
+    onRunAgent: (String, String, List<AttachmentRef>) -> Unit = { _, _, _ -> },
+    onRunExistingTask: (TaskItem) -> Unit = {},
 ) {
-    if (!settings.onboardingComplete) {
-        OnboardingScreen(onFinish = onFinishOnboarding)
-        return
+    when (app.letsdive.core.onboarding.OnboardingGate.destination(
+        settingsLoaded = settings != null,
+        onboardingComplete = settings?.onboardingComplete ?: false,
+    )) {
+        app.letsdive.core.onboarding.OnboardingGate.Destination.LOADING -> {
+            Box(
+                Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+            ) {
+                app.letsdive.ui.designsystem.LoadingState(
+                    label = "Loading LETSDIVE…",
+                )
+            }
+            return
+        }
+        app.letsdive.core.onboarding.OnboardingGate.Destination.ONBOARDING -> {
+            Box(
+                Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+            ) {
+                OnboardingScreen(onFinish = onFinishOnboarding)
+            }
+            return
+        }
+        app.letsdive.core.onboarding.OnboardingGate.Destination.HOME -> Unit
     }
-
+    val settings = settings!!
+    val context = LocalContext.current
+    // Recomputed when returning from Providers (destination changes).
     var destination by remember { mutableStateOf(Destination.HOME) }
     var openTaskId by remember { mutableStateOf<Long?>(null) }
+    var overlay by remember { mutableStateOf<String?>(null) } // providers/projects/skills/selftest/observation
+    val hasApiKey = remember(destination, overlay, settings.selectedProviderId) {
+        // Any keyed provider counts (fallback decides order).
+        runCatching {
+            app.letsdive.agent.AgentRunner.hasKey(context, settings)
+        }.getOrDefault(false)
+    }
     val motion = LocalMotionTokens.current
+    var lastHomeBackAt by remember { mutableStateOf<Long?>(null) }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                Destination.entries.forEach { dest ->
-                    NavigationBarItem(
-                        selected = destination == dest && openTaskId == null,
-                        onClick = { destination = dest; openTaskId = null },
-                        icon = { Icon(dest.icon, contentDescription = dest.label) },
-                        label = { Text(dest.label) },
-                    )
-                }
+    // Android back navigates INSIDE the app (Phase 11): close sub-screen,
+    // else go Home, else double-back on Home exits with a toast.
+    BackHandler {
+        when (app.letsdive.core.ui.BackNav.decide(
+            overlayOpen = overlay != null,
+            taskOpen = openTaskId != null,
+            onHomeTab = destination == Destination.HOME,
+            lastHomeBackAtMillis = lastHomeBackAt,
+            nowMillis = System.currentTimeMillis(),
+        )) {
+            app.letsdive.core.ui.BackAction.CLOSE_OVERLAY -> overlay = null
+            app.letsdive.core.ui.BackAction.CLOSE_TASK -> openTaskId = null
+            app.letsdive.core.ui.BackAction.GO_HOME ->
+                destination = Destination.HOME
+            app.letsdive.core.ui.BackAction.WARN_EXIT -> {
+                lastHomeBackAt = System.currentTimeMillis()
+                Toast.makeText(
+                    context, "Press back again to exit", Toast.LENGTH_SHORT,
+                ).show()
             }
-        },
-    ) { padding ->
-        val contentModifier = Modifier.padding(padding)
+            app.letsdive.core.ui.BackAction.EXIT ->
+                (context as? Activity)?.finish()
+        }
+    }
+
+    // Insets (Phase 13): header below status bar AND camera cutout;
+    // content padded clear of the floating bottom nav so nothing
+    // hides or fades underneath it.
+    val navVisible = overlay == null && openTaskId == null
+    Box(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.displayCutout)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+    ) {
+      Box(
+        Modifier.fillMaxSize()
+            .padding(bottom = if (navVisible) 96.dp else 0.dp),
+      ) {
         val taskId = openTaskId
-        if (taskId != null) {
-            val task = tasks?.firstOrNull { it.id == taskId }
-            TaskDetailScreen(
-                task = task,
-                loadFailed = tasks != null && task == null,
-                onBack = { openTaskId = null },
-                onSetStatus = onSetTaskStatus,
-                onDelete = { deleted -> onDeleteTask(deleted); openTaskId = null },
-                modifier = contentModifier,
+        when {
+            overlay == "providers" -> ProviderCenterScreen(
+                settings = settings,
+                onBack = { overlay = null },
             )
-        } else {
-            Crossfade(
+            overlay == "projects" -> Column(Modifier.fillMaxSize()) {
+                BackRow("Projects") { overlay = null }
+                ProjectsScreen()
+            }
+            overlay == "skills" -> Column(Modifier.fillMaxSize()) {
+                BackRow("Skills") { overlay = null }
+                SkillsScreen()
+            }
+            overlay == "activity" -> Column(Modifier.fillMaxSize()) {
+                BackRow("Activity") { overlay = null }
+                ActivityScreen()
+            }
+            overlay == "local" -> LocalIntelligenceScreen(
+                settings = settings,
+                onBack = { overlay = null },
+            )
+            overlay == "observation" -> ObservationScreen(onBack = { overlay = null })
+            overlay == "selftest" -> SelfTestScreen(onBack = { overlay = null })
+            taskId != null -> {
+                val task = tasks?.firstOrNull { it.id == taskId }
+                TaskDetailScreen(
+                    task = task,
+                    loadFailed = tasks != null && task == null,
+                    hasApiKey = hasApiKey,
+                    onBack = { openTaskId = null },
+                    onSetStatus = onSetTaskStatus,
+                    onDelete = { deleted -> onDeleteTask(deleted); openTaskId = null },
+                    onRunTask = onRunExistingTask,
+                    onOpenProviders = { overlay = "providers" },
+                )
+            }
+            else -> Crossfade(
                 targetState = destination,
                 animationSpec = tween(durationMillis = motion.standardMillis),
                 label = "destination",
@@ -99,30 +234,135 @@ fun AppShell(
                 when (dest) {
                     Destination.HOME -> HomeScreen(
                         tasks = tasks.orEmpty(),
-                        zeroSpendEnabled = settings.zeroSpendEnabled,
-                        silentMode = settings.silentMode,
-                        onCreateTask = { title, objective, attachments ->
-                            onCreateTask(title, objective, attachments)
-                            destination = Destination.TASKS
-                        },
+                        hasApiKey = hasApiKey,
+                        onCreateTask = onCreateTask,
                         onOpenTask = { openTaskId = it },
-                        modifier = contentModifier,
+                        onRunAgent = onRunAgent,
+                        onRunExistingTask = onRunExistingTask,
+                        onDeleteTask = onDeleteTask,
+                        onOpenProviders = { overlay = "providers" },
+                        onOpenProjects = { overlay = "projects" },
+                        onOpenSkills = { overlay = "skills" },
+                        onOpenActivity = { overlay = "activity" },
                     )
                     Destination.TASKS -> TasksScreen(
                         tasks = tasks,
+                        hasApiKey = hasApiKey,
                         onOpenTask = { openTaskId = it },
                         onGoHome = { destination = Destination.HOME },
-                        modifier = contentModifier,
+                        onRunTask = onRunExistingTask,
+                        onDeleteTask = onDeleteTask,
+                        onOpenProviders = { overlay = "providers" },
                     )
+                    Destination.MEMORY -> MemoryScreen(tasks = tasks.orEmpty())
                     Destination.SETTINGS -> SettingsScreen(
                         settings = settings,
                         onThemeChoice = onThemeChoice,
-                        onZeroSpend = onZeroSpend,
-                        onSilentMode = onSilentMode,
                         onReducedMotion = onReducedMotion,
-                        modifier = contentModifier,
+                        onFloatingEnabled = onFloatingEnabled,
+                        onFloatingPaused = onFloatingPaused,
+                        onIconSizeDp = onIconSizeDp,
+                        onIconOpacity = onIconOpacity,
+                        onCursorEnabled = onCursorEnabled,
+                        onOpenSelfTest = { overlay = "selftest" },
+                        onOpenObservation = { overlay = "observation" },
+                        onOpenProviders = { overlay = "providers" },
+                        onOpenProjects = { overlay = "projects" },
+                        onOpenSkills = { overlay = "skills" },
+                        onOpenLocal = { overlay = "local" },
                     )
                 }
+            }
+        }
+
+      }
+        if (overlay == null && openTaskId == null) {
+            GlassNavBar(
+                destination = destination,
+                onSelect = { destination = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 22.dp, vertical = 18.dp),
+            )
+        }
+    }
+}
+
+/** Sticky sub-screen header: big back control, never scrolls away. */
+@Composable
+private fun BackRow(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        app.letsdive.ui.designsystem.BackChip(label = "Back", onBack = onBack)
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 14.dp),
+        )
+    }
+}
+
+/** Floating glass pill navigation with gradient active indicator. */
+@Composable
+private fun GlassNavBar(
+    destination: Destination,
+    onSelect: (Destination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalIsDark.current
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (dark) Color(0xFF121736).copy(alpha = 0.94f)
+                else Color.White.copy(alpha = 0.92f),
+                shape,
+            )
+            .border(1.dp, glassBorder(dark), shape)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Destination.entries.forEach { dest ->
+            val selected = destination == dest
+            val scale by animateFloatAsState(
+                targetValue = if (selected) 1.06f else 1f,
+                animationSpec = tween(LocalMotionTokens.current.standardMillis),
+                label = "navScale",
+            )
+            val tint by animateColorAsState(
+                targetValue = if (selected) Color.White
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(LocalMotionTokens.current.standardMillis),
+                label = "navTint",
+            )
+            Column(
+                modifier = Modifier
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .clip(CircleShape)
+                    .then(
+                        if (selected) Modifier.background(DiveGradient.signature, CircleShape)
+                        else Modifier,
+                    )
+                    .clickable(role = Role.Tab) { onSelect(dest) }
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .semantics { contentDescription = dest.label },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    dest.icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(23.dp),
+                )
+                Text(
+                    dest.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tint,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                )
             }
         }
     }

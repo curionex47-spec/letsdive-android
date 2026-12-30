@@ -1,0 +1,3 @@
+# Skill Import And Github Discovery
+
+Phase 12 (Skills B-H), 2026-12-19. Archive ZIP: central-directory inspection, traversal/absolute/duplicate/case-collision/nested/executable/bomb limits, SHA-256, manifest+licence check, quarantine. GitHub: https github.com/raw only, lookalikes rejected, metadata+tree APIs, commit pinned, relevant files only, licence/manifest review, quarantine. Discovery SkillNeed + AcquisitionPolicy defaults: GitHub discovery off, task-scoped off, permanent off, executable plugins off, approval for new permissions/high risk on. Imported content is untrusted data; prompt-injection patterns rejected.

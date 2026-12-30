@@ -5,7 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,62 +17,189 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.letsdive.core.ui.TaskFix
 import app.letsdive.domain.AttachmentRef
 import app.letsdive.domain.TaskItem
 import app.letsdive.ui.designsystem.BrandMark
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.EmptyState
-import app.letsdive.ui.designsystem.SectionTitle
-import app.letsdive.ui.designsystem.StatusPill
-import java.text.DateFormat
-import java.util.Date
+import app.letsdive.ui.designsystem.Entrance
+import app.letsdive.ui.designsystem.GlassButton
+import app.letsdive.ui.designsystem.GlassCard
+import app.letsdive.ui.designsystem.GlassSectionTitle
+import app.letsdive.ui.designsystem.GradientButton
+import app.letsdive.ui.designsystem.GradientText
+import app.letsdive.ui.designsystem.StatusChip
+import app.letsdive.ui.designsystem.TaskCard
+import android.app.Activity
+import android.media.projection.MediaProjectionManager
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import app.letsdive.overlay.FloatingAssistantService
+import app.letsdive.overlay.OverlayPermission
+import app.letsdive.voice.VoiceController
+import app.letsdive.core.ui.ConversationalDispatch
+import app.letsdive.voice.ListeningSession
 
 /**
- * Home / command center (spec §2.9B): one dominant outcome-oriented task
- * composer, a discreet attachment affordance (Android document picker;
- * inventory only in Phase 1 — files are listed, not yet inspected),
- * recent real tasks, and truthful Zero-Spend / Silent state. No fake
- * activity, quota or graphs.
+ * Home: gradient hero, one clear ask composer, continuous voice
+ * (tap once, listening stays open; whole command heard first;
+ * replies are text), recent talking sessions as boxes. No modes,
+ * no voice replies (Phase 13).
  */
 @Composable
 fun HomeScreen(
     tasks: List<TaskItem>,
-    zeroSpendEnabled: Boolean,
-    silentMode: Boolean,
+    hasApiKey: Boolean,
     onCreateTask: (title: String, objective: String, attachments: List<AttachmentRef>) -> Unit,
     onOpenTask: (Long) -> Unit,
+    onRunAgent: (title: String, objective: String, attachments: List<AttachmentRef>) -> Unit = { _, _, _ -> },
+    onRunExistingTask: (TaskItem) -> Unit = {},
+    onDeleteTask: (TaskItem) -> Unit = {},
+    onOpenProviders: () -> Unit = {},
+    onOpenProjects: () -> Unit = {},
+    onOpenSkills: () -> Unit = {},
+    onOpenActivity: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var objective by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<AttachmentRef>>(emptyList()) }
     var formError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val agentStatus by app.letsdive.agent.AgentRunner.status
+        .collectAsState(initial = app.letsdive.agent.AgentRunner.Status())
+    val pillRunning by FloatingAssistantService.runningFlow.collectAsState()
+    var listening by remember { mutableStateOf(false) }
+    var voiceNote by remember { mutableStateOf<String?>(null) }
+    var showMicEducation by remember { mutableStateOf(false) }
+    val voice = remember { VoiceController(context.applicationContext) }
+
+fun submit(run: Boolean) {
+        val text = objective.trim()
+        if (text.isEmpty() && attachments.isEmpty()) {
+            formError = "Tell me what to do — one sentence is enough."
+            return
+        }
+        val title = text.lineSequence().firstOrNull()?.take(80)
+            ?.ifBlank { "Attached files" } ?: "Attached files"
+        if (run) onRunAgent(title, text, attachments)
+        else onCreateTask(title, text, attachments)
+        objective = ""
+        attachments = emptyList()
+        formError = null
+    }
+
+    fun startListening() {
+        // Tap once: listening stays open. Whole command heard first;
+        // partials only fill the box, never start work (Phase 13).
+        val problem = voice.startContinuous(
+            onLiveText = { live ->
+                if (live.isNotBlank()) {
+                    objective = live
+                    voiceNote = live
+                } else {
+                    voiceNote = "Listening… speak now"
+                }
+            },
+            onCommand = { text ->
+                objective = text
+                val plan = ConversationalDispatch.plan(
+                    text,
+                    app.letsdive.agent.AgentRunner.isRunning,
+                )
+                when {
+                    plan.stopRequested -> {
+                        app.letsdive.agent.AgentRunner.stop()
+                        voiceNote = plan.reply
+                    }
+                    plan.amendment != null -> {
+                        app.letsdive.agent.AgentRunner.amend(
+                            plan.amendment,
+                        )
+                        voiceNote = plan.reply
+                    }
+                    plan.dispatchTask != null -> {
+                        voiceNote = plan.reply +
+                            " (still listening — keep talking)"
+                        submit(run = true)
+                    }
+                    plan.reply.isNotBlank() -> voiceNote = plan.reply
+                    else -> voiceNote =
+                        "Ask me to do something, or tap Run."
+                }
+            },
+            onProblem = { problemText -> voiceNote = problemText },
+            onStateChange = { active ->
+                listening = active
+                ListeningSession.setListening(active)
+                if (active) voiceNote = "Listening… speak now"
+            },
+        )
+        if (problem != null) voiceNote = problem
+    }
+
+    fun stopListening() {
+        voice.stopContinuous()
+        listening = false
+        ListeningSession.setListening(false)
+        voiceNote = null
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) startListening()
+        else voiceNote = "Microphone is off. Typing works fully."
+    }
+    // Start autopilot: screen-share OK -> pill+cursor -> phone home.
+    val captureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            app.letsdive.capture.ScreenCaptureService.start(
+                context, result.resultCode, data,
+            )
+        }
+        if (OverlayPermission.canDraw(context)) {
+            FloatingAssistantService.start(context)
+        }
+        (context as? Activity)?.moveTaskToBack(true)
+    }
+    fun startAutopilot() {
+        if (!OverlayPermission.canDraw(context)) {
+            voiceNote = "First allow LETSDIVE to show over other apps (Settings)."
+            return
+        }
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        captureLauncher.launch(manager.createScreenCaptureIntent())
+    }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris: List<Uri> ->
         val picked = uris.map { uri ->
-            // Persist read access so the reference survives process death.
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -80,178 +207,298 @@ fun HomeScreen(
             }
             var name = uri.lastPathSegment ?: "Attached file"
             var size: Long? = null
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (nameIdx >= 0) cursor.getString(nameIdx)?.let { name = it }
-                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
+            runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIdx >= 0) cursor.getString(nameIdx)?.let { name = it }
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            size = cursor.getLong(sizeIdx)
+                        }
+                    }
                 }
             }
             AttachmentRef(
                 uri = uri.toString(),
                 displayName = name,
-                mimeType = context.contentResolver.getType(uri),
+                mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull(),
                 sizeBytes = size,
             )
         }
         attachments = (attachments + picked).distinctBy { it.uri }
     }
 
+
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandMark(Modifier.size(34.dp), routeColor = MaterialTheme.colorScheme.primary)
-            Column(Modifier.padding(start = DiveSpacing.md)) {
-                Text("LETSDIVE", style = MaterialTheme.typography.titleLarge)
+        Entrance(0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BrandMark(Modifier.size(38.dp), routeColor = MaterialTheme.colorScheme.primary)
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(
+                        "LETSDIVE",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        if (agentStatus.running) agentStatus.message else "Your phone, on autopilot",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(26.dp))
+        Entrance(1) {
+            Column {
                 Text(
-                    buildString {
-                        append(if (silentMode) "Silent mode on" else "Voice mode (not yet available)")
-                        append(" · ")
-                        append(if (zeroSpendEnabled) "Zero-Spend on" else "Zero-Spend OFF")
+                    "What should I",
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                GradientText("do for you?")
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Entrance(2) {
+            Column {
+                GradientButton(
+                    text = when {
+                        agentStatus.running -> "Autopilot is working…"
+                        pillRunning -> "Start autopilot again"
+                        else -> "▶  Start autopilot"
                     },
+                    onClick = { startAutopilot() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "One tap: allow screen sharing, then LETSDIVE goes to " +
+                        "your home screen with its pill and cursor ready.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                voiceNote?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        Entrance(2) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = objective,
+                    onValueChange = { objective = it; formError = null },
+                    modifier = Modifier.fillMaxWidth()
+                        .semantics { contentDescription = "Ask LETSDIVE" },
+                    placeholder = {
+                        Text("e.g. Open X, search skydive, draft a reply…")
+                    },
+                    minLines = 3,
+                    isError = formError != null,
+                    supportingText = { formError?.let { Text(it) } },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        errorBorderColor = Color.Transparent,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                    ),
+                )
+                attachments.forEach { attachment ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "📎 ${attachment.displayName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                        )
+                        IconButton(
+                            onClick = { attachments = attachments - attachment },
+                            modifier = Modifier.size(36.dp).semantics {
+                                contentDescription = "Remove ${attachment.displayName}"
+                            },
+                        ) {
+                            Icon(
+                                Icons.Filled.Close, contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                // FlowRow (Phase 13): buttons wrap instead of
+                // squeezing "Run" into a vertical letter strip.
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GlassButton(
+                        text = if (listening) "● Listening — tap to stop"
+                        else "🎤 Talk",
+                        onClick = {
+                            if (listening) {
+                                stopListening()
+                            } else if (voice.hasMicPermission) {
+                                startListening()
+                            } else {
+                                showMicEducation = true
+                            }
+                        },
+                    )
+                    GlassButton(
+                        text = "Attach",
+                        onClick = { picker.launch(arrayOf("*/*")) },
+                    )
+                    GlassButton(text = "Save", onClick = { submit(run = false) })
+                    GradientButton(text = "Run  →", onClick = { submit(run = true) })
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Entrance(3) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusChip(
+                    when {
+                        agentStatus.running -> "Working…"
+                        hasApiKey -> "Ready"
+                        else -> "Add free key"
+                    },
+                    when {
+                        agentStatus.running -> Color(0xFF34D399)
+                        hasApiKey -> Color(0xFF34D399)
+                        else -> Color(0xFFF59E0B)
+                    },
+                )
+            }
+        }
+
+        if (!hasApiKey && !agentStatus.running) {
+            Spacer(Modifier.height(14.dp))
+            Entrance(4) {
+                GlassCard(Modifier.fillMaxWidth(), onClick = onOpenProviders) {
+                    Text(
+                        "Add your free key to go live",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "2 minutes, no card. Tap to add it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (agentStatus.running) {
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton("Pause", onClick = { app.letsdive.agent.AgentRunner.pause() })
+                GlassButton("Resume", onClick = { app.letsdive.agent.AgentRunner.resume() })
+                GradientButton("Stop", onClick = { app.letsdive.agent.AgentRunner.stop() })
+            }
+        }
+
+        GlassSectionTitle("Recent sessions")
+        if (tasks.isEmpty()) {
+            EmptyState(
+                title = "Nothing here yet",
+                body = "Ask for something above — it will show up here.",
+            )
+        } else {
+            // One box per talking session; tap expands the commands.
+            val sessions = app.letsdive.core.session.SessionGrouping
+                .group(tasks) { it.sessionId }
+            sessions.take(5).forEachIndexed { index, session ->
+                Entrance(index) {
+                    app.letsdive.ui.designsystem.SessionCard(
+                        session = session,
+                        hasApiKey = hasApiKey,
+                        onOpenTask = onOpenTask,
+                        onRunTask = onRunExistingTask,
+                        onDeleteTask = onDeleteTask,
+                    )
+                }
+            }
+        }
+
+        GlassSectionTitle("More")
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassCard(Modifier.weight(1f), onClick = onOpenProjects) {
+                Text("🗂  Projects", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Bigger jobs, researched & checked",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            GlassCard(Modifier.weight(1f), onClick = onOpenSkills) {
+                Text("✦  Skills", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                Text(
+                    "What I've learned to do",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-
-        Spacer(Modifier.height(DiveSpacing.xl))
-        Text("What should be done?", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(DiveSpacing.sm))
-        Text(
-            "Describe the outcome once. The task is saved on this phone immediately; " +
-                "execution arrives with the automation phases.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(DiveSpacing.md))
-
-        OutlinedTextField(
-            value = objective,
-            onValueChange = { objective = it; formError = null },
-            modifier = Modifier.fillMaxWidth()
-                .semantics { contentDescription = "Task objective" },
-            placeholder = { Text("e.g. Research three free options and prepare a comparison report") },
-            minLines = 3,
-            isError = formError != null,
-            supportingText = { formError?.let { Text(it) } },
-        )
-
-        if (attachments.isNotEmpty()) {
-            Spacer(Modifier.height(DiveSpacing.sm))
-            attachments.forEach { attachment ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs),
-                ) {
-                    Row(
-                        Modifier.padding(start = DiveSpacing.md, end = DiveSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(vertical = DiveSpacing.sm)) {
-                            Text(attachment.displayName, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                listOfNotNull(
-                                    attachment.mimeType,
-                                    attachment.sizeBytes?.let { formatBytes(it) },
-                                    "inventoried, not yet inspected",
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(
-                            onClick = { attachments = attachments - attachment },
-                            modifier = Modifier.semantics {
-                                contentDescription = "Remove attachment ${attachment.displayName}"
-                            },
-                        ) { Icon(Icons.Filled.Close, contentDescription = null) }
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(DiveSpacing.md))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = { picker.launch(arrayOf("*/*")) },
-                modifier = Modifier.semantics { contentDescription = "Attach files" },
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Attach", Modifier.padding(start = DiveSpacing.xs))
-            }
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = {
-                    val text = objective.trim()
-                    if (text.isEmpty()) {
-                        formError = "Describe the outcome first — one sentence is enough."
-                    } else {
-                        val title = text.lineSequence().first().take(80)
-                        onCreateTask(title, text, attachments)
-                        objective = ""
-                        attachments = emptyList()
-                    }
-                },
-            ) { Text("Save task") }
-        }
-
-        SectionTitle("Recent tasks")
-        if (tasks.isEmpty()) {
-            EmptyState(
-                title = "No tasks yet",
-                body = "Your first assignment will appear here, saved locally on this phone.",
-            )
-        } else {
-            tasks.take(5).forEach { task ->
-                TaskRow(task = task, onClick = { onOpenTask(task.id) })
-            }
-        }
-    }
-}
-
-@Composable
-fun TaskRow(task: TaskItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = "Task: ${task.title}. Status: ${task.status.label}" },
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.medium,
-        tonalElevation = 1.dp,
-    ) {
-        Column(Modifier.padding(DiveSpacing.lg)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassCard(Modifier.weight(1f), onClick = onOpenActivity) {
+                Text("◷  Activity", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
                 Text(
-                    task.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
+                    "What I did, step by step",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                StatusPill(task.status)
             }
-            Spacer(Modifier.height(DiveSpacing.xs))
-            Text(
-                buildString {
-                    append("Updated ")
-                    append(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(task.updatedAtMillis)))
-                    if (task.attachments.isNotEmpty()) {
-                        append(" · ${task.attachments.size} attachment(s)")
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
+        Spacer(Modifier.height(24.dp))
+    }
+    if (showMicEducation) {
+        AlertDialog(
+            onDismissRequest = { showMicEducation = false },
+            title = { Text("Talk to LETSDIVE") },
+            text = { Text(VoiceController.MIC_EDUCATION) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMicEducation = false
+                    micPermissionLauncher.launch(
+                        android.Manifest.permission.RECORD_AUDIO,
+                    )
+                }) { Text("Allow microphone") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMicEducation = false }) {
+                    Text("Not now")
+                }
+            },
+        )
     }
 }
 
-fun formatBytes(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-}
+fun formatBytes(bytes: Long): String =
+    app.letsdive.core.ui.humanSize(bytes)

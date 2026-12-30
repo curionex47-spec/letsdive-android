@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-label="LETSDIVE banner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0C2B33"/><stop offset="0.55" stop-color="#123B4A"/><stop offset="1" stop-color="#0E3A3F"/>
+    </linearGradient>
+    <linearGradient id="route" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F7F5F0"/><stop offset="1" stop-color="#35B6C2"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="360" fill="url(#bg)"/>
+  <circle cx="1120" cy="60" r="190" fill="#35B6C2" opacity="0.10"/>
+  <circle cx="120" cy="330" r="150" fill="#6D5DF6" opacity="0.12"/>
+  <g transform="translate(96,72) scale(2)">
+    <rect width="108" height="108" rx="24" fill="#0A2229"/>
+    <path d="M38 40 L56 40 C66 40 66 50 66 58" fill="none" stroke="#F7F5F0" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="38" cy="40" r="4.4" fill="#35B6C2"/>
+    <circle cx="66" cy="69.5" r="8" fill="none" stroke="#35B6C2" stroke-width="6.4"/>
+  </g>
+  <text x="372" y="168" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="84" font-weight="700" letter-spacing="10" fill="#F7F5F0">LETSDIVE</text>
+  <text x="376" y="222" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="30" fill="#BFE6EA">You give the assignment once. LETSDIVE owns the process.</text>
+  <text x="376" y="268" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="22" fill="#8FB8BE">Autonomous Android assistant · silent by default · bring your own free API key</text>
+  <path d="M96 322 C 420 322, 700 300, 980 322" fill="none" stroke="url(#route)" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+  <circle cx="96" cy="322" r="6" fill="#35B6C2"/>
+  <circle cx="1006" cy="322" r="11" fill="none" stroke="#35B6C2" stroke-width="5"/>
+</svg>
