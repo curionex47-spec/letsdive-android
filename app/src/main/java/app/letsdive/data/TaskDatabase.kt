@@ -59,7 +59,7 @@ interface TaskDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class, ActivityEventEntity::class, TaskTodoEntity::class, SkillInvocationEntity::class], version = 10, exportSchema = true)
+@Database(entities = [TaskEntity::class, ActionJournalEntity::class, MetricSampleEntity::class, ScreenPatternEntity::class, QuotaLedgerEntity::class, ProviderHealthEntity::class, MemoryEntryEntity::class, TaskCheckpointEntity::class, SourceLedgerEntity::class, ProviderHandoffEntity::class, ProjectEntity::class, ProjectWorkEntity::class, ProjectEventEntity::class, ProjectSubmissionEntity::class, SkillEntity::class, AdapterEntity::class, ActivityEventEntity::class, TaskTodoEntity::class, SkillInvocationEntity::class], version = 11, exportSchema = true)
 abstract class LetsdiveDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun actionJournalDao(): ActionJournalDao
@@ -78,7 +78,7 @@ abstract class LetsdiveDatabase : RoomDatabase() {
                 context.applicationContext,
                 LetsdiveDatabase::class.java,
                 "letsdive.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { instance = it }
         }
     }
 }
@@ -151,5 +151,18 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
 val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE tasks ADD COLUMN sessionId TEXT")
+    }
+}
+
+/**
+ * v1.5.1: learned per-key rate limits on provider_health.
+ * Additive nullable columns only — update-in-place loses nothing.
+ */
+val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE provider_health ADD COLUMN learnedRpm INTEGER")
+        db.execSQL("ALTER TABLE provider_health ADD COLUMN learnedRpd INTEGER")
+        db.execSQL("ALTER TABLE provider_health ADD COLUMN limitResetAtMillis INTEGER")
+        db.execSQL("ALTER TABLE provider_health ADD COLUMN remainingRequests INTEGER")
     }
 }

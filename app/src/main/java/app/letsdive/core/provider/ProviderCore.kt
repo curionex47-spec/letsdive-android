@@ -47,6 +47,8 @@ data class ChatResponse(
     val actualModelId: String?,
     val usage: TokenUsage,
     val latencyMs: Long,
+    /** Rate limits this response's headers taught us (v1.5.1). */
+    val rateLimit: RateLimitSnapshot? = null,
 )
 
 enum class ProviderErrorKind {
@@ -71,6 +73,8 @@ data class ProviderFailure(
     val message: String,
     val httpStatus: Int? = null,
     val retryAfterMillis: Long? = null,
+    /** Rate limits this response's headers taught us (v1.5.1). */
+    val rateLimit: RateLimitSnapshot? = null,
 ) {
     val retryable: Boolean get() = kind == ProviderErrorKind.TRANSIENT
 }
@@ -112,8 +116,15 @@ class FakeChatAdapter(
 }
 
 object ErrorClassifier {
-    fun fromHttpStatus(status: Int, retryAfterHeader: String?): ProviderFailure {
-        val retryAfterMs = retryAfterHeader?.trim()?.toLongOrNull()?.times(1000)
+    fun fromHttpStatus(
+        status: Int,
+        retryAfterHeader: String?,
+        rateLimit: RateLimitSnapshot? = null,
+    ): ProviderFailure {
+        val retryAfterMs = rateLimit?.retryAfterMillis
+            ?: retryAfterHeader?.let {
+                RateLimitHeaders.parseRetryAfter(it, System.currentTimeMillis())
+            }
         return when (status) {
             401, 403 -> ProviderFailure(
                 ProviderErrorKind.AUTH,
@@ -125,7 +136,7 @@ object ErrorClassifier {
                 ProviderErrorKind.RATE_LIMITED,
                 "Rate limit or daily limit reached (HTTP 429). " +
                     "LETSDIVE will try another connected AI if you have one.",
-                status, retryAfterMs,
+                status, retryAfterMs, rateLimit,
             )
             400, 404, 422 -> ProviderFailure(
                 ProviderErrorKind.BAD_REQUEST,
@@ -135,7 +146,7 @@ object ErrorClassifier {
             in 500..599 -> ProviderFailure(
                 ProviderErrorKind.TRANSIENT,
                 "Provider server error (HTTP $status). Bounded retry only.",
-                status, retryAfterMs,
+                status, retryAfterMs, rateLimit,
             )
             else -> ProviderFailure(
                 ProviderErrorKind.BAD_REQUEST,

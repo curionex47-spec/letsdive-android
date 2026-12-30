@@ -10,6 +10,7 @@ import app.letsdive.core.provider.CustomProviderDef
 import app.letsdive.core.provider.ErrorClassifier
 import app.letsdive.core.provider.ProviderErrorKind
 import app.letsdive.core.provider.ProviderFailure
+import app.letsdive.core.provider.RateLimitHeaders
 import app.letsdive.core.provider.RetryPolicy
 import app.letsdive.core.provider.modelsUrl
 import java.io.IOException
@@ -194,6 +195,9 @@ class AnthropicCompatibleAdapter(
                 return ChatResult.Failure(
                     ErrorClassifier.fromHttpStatus(
                         status, connection.getHeaderField("Retry-After"),
+                        RateLimitHeaders.parse(
+                            connection.rateLimitHeaderMap(), clock(),
+                        ),
                     ),
                 )
             }
@@ -210,7 +214,18 @@ class AnthropicCompatibleAdapter(
                 )
                 String(bytes, Charsets.UTF_8)
             }
-            AnthropicJson.parseResponse(text, latency)
+            val parsed = AnthropicJson.parseResponse(text, latency)
+            if (parsed is ChatResult.Success) {
+                ChatResult.Success(
+                    parsed.response.copy(
+                        rateLimit = RateLimitHeaders.parse(
+                            connection.rateLimitHeaderMap(), clock(),
+                        ),
+                    ),
+                )
+            } else {
+                parsed
+            }
         } catch (e: IOException) {
             ChatResult.Failure(ErrorClassifier.fromIo(e.message))
         } catch (e: Exception) {

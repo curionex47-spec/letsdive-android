@@ -7,6 +7,7 @@ import app.letsdive.core.provider.ChatResult
 import app.letsdive.core.provider.ErrorClassifier
 import app.letsdive.core.provider.ProviderErrorKind
 import app.letsdive.core.provider.ProviderFailure
+import app.letsdive.core.provider.RateLimitHeaders
 import app.letsdive.core.provider.RetryPolicy
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -104,6 +105,9 @@ class OpenAiCompatibleAdapter(
                 return ChatResult.Failure(
                     ErrorClassifier.fromHttpStatus(
                         status, connection.getHeaderField("Retry-After"),
+                        RateLimitHeaders.parse(
+                            connection.rateLimitHeaderMap(), clock(),
+                        ),
                     ),
                 )
             }
@@ -120,7 +124,18 @@ class OpenAiCompatibleAdapter(
                 )
                 String(bytes, Charsets.UTF_8)
             }
-            ChatJson.parseResponse(text, latency)
+            val parsed = ChatJson.parseResponse(text, latency)
+            if (parsed is ChatResult.Success) {
+                ChatResult.Success(
+                    parsed.response.copy(
+                        rateLimit = RateLimitHeaders.parse(
+                            connection.rateLimitHeaderMap(), clock(),
+                        ),
+                    ),
+                )
+            } else {
+                parsed
+            }
         } catch (e: IOException) {
             ChatResult.Failure(ErrorClassifier.fromIo(e.message))
         } catch (e: Exception) {
@@ -179,3 +194,9 @@ object ChatAdapters {
             }
             .toMap()
 }
+
+/** Flatten response headers for rate-limit learning (names lowercased later). */
+internal fun HttpURLConnection.rateLimitHeaderMap(): Map<String, String> =
+    headerFields.entries
+        .filter { it.key != null }
+        .associate { it.key to (it.value.firstOrNull() ?: "") }

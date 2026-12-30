@@ -1,9 +1,16 @@
 # LETSDIVE Implementation Status
 
-## Current state — v1.5.0 (first stable release), 2026-12-30
+## Current state — v1.5.1, 2026-12-30
 
-- **Version:** 1.5.0 (versionCode 18), stable-signed (cert SHA-256
-  `c7e67f52…f8`); updates install in place over v1.4.2 vc17.
+- **Version:** 1.5.1 (versionCode 19), stable-signed (cert SHA-256
+  `c7e67f52…f8`); updates install in place over v1.5.0/v1.4.2.
+- **v1.5.1:** per-key RPM/RPD learning from provider rate-limit
+  headers on Test + every response (persisted, Room v11 additive),
+  per-provider sliding-window self-throttling before each model call,
+  and unlimited wait-and-resume rounds when all routes are
+  rate-limited/cooling/daily-exhausted (floor + jitter + recheck cap,
+  permanent errors never retried). Provider Center shows learned
+  limits. Device/live NOT RUN.
 - **What shipped since the history below:** Phase 13 grounding overhaul
   (wait-for-stable, merged window roots, vision coordinate grounding,
   human-like icon tap), voice replies and all modes removed (one silent

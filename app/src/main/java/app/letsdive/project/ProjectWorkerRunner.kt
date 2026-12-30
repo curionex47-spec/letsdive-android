@@ -138,7 +138,10 @@ object ProjectWorkerRunner {
 
         val provider = ProjectProvider { prompt ->
             val settings = settingsRepo.settings.first()
-            when (val result = providerService.chat(settings, prompt)) {
+            when (val result = providerService.chat(
+                settings, prompt,
+                isPaused = { pauseFlags[projectId] == true },
+            )) {
                 is ChatResult.Success -> ProviderOutcome.Text(
                     result.response.text,
                     result.response.actualModelId ?: settings.selectedModelId,

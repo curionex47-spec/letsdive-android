@@ -45,6 +45,11 @@ data class ProviderHealthEntity(
     val consecutiveFailures: Int,
     val cooldownUntilMillis: Long,
     val lastErrorKind: String?,
+    /** v1.5.1 learned limits (additive, nullable). */
+    val learnedRpm: Int? = null,
+    val learnedRpd: Int? = null,
+    val limitResetAtMillis: Long? = null,
+    val remainingRequests: Int? = null,
 )
 
 @Dao
@@ -106,6 +111,10 @@ class ProviderRepository(private val dao: ProviderDao) {
                 consecutiveFailures = health.consecutiveFailures,
                 cooldownUntilMillis = health.cooldownUntilMillis,
                 lastErrorKind = health.lastErrorKind,
+                learnedRpm = health.learnedRpm,
+                learnedRpd = health.learnedRpd,
+                limitResetAtMillis = health.limitResetAtMillis,
+                remainingRequests = health.remainingRequests,
             ),
         )
     }
@@ -119,6 +128,10 @@ fun ProviderHealthEntity.toDomain(): ProviderHealth = ProviderHealth(
     consecutiveFailures = consecutiveFailures,
     cooldownUntilMillis = cooldownUntilMillis,
     lastErrorKind = lastErrorKind,
+    learnedRpm = learnedRpm,
+    learnedRpd = learnedRpd,
+    limitResetAtMillis = limitResetAtMillis,
+    remainingRequests = remainingRequests,
 )
 
 /** v3 -> v4 (+ quota_ledger, provider_health). Additive only. */

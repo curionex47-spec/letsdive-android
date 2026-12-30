@@ -620,6 +620,7 @@ object AgentRunner {
                 listOf(ChatMessage("system", system), ChatMessage("user", user)),
                 sensitivity = DataSensitivity.PERSONAL,
                 localAskApprovedCloud = localAskApprovedCloud,
+                isPaused = { controls.pauseRequested },
             )) {
                 is ChatResult.Success -> ModelReply.Text(r.response.text)
                 is ChatResult.Failure -> ModelReply.Unavailable(
