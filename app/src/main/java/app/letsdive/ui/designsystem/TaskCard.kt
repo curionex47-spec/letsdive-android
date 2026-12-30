@@ -28,13 +28,16 @@ import app.letsdive.core.ui.taskReason
 import app.letsdive.domain.TaskItem
 import app.letsdive.domain.TaskStatus
 
-fun taskStatusColor(status: TaskStatus): Color = when (status) {
-    TaskStatus.RUNNING -> Color(0xFF34D399)
-    TaskStatus.COMPLETED -> Color(0xFF22C55E)
-    TaskStatus.BLOCKED, TaskStatus.FAILED -> Color(0xFFF87171)
-    TaskStatus.PAUSED -> Color(0xFFF59E0B)
-    TaskStatus.RECEIVED -> Color(0xFF818CF8)
-    TaskStatus.DRAFT, TaskStatus.CANCELLED -> Color(0xFF94A3B8)
+@Composable
+fun taskStatusColor(status: TaskStatus): Color {
+    val dark = LocalIsDark.current
+    return when (status) {
+        TaskStatus.RUNNING, TaskStatus.COMPLETED -> diveGreen(dark)
+        TaskStatus.BLOCKED, TaskStatus.FAILED -> diveRed(dark)
+        TaskStatus.PAUSED -> diveAmber(dark)
+        TaskStatus.RECEIVED -> diveIndigo(dark)
+        TaskStatus.DRAFT, TaskStatus.CANCELLED -> diveGrey(dark)
+    }
 }
 
 /**

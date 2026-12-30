@@ -97,7 +97,7 @@ class ProviderCatalogueTest {
         id: String,
         hasKey: Boolean = true,
         health: ProviderHealth? = null,
-        usage: RouteUsage = RouteUsage(0, localDailyCap = 20, reserveRequests = 2),
+        usage: RouteUsage = RouteUsage(0),
     ): ChainCandidate {
         val provider = ProviderRegistry.provider(id)!!
         return ChainCandidate(
@@ -122,7 +122,7 @@ class ProviderCatalogueTest {
         )
     }
 
-    @Test fun chainSkipsNoKeyAuthFailedCoolingAndExhausted() {
+    @Test fun chainSkipsNoKeyAuthFailedCoolingButNotHeavyUse() {
         val chain = FallbackChain.order(
             candidates = listOf(
                 candidate("gemini", hasKey = false),
@@ -138,14 +138,14 @@ class ProviderCatalogueTest {
                 ),
                 candidate(
                     "zai-glm",
-                    usage = RouteUsage(18, localDailyCap = 20, reserveRequests = 2),
+                    usage = RouteUsage(10_000),
                 ),
                 candidate("openrouter"),
             ),
             preferredProviderId = "gemini",
             nowMillis = now,
         )
-        assertEquals(listOf("openrouter"), chain.map { it.provider.providerId })
+        assertEquals(listOf("openrouter", "zai-glm"), chain.map { it.provider.providerId })
     }
 
     @Test fun chainExhaustionIsEmptyNotCrash() {
@@ -161,7 +161,7 @@ class ProviderCatalogueTest {
         val many = ProviderRegistry.CHAT_PROVIDERS.map {
             ChainCandidate(
                 it, it.defaultModel, hasKey = true,
-                usage = RouteUsage(0, localDailyCap = 20),
+                usage = RouteUsage(0),
                 testPassed = true, trialEnabled = true,
                 accountIdPresent = true,
             )
@@ -189,8 +189,18 @@ class ProviderCatalogueTest {
             ),
         )
         assertEquals(
-            "Switching to Gemini…",
-            FallbackChain.switchMessage(ProviderRegistry.GEMINI),
+            "Gemini limit reached, continuing with Groq",
+            FallbackChain.switchMessage(
+                ProviderRegistry.GROQ, fromName = "Gemini",
+                failure = ErrorClassifier.fromHttpStatus(429, null),
+            ),
+        )
+        assertEquals(
+            "Gemini unavailable, continuing with Groq",
+            FallbackChain.switchMessage(
+                ProviderRegistry.GROQ, fromName = "Gemini",
+                failure = ErrorClassifier.fromHttpStatus(503, null),
+            ),
         )
     }
 

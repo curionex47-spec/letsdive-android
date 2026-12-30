@@ -136,11 +136,6 @@ object FallbackChain {
         if ((c.health?.cooldownUntilMillis ?: 0L) > nowMillis) {
             return "cooling down after a rate limit"
         }
-        if (c.usage.exhausted(model.publishedFreeRpd) ||
-            (c.health?.learnedRpd?.let { c.usage.requestsToday >= it } == true)
-        ) {
-            return "daily limit reached"
-        }
         return null
     }
 
@@ -160,13 +155,25 @@ object FallbackChain {
         -> false
     }
 
-    fun switchMessage(next: ProviderProfile): String =
-        "Switching to ${next.displayName}…"
+    /**
+     * Plain bubble/Activity line for a mid-task switch: the task
+     * continues from the same step on the next model, no restart.
+     */
+    fun switchMessage(
+        next: ProviderProfile,
+        fromName: String? = null,
+        failure: ProviderFailure? = null,
+    ): String = when {
+        fromName == null -> "Continuing with ${next.displayName}"
+        failure?.kind == ProviderErrorKind.RATE_LIMITED ->
+            "$fromName limit reached, continuing with ${next.displayName}"
+        else -> "$fromName unavailable, continuing with ${next.displayName}"
+    }
 
     /**
      * v1.5.1 wait-and-resume: if this candidate is otherwise eligible
      * but blocked only by something time heals (429 cooldown, circuit
-     * rest, daily limit), the epoch millis it may work again. Null
+     * rest), the epoch millis it may work again. Null
      * when eligible now OR permanently ineligible (no key, missing
      * capability, privacy, verification, quarantine) — waiting never
      * bypasses those.
@@ -191,15 +198,6 @@ object FallbackChain {
             val restUntil = (c.health?.lastCheckMillis ?: nowMillis) +
                 CircuitBreaker.OPEN_MILLIS
             readyAt = maxOf(readyAt ?: 0L, restUntil)
-        }
-        val dailyExhausted = c.usage.exhausted(model.publishedFreeRpd) ||
-            (c.health?.learnedRpd?.let { c.usage.requestsToday >= it } == true)
-        if (dailyExhausted) {
-            val reset = c.health?.limitResetAtMillis
-                ?.takeIf { it > nowMillis }
-                ?: (QuotaMath.dayStartMillis(QuotaMath.epochDay(nowMillis)) +
-                    QuotaMath.DAY_MILLIS)
-            readyAt = maxOf(readyAt ?: 0L, reset)
         }
         return readyAt
     }

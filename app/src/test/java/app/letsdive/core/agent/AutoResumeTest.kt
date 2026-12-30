@@ -8,7 +8,7 @@ import org.junit.Test
 class AutoResumeTest {
 
     private val now = 10_000_000_000L
-    private val allGrants = ResumeGrants(true, true, true, true)
+    private val allGrants = ResumeGrants(true, true, true)
 
     private fun cp(status: String, ageMillis: Long = 60_000) = AgentCheckpoint(
         runId = "run-1", task = "Open Clock and show alarms", status = status,
@@ -64,15 +64,14 @@ class AutoResumeTest {
             cp("RUNNING"), now,
             ResumeGrants(
                 overlayGranted = false, accessibilityConnected = false,
-                providerKeyPresent = false, quotaAvailable = false,
+                providerKeyPresent = false,
             ),
         )
         assertTrue(decision is AutoResumeDecision.Defer)
         val missing = (decision as AutoResumeDecision.Defer).missing
-        assertEquals(4, missing.size)
+        assertEquals(3, missing.size)
         assertTrue(missing.any { it.contains("Accessibility") })
         assertTrue(missing.any { it.contains("API key") })
-        assertTrue(missing.any { it.contains("quota") })
     }
 
     @Test fun uncertainSubmissionInspectOnly() {

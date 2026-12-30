@@ -1,3 +1,38 @@
+## 1.6.0 (versionCode 20) — Faster, smarter, beautiful new look
+
+- **Black-gradient look** across app, pill and bubble; dark by default,
+  light still selectable.
+- **Model team**: enter any API key and LETSDIVE fetches its models,
+  auto-chooses the best reasoning + vision pair (tested before
+  switching) and syncs them on one task; a role that stops is
+  replaced mid-step from the same checkpoint.
+- **Deepgram voice section**: streaming listening with live words,
+  natural sentence-streamed spoken replies in Voice mode, barge-in,
+  plain usage counters; credit/network failure falls back to
+  on-device voice automatically. Quiet mode (default) is silent.
+- **Quiet/Voice toggle** in Settings and Provider Center, remembered.
+- **Speed**: deterministic Hinglish fast matching, screen-tree reuse,
+  millisecond latency budgets, per-step timings in Activity History.
+- Steering while working, needs-you state and ask-about-screen via
+  the pill composer.
+
+### Also in 1.6.0 — no app request limiter
+
+- **Removed the request limiter completely** (owner directive): the
+  Provider Center daily-limit card, slider and setting are gone, and
+  no LETSDIVE-side counting rests, skips or deprioritises a provider
+  any more — not the local daily cap/reserve, not published free
+  requests/day, not learned per-day numbers, not a quota budget.
+  A task uses as many requests as it needs.
+- Provider-imposed limits are unchanged and still respected:
+  per-key RPM auto-learn + sliding-window self-throttle, 429
+  cooldown/Retry-After, fallback switching, and unlimited
+  wait-and-resume when providers themselves rate-limit.
+- Learned per-day limits may still show as plain information in
+  Provider Center; they never gate routing. Zero-spend unchanged.
+- Legacy limiter settings in older installs are ignored on read;
+  updates install in place, data preserved.
+
 ## 1.5.1 (versionCode 19) — RPM self-throttling + unlimited reconnect
 
 - **Learns your key's real limit automatically.** On Test/connect and

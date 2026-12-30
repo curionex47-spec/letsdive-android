@@ -23,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,8 +32,12 @@ import androidx.compose.ui.unit.dp
 import app.letsdive.data.AppSettings
 import app.letsdive.data.ThemeChoice
 import app.letsdive.ui.automation.AutomationSettings
+import app.letsdive.ui.designsystem.DangerButton
 import app.letsdive.ui.designsystem.Entrance
 import app.letsdive.ui.designsystem.GlassButton
+import app.letsdive.ui.designsystem.LocalIsDark
+import app.letsdive.ui.designsystem.diveAmber
+import app.letsdive.ui.designsystem.diveGreen
 import app.letsdive.ui.designsystem.GlassCard
 import app.letsdive.ui.designsystem.GlassSectionTitle
 import app.letsdive.ui.designsystem.ScreenTitle
@@ -94,7 +97,11 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Text("›", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "›",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -115,7 +122,11 @@ fun SettingsScreen(
                                         .onSurfaceVariant,
                                 )
                             }
-                            Text("›", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "›",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -237,7 +248,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    StatusChip("On device", Color(0xFF34D399))
+                    StatusChip("On device", diveGreen(LocalIsDark.current))
                 }
                 Spacer(Modifier.height(10.dp))
                 BatteryGuidance()
@@ -261,15 +272,15 @@ fun SettingsScreen(
                     Text(it, style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(12.dp))
-                GlassButton("Delete all data…", onClick = { confirmWipe = true })
+                DangerButton("Delete all data…", onClick = { confirmWipe = true })
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                "LETSDIVE 1.5.0",
+                "LETSDIVE 1.6.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(110.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -333,6 +344,14 @@ private fun AgentSettingsSection(settings: AppSettings) {
             onCheckedChange = { scope.launch { repository.setCaptionEnabled(it) } },
         )
         SwitchRow(
+            title = "Voice replies",
+            detail = if (settings.voiceMode == "VOICE")
+                "Voice mode: replies are spoken aloud."
+            else "Quiet mode: silent text bubble only.",
+            checked = settings.voiceMode == "VOICE",
+            onCheckedChange = { scope.launch { repository.setVoiceReplyMode(it) } },
+        )
+        SwitchRow(
             title = "Restart interrupted work",
             detail = "If Android stops me mid-task, I pick it back up.",
             checked = settings.autoResumeEnabled,
@@ -377,7 +396,8 @@ private fun BatteryGuidance() {
         }
         StatusChip(
             if (exempt) "Good" else "Check",
-            if (exempt) Color(0xFF34D399) else Color(0xFFF59E0B),
+            if (exempt) diveGreen(LocalIsDark.current)
+            else diveAmber(LocalIsDark.current),
         )
     }
     if (!exempt) {

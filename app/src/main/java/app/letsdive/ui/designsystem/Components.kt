@@ -8,40 +8,51 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.letsdive.domain.TaskStatus
 
 /** Compact status pill: color + text, never color alone (§2.4). */
 @Composable
 fun StatusPill(status: TaskStatus, modifier: Modifier = Modifier) {
+    // Deep status hues read well on white but sink into black; dark theme
+    // uses brightened foregrounds on the same translucent tint.
+    val dark = LocalIsDark.current
+    val green = if (dark) Color(0xFF4ADE80) else DiveColors.Green
+    val red = if (dark) Color(0xFFF87171) else DiveColors.Red
+    val amber = if (dark) Color(0xFFFBBF24) else DiveColors.Amber
     val (bg, fg) = when (status) {
-        TaskStatus.COMPLETED -> DiveColors.Green.copy(alpha = 0.14f) to DiveColors.Green
-        TaskStatus.BLOCKED, TaskStatus.FAILED -> DiveColors.Red.copy(alpha = 0.12f) to DiveColors.Red
-        TaskStatus.RUNNING -> DiveColors.Green.copy(alpha = 0.14f) to DiveColors.Green
-        TaskStatus.PAUSED -> DiveColors.Amber.copy(alpha = 0.16f) to DiveColors.Amber
+        TaskStatus.COMPLETED -> green.copy(alpha = 0.16f) to green
+        TaskStatus.BLOCKED, TaskStatus.FAILED -> red.copy(alpha = 0.16f) to red
+        TaskStatus.RUNNING -> green.copy(alpha = 0.16f) to green
+        TaskStatus.PAUSED -> amber.copy(alpha = 0.18f) to amber
         TaskStatus.RECEIVED -> MaterialTheme.colorScheme.primaryContainer to
             MaterialTheme.colorScheme.onPrimaryContainer
         TaskStatus.DRAFT, TaskStatus.CANCELLED ->
             MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Surface(modifier = modifier, color = bg, shape = MaterialTheme.shapes.small) {
+    Surface(modifier = modifier, color = bg, shape = RoundedCornerShape(50)) {
         Text(
             text = status.label,
             style = MaterialTheme.typography.labelMedium,
             color = fg,
+            maxLines = 1,
             modifier = Modifier.padding(horizontal = DiveSpacing.sm, vertical = DiveSpacing.xs),
         )
     }
@@ -67,7 +78,8 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(vertical = DiveSpacing.xl),
+        modifier = modifier.fillMaxWidth()
+            .padding(horizontal = DiveSpacing.lg, vertical = DiveSpacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -77,16 +89,21 @@ fun EmptyState(
             contentDescription = null,
         )
         Spacer(Modifier.height(DiveSpacing.md))
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(DiveSpacing.xs))
         Text(
             body,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(DiveSpacing.lg))
-            Button(onClick = onAction) { Text(actionLabel) }
+            GradientButton(text = actionLabel, onClick = onAction)
         }
     }
 }
@@ -125,7 +142,7 @@ fun ErrorState(
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (onRetry != null) {
             Spacer(Modifier.height(DiveSpacing.md))
-            OutlinedButton(onClick = onRetry) { Text("Try again") }
+            GlassButton(text = "Try again", onClick = onRetry)
         }
     }
 }
@@ -134,8 +151,11 @@ fun ErrorState(
 @Composable
 fun StateRow(dotColor: Color, label: String, modifier: Modifier = Modifier, detail: String? = null) {
     Row(modifier = modifier.fillMaxWidth().padding(vertical = DiveSpacing.sm), verticalAlignment = Alignment.Top) {
-        Surface(color = dotColor, shape = MaterialTheme.shapes.extraSmall, modifier = Modifier.size(10.dp)) {}
-        Column(Modifier.padding(start = DiveSpacing.md)) {
+        Box(
+            Modifier.padding(top = 7.dp).size(10.dp).clip(CircleShape)
+                .background(dotColor),
+        )
+        Column(Modifier.weight(1f).padding(start = DiveSpacing.md)) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
             if (detail != null) {
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

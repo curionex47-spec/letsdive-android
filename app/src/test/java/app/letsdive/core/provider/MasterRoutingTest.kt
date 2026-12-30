@@ -15,7 +15,7 @@ class MasterRoutingTest {
         trial: Boolean = false,
         account: Boolean = true,
         health: ProviderHealth? = null,
-        usage: RouteUsage = RouteUsage(0, localDailyCap = 20, reserveRequests = 2),
+        usage: RouteUsage = RouteUsage(0),
     ): ChainCandidate {
         val p = ProviderRegistry.provider(id)!!
         return ChainCandidate(
@@ -61,13 +61,23 @@ class MasterRoutingTest {
         assertTrue(r.skipped.single().reason.contains("quarantined"))
     }
 
-    @Test fun groqQuotaToRequesty() {
+    @Test fun heavyUseDoesNotSkipGroq() {
+        // No app daily cap: heavy local counting never skips a route.
         val r = chain(
-            cand("groq", usage = RouteUsage(18, 20, 2)),
+            cand("groq", usage = RouteUsage(10_000)),
+            cand("requesty"),
+        )
+        assertEquals(listOf("groq", "requesty"), ids(r))
+        assertTrue(r.skipped.isEmpty())
+    }
+
+    @Test fun groqCoolingToRequesty() {
+        val r = chain(
+            cand("groq", health = ProviderHealth("groq", cooldownUntilMillis = now + 60_000)),
             cand("requesty"),
         )
         assertEquals(listOf("requesty"), ids(r))
-        assertTrue(r.skipped.single().reason.contains("daily limit"))
+        assertTrue(r.skipped.single().reason.contains("cooling down"))
     }
 
     @Test fun requestyToOpenRouter() {
@@ -78,20 +88,22 @@ class MasterRoutingTest {
         assertEquals(listOf("openrouter"), ids(r))
     }
 
-    @Test fun openRouterExhaustedToCloudflareCheckOrSkip() {
-        val exhausted = RouteUsage(18, 20, 2)
+    @Test fun openRouterHeavyUseStillLeadsCloudflareCheckOrSkip() {
+        val heavy = RouteUsage(10_000)
         val withAccount = chain(
-            cand("openrouter", usage = exhausted),
+            cand("openrouter", usage = heavy),
             cand("cloudflare-workers-ai", account = true),
         )
-        assertEquals(listOf("cloudflare-workers-ai"), ids(withAccount))
+        assertEquals(
+            listOf("openrouter", "cloudflare-workers-ai"), ids(withAccount),
+        )
 
         val noAccount = chain(
-            cand("openrouter", usage = exhausted),
+            cand("openrouter", usage = heavy),
             cand("cloudflare-workers-ai", account = false),
             cand("sambanova"),
         )
-        assertEquals(listOf("sambanova"), ids(noAccount))
+        assertEquals(listOf("openrouter", "sambanova"), ids(noAccount))
         assertTrue(
             noAccount.skipped.any {
                 it.providerId == "cloudflare-workers-ai" &&
@@ -239,6 +251,52 @@ class MasterRoutingTest {
         val next = Handoff.messagesFor(messages, "Gemini", "Groq")
         assertEquals(messages.size + 1, next.size)
         assertEquals(messages, next.drop(1))
+    }
+
+    @Test fun midTaskLimitSwitchContinuesSameStepWithFullState() {
+        // Gemini hits its limit mid-task (cooldown recorded): chain
+        // moves to Groq, and Groq receives the identical task state
+        // (checkpoint/journal/observation/criteria) plus a handoff
+        // note - same step continues, nothing restarts or is lost.
+        val messages = listOf(
+            ChatMessage(
+                "system",
+                "Task: book train. Checkpoint: step 4/7, search done. " +
+                    "Journal: opened app, typed route. Observation: " +
+                    "results list visible. Criteria: cheapest under 500.",
+            ),
+            ChatMessage(
+                "user", "Continue from step 4: tap the cheapest result.",
+                imageBase64 = "aGVsbG8=", imageMimeType = "image/jpeg",
+            ),
+        )
+        val r = chain(
+            cand(
+                "gemini",
+                health = ProviderHealth(
+                    "gemini", cooldownUntilMillis = now + 60_000,
+                ),
+                usage = RouteUsage(10_000),
+            ),
+            cand("groq"),
+        )
+        assertEquals(listOf("groq"), ids(r))
+        assertTrue(r.skipped.single().reason.contains("cooling down"))
+        val next = Handoff.messagesFor(messages, "Gemini", "Groq")
+        // Originals byte-identical, vision frame included.
+        assertEquals(messages, next.drop(1))
+        assertEquals("aGVsbG8=", next.last().imageBase64)
+        val note = next.first().content
+        assertTrue(note.contains("Continuing the same task"))
+        assertTrue(note.contains("step 4/7"))
+        assertTrue(note.contains("do NOT repeat", ignoreCase = true))
+        assertEquals(
+            "Gemini limit reached, continuing with Groq",
+            FallbackChain.switchMessage(
+                ProviderRegistry.GROQ, fromName = "Gemini",
+                failure = ErrorClassifier.fromHttpStatus(429, null),
+            ),
+        )
     }
 
     @Test fun healthMetricsPercentiles() {

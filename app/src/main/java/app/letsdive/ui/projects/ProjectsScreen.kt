@@ -3,11 +3,14 @@ package app.letsdive.ui.projects
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,10 +18,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,9 +42,14 @@ import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.ProjectRepository
 import app.letsdive.data.toAssignment
 import app.letsdive.project.ProjectWorkerRunner
+import app.letsdive.ui.designsystem.DangerButton
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.EmptyState
+import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
+import app.letsdive.ui.designsystem.GradientButton
+import app.letsdive.ui.designsystem.LocalIsDark
+import app.letsdive.ui.designsystem.glassFill
 import kotlinx.coroutines.launch
 
 /**
@@ -77,22 +82,27 @@ fun ProjectsScreen(modifier: Modifier = Modifier) {
         return
     }
 
-    LazyColumn(modifier = modifier.fillMaxSize().padding(horizontal = DiveSpacing.lg)) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize()
+            .padding(horizontal = DiveSpacing.screenMargin),
+    ) {
         item {
-            SectionTitle("Projects — autonomous worker")
+            SectionTitle("Autonomous worker")
             Text(
                 "Give an assignment once: intake, research plan, work package, " +
                     "free-provider execution, independent QA, bounded corrections " +
                     "and an evidence report. Every stage is checkpointed.",
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             message?.let {
                 Text(it, modifier = Modifier.padding(top = DiveSpacing.sm))
             }
-            Button(
+            GradientButton(
+                "New assignment",
                 onClick = { showCreate = true },
                 modifier = Modifier.padding(vertical = DiveSpacing.md),
-            ) { Text("New assignment") }
+            )
         }
         if (projects.isEmpty()) {
             item {
@@ -118,6 +128,7 @@ fun ProjectsScreen(modifier: Modifier = Modifier) {
                     Text(
                         a.goal.take(140),
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         "State: ${a.state.name}" +
@@ -126,6 +137,7 @@ fun ProjectsScreen(modifier: Modifier = Modifier) {
                             " · work package v${a.workPackageVersion}" +
                             " · corrections ${a.correctionsUsed}/2",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (a.blocker.isNotBlank()) {
                         Text(
@@ -179,7 +191,7 @@ private fun CreateAssignmentDialog(
         onDismissRequest = onDismiss,
         title = { Text("New assignment") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = title, onValueChange = { title = it },
                     label = { Text("Title") }, singleLine = true,
@@ -197,15 +209,12 @@ private fun CreateAssignmentDialog(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     minLines = 2,
                 )
-                OutlinedButton(
+                GlassButton(
+                    if (uris.isEmpty()) "Attach files (txt/md extracted)"
+                    else "${uris.size} file(s) attached — tap to change",
                     onClick = { picker.launch(arrayOf("*/*")) },
                     modifier = Modifier.padding(top = 8.dp),
-                ) {
-                    Text(
-                        if (uris.isEmpty()) "Attach files (txt/md extracted)"
-                        else "${uris.size} file(s) attached — tap to change",
-                    )
-                }
+                )
                 Text(
                     "Other types are inventoried as uninspected, never discarded. " +
                         "Extraction guard: 2 MB per file.",
@@ -214,7 +223,7 @@ private fun CreateAssignmentDialog(
             }
         },
         confirmButton = {
-            Button(
+            TextButton(
                 enabled = title.isNotBlank() && goal.isNotBlank(),
                 onClick = { onCreate(title.trim(), goal.trim(), contextText.trim(), uris) },
             ) { Text("Create & run") }
@@ -244,12 +253,20 @@ private fun ProjectDetail(
     val terminal = a.state == ProjectState.COMPLETED ||
         a.state == ProjectState.CANCELLED || a.state == ProjectState.FAILED
 
-    LazyColumn(modifier = modifier.fillMaxSize().padding(horizontal = DiveSpacing.lg)) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize()
+            .padding(horizontal = DiveSpacing.screenMargin),
+    ) {
         stickyHeader {
-            app.letsdive.ui.designsystem.BackChip(
-                label = "Projects", onBack = onBack,
-                modifier = Modifier.padding(vertical = 10.dp),
-            )
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(glassFill(LocalIsDark.current).copy(alpha = 0.98f))
+                    .padding(vertical = 10.dp),
+            ) {
+                app.letsdive.ui.designsystem.BackChip(
+                    label = "Projects", onBack = onBack,
+                )
+            }
         }
         item {
             Text(a.title, style = MaterialTheme.typography.headlineSmall)
@@ -274,35 +291,35 @@ private fun ProjectDetail(
                 verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
             ) {
                 if (!terminal && !isRunning) {
-                    Button(onClick = { ProjectWorkerRunner.run(context, a.id) }) {
-                        Text(
-                            when (a.state) {
-                                ProjectState.RECEIVED -> "Run worker"
-                                ProjectState.PAUSED, ProjectState.BLOCKED -> "Resume"
-                                else -> "Continue"
-                            },
-                        )
-                    }
+                    GradientButton(
+                        when (a.state) {
+                            ProjectState.RECEIVED -> "Run worker"
+                            ProjectState.PAUSED, ProjectState.BLOCKED -> "Resume"
+                            else -> "Continue"
+                        },
+                        onClick = { ProjectWorkerRunner.run(context, a.id) },
+                    )
                 }
                 if (isRunning) {
-                    OutlinedButton(
+                    GlassButton(
+                        "Pause after stage",
                         onClick = { ProjectWorkerRunner.requestPause(a.id) },
-                    ) { Text("Pause after stage", maxLines = 1, softWrap = false) }
+                    )
                 }
-                OutlinedButton(
+                GlassButton(
+                    "Run agent in apps",
                     onClick = {
                         AgentRunner.start(
                             context,
                             "Work on this project goal in apps if needed: ${a.goal}",
                         )
                     },
-                    modifier = Modifier.padding(start = DiveSpacing.sm),
-                ) { Text("Run agent in apps", maxLines = 1, softWrap = false) }
+                )
             }
             if (a.state == ProjectState.PAUSED && a.qa != null &&
                 a.qa!!.failed.isEmpty() && !a.manualQaApproved
             ) {
-                Button(onClick = {
+                GradientButton("Approve manual QA & finish", onClick = {
                     scope.launch {
                         val fresh = repo.load(a.id) ?: return@launch
                         fresh.manualQaApproved = true
@@ -310,7 +327,7 @@ private fun ProjectDetail(
                         repo.event(a.id, "Owner approved manual QA criteria.")
                         ProjectWorkerRunner.run(context, a.id)
                     }
-                }) { Text("Approve manual QA & finish") }
+                })
             }
         }
         item { SectionTitle("Attachments") }
@@ -360,10 +377,11 @@ private fun ProjectDetail(
                     Text("• ${c.text} [${c.check.name}]",
                         style = MaterialTheme.typography.bodyMedium)
                 }
-                OutlinedButton(
+                GlassButton(
+                    "Edit criteria (new version)",
                     onClick = { editingCriteria = true },
                     modifier = Modifier.padding(top = DiveSpacing.sm),
-                ) { Text("Edit criteria (new version)") }
+                )
             } ?: Text("Generated at intake.", style = MaterialTheme.typography.bodyMedium)
         }
         item {
@@ -383,16 +401,20 @@ private fun ProjectDetail(
         }
         item {
             SectionTitle("Result & report")
-            Row {
-                OutlinedButton(
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+            ) {
+                GlassButton(
+                    if (showResult) "Hide result" else "View result",
                     enabled = a.resultText.isNotBlank(),
                     onClick = { showResult = !showResult },
-                ) { Text(if (showResult) "Hide result" else "View result") }
-                OutlinedButton(
+                )
+                GlassButton(
+                    if (showReport) "Hide report" else "Evidence report",
                     enabled = a.reportMarkdown.isNotBlank(),
                     onClick = { showReport = !showReport },
-                    modifier = Modifier.padding(start = DiveSpacing.sm),
-                ) { Text(if (showReport) "Hide report" else "Evidence report") }
+                )
             }
             if (a.resultText.isBlank()) {
                 Text(
@@ -411,10 +433,11 @@ private fun ProjectDetail(
                 modifier = Modifier.padding(bottom = 4.dp))
         }
         item {
-            OutlinedButton(
+            DangerButton(
+                "Delete project",
                 onClick = { confirmDelete = true },
                 modifier = Modifier.padding(vertical = DiveSpacing.lg),
-            ) { Text("Delete project") }
+            )
         }
     }
 
@@ -442,10 +465,12 @@ private fun ProjectDetail(
                 )
             },
             confirmButton = {
-                Button(onClick = {
+                TextButton(onClick = {
                     confirmDelete = false
                     scope.launch { repo.delete(a.id); onBack() }
-                }) { Text("Delete") }
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
@@ -469,7 +494,7 @@ private fun EditCriteriaDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit criteria — new version") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "One criterion per line. Existing automated checks are kept " +
                         "by position; new lines become manual checks. History is " +
@@ -489,7 +514,7 @@ private fun EditCriteriaDialog(
             }
         },
         confirmButton = {
-            Button(
+            TextButton(
                 enabled = note.isNotBlank() && lines.isNotBlank(),
                 onClick = {
                     val edited = lines.lines().map { it.trim() }

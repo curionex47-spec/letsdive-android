@@ -2,31 +2,31 @@
   <rect width="1280" height="560" fill="#0C2B33"/>
   <text x="64" y="72" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="38" font-weight="700" fill="#F7F5F0">How LETSDIVE works</text>
   <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="21">
-    <g><rect x="64" y="120" width="250" height="110" rx="20" fill="#123B4A" stroke="#35B6C2" stroke-width="2"/>
+    <g><rect x="64" y="120" width="250" height="110" rx="20" fill="#123B4A" stroke="#2DD4BF" stroke-width="2"/>
       <text x="88" y="166" fill="#F7F5F0" font-weight="700">You</text>
       <text x="88" y="198" fill="#BFE6EA">voice or text command</text></g>
-    <g><rect x="394" y="120" width="250" height="110" rx="20" fill="#123B4A" stroke="#35B6C2" stroke-width="2"/>
+    <g><rect x="394" y="120" width="250" height="110" rx="20" fill="#123B4A" stroke="#2DD4BF" stroke-width="2"/>
       <text x="418" y="166" fill="#F7F5F0" font-weight="700">Planner</text>
       <text x="418" y="198" fill="#BFE6EA">intent · skills · todo DAG</text></g>
-    <g><rect x="724" y="120" width="250" height="110" rx="20" fill="#123B4A" stroke="#35B6C2" stroke-width="2"/>
+    <g><rect x="724" y="120" width="250" height="110" rx="20" fill="#123B4A" stroke="#2DD4BF" stroke-width="2"/>
       <text x="748" y="166" fill="#F7F5F0" font-weight="700">Provider chain</text>
       <text x="748" y="198" fill="#BFE6EA">your free keys, failover</text></g>
-    <g><rect x="394" y="320" width="250" height="110" rx="20" fill="#123B4A" stroke="#35B6C2" stroke-width="2"/>
+    <g><rect x="394" y="320" width="250" height="110" rx="20" fill="#123B4A" stroke="#2DD4BF" stroke-width="2"/>
       <text x="418" y="366" fill="#F7F5F0" font-weight="700">Perception</text>
       <text x="418" y="398" fill="#BFE6EA">accessibility tree + vision</text></g>
-    <g><rect x="724" y="320" width="250" height="110" rx="20" fill="#123B4A" stroke="#35B6C2" stroke-width="2"/>
+    <g><rect x="724" y="320" width="250" height="110" rx="20" fill="#123B4A" stroke="#2DD4BF" stroke-width="2"/>
       <text x="748" y="366" fill="#F7F5F0" font-weight="700">Action + verify</text>
       <text x="748" y="398" fill="#BFE6EA">cursor tap, re-observe</text></g>
-    <g><rect x="64" y="320" width="250" height="110" rx="20" fill="#123B4A" stroke="#35B6C2" stroke-width="2"/>
+    <g><rect x="64" y="320" width="250" height="110" rx="20" fill="#123B4A" stroke="#2DD4BF" stroke-width="2"/>
       <text x="88" y="366" fill="#F7F5F0" font-weight="700">Memory</text>
       <text x="88" y="398" fill="#BFE6EA">checkpoints · history</text></g>
   </g>
-  <g stroke="#35B6C2" stroke-width="4" fill="none" stroke-linecap="round">
+  <g stroke="#2DD4BF" stroke-width="4" fill="none" stroke-linecap="round">
     <path d="M314 175 L386 175"/><path d="M644 175 L716 175"/>
     <path d="M849 230 L849 312"/><path d="M716 375 L652 375"/>
     <path d="M394 375 L322 375"/><path d="M519 312 L519 238"/>
   </g>
-  <g fill="#35B6C2">
+  <g fill="#2DD4BF">
     <circle cx="386" cy="175" r="7"/><circle cx="716" cy="175" r="7"/>
     <circle cx="849" cy="312" r="7"/><circle cx="652" cy="375" r="7"/>
     <circle cx="322" cy="375" r="7"/><circle cx="519" cy="238" r="7"/>

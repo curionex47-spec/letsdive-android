@@ -7,6 +7,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,8 +61,20 @@ class MainActivity : ComponentActivity() {
             val tasks by taskRepository.observeTasks()
                 .collectAsState(initial = null)
 
+            // Status-bar icons must match the app theme, not the system
+            // theme: Dark app on a light system (or vice versa) otherwise
+            // renders invisible icons on the black/white gradient.
+            val effectiveDark = when (settings?.themeChoice) {
+                app.letsdive.data.ThemeChoice.LIGHT -> false
+                app.letsdive.data.ThemeChoice.SYSTEM -> isSystemInDarkTheme()
+                else -> true
+            }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .isAppearanceLightStatusBars = !effectiveDark
+            }
             LetsdiveTheme(
-                themeChoice = settings?.themeChoice ?: app.letsdive.data.ThemeChoice.SYSTEM,
+                themeChoice = settings?.themeChoice ?: app.letsdive.data.ThemeChoice.DARK,
                 reducedMotion = settings?.reducedMotion ?: false,
             ) {
                 AppShell(

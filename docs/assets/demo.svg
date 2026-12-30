@@ -7,7 +7,7 @@
   <rect width="640" height="560" fill="#0C2B33"/>
   <!-- Phone -->
   <g transform="translate(200,30)">
-    <rect width="240" height="500" rx="40" fill="#0A2229" stroke="#35B6C2" stroke-width="3"/>
+    <rect width="240" height="500" rx="40" fill="#0A2229" stroke="#2DD4BF" stroke-width="3"/>
     <rect x="16" y="16" width="208" height="468" rx="30" fill="url(#aurora)"/>
     <!-- Search bar -->
     <rect x="36" y="48" width="168" height="44" rx="22" fill="#F7F5F0" opacity="0.94"/>
@@ -24,7 +24,7 @@
       <circle cx="66" cy="314" r="14"/><rect x="92" y="302" width="92" height="10" rx="5"/><rect x="92" y="320" width="64" height="8" rx="4" opacity="0.6"/>
     </g>
     <!-- Ripple on first result -->
-    <circle cx="120" cy="154" r="10" fill="none" stroke="#35B6C2" stroke-width="4">
+    <circle cx="120" cy="154" r="10" fill="none" stroke="#2DD4BF" stroke-width="4">
       <animate attributeName="r" values="8;34;8" dur="3.2s" repeatCount="indefinite"/>
       <animate attributeName="opacity" values="0.95;0.15;0.95" dur="3.2s" repeatCount="indefinite"/>
     </circle>
@@ -43,7 +43,7 @@
     </g>
     <!-- Pill -->
     <rect x="36" y="424" width="168" height="44" rx="22" fill="#0C2B33" opacity="0.9"/>
-    <circle cx="60" cy="446" r="6" fill="#35B6C2">
+    <circle cx="60" cy="446" r="6" fill="#2DD4BF">
       <animate attributeName="opacity" values="1;0.35;1" dur="1.6s" repeatCount="indefinite"/>
     </circle>
     <text x="78" y="452" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#F7F5F0">Listening · Stop</text>

@@ -1,7 +1,7 @@
 package app.letsdive.ui.automation
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,10 +41,13 @@ import app.letsdive.core.automation.Selector
 import app.letsdive.core.risk.ActionKind
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.RoomJournalStore
-import app.letsdive.ui.designsystem.DiveColors
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
+import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.StateRow
+import app.letsdive.ui.designsystem.diveAmber
+import app.letsdive.ui.designsystem.diveGreen
+import app.letsdive.ui.designsystem.diveRed
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -166,13 +169,24 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    Box(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        app.letsdive.ui.designsystem.BackChip(label = "Back", onBack = onBack)
+        Text(
+            "Check it works",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.weight(1f).padding(start = 14.dp),
+        )
+    }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg)
-            .padding(top = 72.dp),
+            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.sm),
     ) {
-        Text("Check it works", style = MaterialTheme.typography.headlineSmall)
         Text(
             "LETSDIVE automates only this screen: tap, type, and a medium-risk " +
                 "step that must ask for confirmation first. Each result is " +
@@ -183,7 +197,8 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(vertical = DiveSpacing.sm),
         )
         StateRow(
-            dotColor = if (connected) DiveColors.Green else DiveColors.Amber,
+            dotColor = if (connected) diveGreen(LocalIsDark.current)
+            else diveAmber(LocalIsDark.current),
             label = when {
                 connected -> "Accessibility service connected"
                 enabledInSettings -> "Enabled in Android — waiting for connection"
@@ -249,10 +264,10 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         reports.forEachIndexed { index, report ->
             StateRow(
                 dotColor = when (report.outcome) {
-                    ActionOutcome.COMPLETED -> DiveColors.Green
+                    ActionOutcome.COMPLETED -> diveGreen(LocalIsDark.current)
                     ActionOutcome.UNCERTAIN,
-                    ActionOutcome.INSPECT_FIRST -> DiveColors.Amber
-                    else -> DiveColors.Red
+                    ActionOutcome.INSPECT_FIRST -> diveAmber(LocalIsDark.current)
+                    else -> diveRed(LocalIsDark.current)
                 },
                 label = "Step ${index + 1}: ${report.outcome.name} (${report.risk.name} risk)",
                 detail = "${report.detail}\nVerification: ${report.verification}",
@@ -296,10 +311,5 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             },
         )
     }
-    app.letsdive.ui.designsystem.BackChip(
-        label = "Back", onBack = onBack,
-        modifier = Modifier.align(androidx.compose.ui.Alignment.TopStart)
-            .padding(16.dp),
-    )
     }
 }

@@ -36,10 +36,6 @@ data class Route(
     val trialExpiresAtMillis: Long? = null,
     /** Whether remaining trial/free balance can be confirmed right now. */
     val balanceConfirmed: Boolean = false,
-    /** Requests already used in the current free-quota window. */
-    val quotaUsed: Int = 0,
-    /** Verified free-quota ceiling for the window; null = not reliably known. */
-    val quotaLimit: Int? = null,
 )
 
 sealed interface Decision {
@@ -53,8 +49,6 @@ enum class BlockReason {
     TRIAL_EXPIRED,
     TRIAL_BALANCE_UNCONFIRMED,
     ROUTE_UNAVAILABLE,
-    QUOTA_EXHAUSTED,
-    QUOTA_UNKNOWN,
 }
 
 object ZeroSpendFirewall {
@@ -63,7 +57,7 @@ object ZeroSpendFirewall {
      * Decide whether [route] may be used at [nowMillis].
      *
      * When [zeroSpendEnabled] is true (the default, spec §8.3) only a
-     * verified-free route with known, unexhausted quota — or an unexpired
+     * verified-free route — or an unexpired
      * trial with a confirmed balance — is allowed. There is no paid
      * fallback, no auto-upgrade and no auto-top-up anywhere in this logic.
      *
@@ -105,23 +99,8 @@ object ZeroSpendFirewall {
             PricingState.VERIFIED_FREE -> Unit
         }
 
-        // Quota guard applies to free/trial routes in both modes: crossing a
-        // free ceiling is exactly how an unexpected charge happens.
-        if (route.pricingState == PricingState.VERIFIED_FREE ||
-            route.pricingState == PricingState.TRIAL
-        ) {
-            val limit = route.quotaLimit ?: return Decision.Block(
-                BlockReason.QUOTA_UNKNOWN,
-                "The free-quota limit for ${route.providerId}/${route.modelId} is not " +
-                    "reliably known, so usage cannot be kept inside it.",
-            )
-            if (route.quotaUsed >= limit) return Decision.Block(
-                BlockReason.QUOTA_EXHAUSTED,
-                "Free quota for ${route.providerId}/${route.modelId} is exhausted " +
-                    "(${route.quotaUsed}/$limit). The task pauses; it does not " +
-                    "fall back to a paid route.",
-            )
-        }
+        // No app-imposed request cap (v1.6.0): provider limits are
+        // handled by throttle/cooldown/fallback, not local counting.
         return Decision.Allow
     }
 }

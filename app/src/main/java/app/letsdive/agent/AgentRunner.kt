@@ -446,9 +446,16 @@ object AgentRunner {
                 lastExecuteMillis = result.steps.lastOrNull { it.executeMillis > 0 }
                     ?.executeMillis ?: 0,
             )
-            // Phase 13: final reply is bubble text only (the loop
-            // already captioned the summary). No voice reply.
-            if (result.finalState == AgentState.STOPPED) captionHook?.invoke(null)
+            // v1.6: bubble always; spoken only in Voice mode
+            // (Quiet default stays silent). Deepgram preferred,
+            // on-device fallback inside VoiceSpeaker.
+            if (result.finalState == AgentState.STOPPED) {
+                captionHook?.invoke(null)
+                app.letsdive.voice.VoiceSpeaker.stop()
+            } else if (result.summary.isNotBlank()) {
+                app.letsdive.voice.VoiceSpeaker
+                    .speakIfVoiceMode(appContext, result.summary)
+            }
             updateTaskRecord(
                 appContext,
                 when (result.finalState) {

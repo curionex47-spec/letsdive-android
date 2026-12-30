@@ -2,7 +2,6 @@ package app.letsdive.ui.tasks
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,11 +18,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +48,6 @@ import app.letsdive.ui.designsystem.GradientButton
 import app.letsdive.ui.designsystem.LoadingState
 import app.letsdive.ui.designsystem.ScreenTitle
 import app.letsdive.ui.designsystem.StatusChip
-import app.letsdive.ui.designsystem.TaskCard
 import app.letsdive.ui.designsystem.taskStatusColor
 
 private enum class TaskFilter(val label: String) {
@@ -93,8 +88,9 @@ fun TasksScreen(
                     .semantics { contentDescription = "Search tasks" },
                 placeholder = { Text("Search tasks") },
                 singleLine = true,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color.Transparent,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
                     unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -195,6 +191,7 @@ fun TaskDetailScreen(
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         app.letsdive.ui.designsystem.BackChip(label = "Tasks", onBack = onBack)
+        Spacer(Modifier.height(14.dp))
         when {
             loadFailed -> ErrorState(
                 title = "Couldn't load this task",

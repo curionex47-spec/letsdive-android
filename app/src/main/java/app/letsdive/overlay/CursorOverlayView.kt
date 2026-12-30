@@ -57,9 +57,9 @@ class CursorOverlayView(context: Context) : View(context) {
     private val measure = PathMeasure()
     private val segmentPath = Path()
     private val rect = RectF()
-    private val teal = Color.rgb(0x0E, 0x7C, 0x86)
-    private val tealBright = Color.rgb(0x35, 0xB6, 0xC2)
-    private val ink = Color.rgb(0x10, 0x22, 0x2B)
+    private val teal = Color.rgb(0x14, 0xB8, 0xA6)
+    private val tealBright = Color.rgb(0x2D, 0xD4, 0xBF)
+    private val ink = Color.rgb(0x0B, 0x0C, 0x0F)
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -90,17 +90,17 @@ class CursorOverlayView(context: Context) : View(context) {
     }
     private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(235, 0x10, 0x22, 0x2B)
+        color = Color.argb(235, 0x16, 0x18, 0x1E) // charcoal glass chip
     }
     private val chipText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.WHITE
-        textSize = 13f * density
+        textSize = 13f * resources.displayMetrics.scaledDensity
     }
     private val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = ink
-        textSize = 11f * density
+        textSize = 11f * resources.displayMetrics.scaledDensity
         isFakeBoldText = true
     }
 
@@ -314,9 +314,15 @@ class CursorOverlayView(context: Context) : View(context) {
                 canvas.drawArc(rect, -90f, 360f * actionT, false, strokePaint)
             }
             CursorPrimitive.TARGET_HIGHLIGHT -> {
-                val w = unit * 0.52f
+                val w = min(unit * 0.52f, width - 16f * density)
                 val h = 64f * density
-                rect.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                val left = (cx - w / 2).coerceIn(
+                    8f * density, (width - w - 8f * density).coerceAtLeast(8f * density),
+                )
+                val top = (cy - h / 2).coerceIn(
+                    8f * density, (height - h - 8f * density).coerceAtLeast(8f * density),
+                )
+                rect.set(left, top, left + w, top + h)
                 path.reset()
                 path.addRoundRect(rect, 14f * density, 14f * density, Path.Direction.CW)
                 drawPathFraction(
@@ -343,11 +349,13 @@ class CursorOverlayView(context: Context) : View(context) {
     private fun drawDemoTag(canvas: Canvas, cursorPos: Pt, alpha: Int) {
         val tag = "DEMO"
         val tw = tagPaint.measureText(tag)
-        rect.set(
-            cursorPos.x + 16f * density, cursorPos.y - 30f * density,
-            cursorPos.x + 16f * density + tw + 12f * density,
-            cursorPos.y - 8f * density,
-        )
+        val tagW = tw + 12f * density
+        val tagH = 22f * density
+        val left = (cursorPos.x + 16f * density)
+            .coerceIn(4f * density, (width - tagW - 4f * density).coerceAtLeast(4f * density))
+        val top = (cursorPos.y - 30f * density)
+            .coerceIn(4f * density, (height - tagH - 4f * density).coerceAtLeast(4f * density))
+        rect.set(left, top, left + tagW, top + tagH)
         fillPaint.alpha = (alpha * 0.92f).toInt()
         fillPaint.color = Color.WHITE
         canvas.drawRoundRect(rect, 8f * density, 8f * density, fillPaint)
@@ -399,13 +407,21 @@ class CursorOverlayView(context: Context) : View(context) {
         val chipT = ((actionT - 0.55f) / 0.3f).coerceIn(0f, 1f)
         if (chipT > 0f) {
             val settle = Easing.easeOutCubic(chipT)
-            val text = label ?: "here"
+            var text = label ?: "here"
+            val maxChipW = width - 16f * density
+            while (text.length > 4 &&
+                chipText.measureText(text + "…") + 24f * density > maxChipW
+            ) {
+                text = text.dropLast(2).trimEnd() + "…"
+            }
             val chipW = chipText.measureText(text) + 24f * density
             val chipH = 30f * density
             val left = (startX - chipW / 2)
                 .coerceIn(8f * density, (width - chipW - 8f * density).coerceAtLeast(8f * density))
-            val top = startY + 10f * density + (1f - settle) * 8f * density
+            val top = (startY + 10f * density + (1f - settle) * 8f * density)
+                .coerceIn(8f * density, (height - chipH - 8f * density).coerceAtLeast(8f * density))
             rect.set(left, top, left + chipW, top + chipH)
+            chipPaint.color = Color.argb(235, 0x16, 0x18, 0x1E)
             chipPaint.alpha = (alpha * settle).toInt()
             canvas.drawRoundRect(rect, chipH / 2, chipH / 2, chipPaint)
             chipText.alpha = (alpha * settle).toInt()
@@ -466,25 +482,44 @@ class CursorOverlayView(context: Context) : View(context) {
         val text = caption.text ?: return
         val anchor = bubbleAnchor ?: Pt(width * 0.72f, height * 0.30f)
         val maxTextW = min(width * 0.62f, 280f * density)
-        // Word-wrap to at most 3 lines.
+        // Word-wrap to at most 3 lines. Handles newlines and single
+        // words wider than the bubble; the ellipsis appears only when
+        // text was actually dropped (an exact 3-line fit kept its tail).
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val lines = mutableListOf<String>()
         var line = ""
-        for (word in text.split(" ")) {
+        var truncated = false
+        for ((index, rawWord) in words.withIndex()) {
+            var word = rawWord
+            while (word.length > 4 && chipText.measureText(word) > maxTextW) {
+                word = word.dropLast(2)
+                truncated = true
+            }
+            if (word != rawWord) word = word.trimEnd() + "…"
             val candidate = if (line.isEmpty()) word else "$line $word"
-            if (chipText.measureText(candidate) <= maxTextW || line.isEmpty()) {
-                line = candidate
-            } else {
-                lines += line; line = word
-                if (lines.size == 3) break
+            when {
+                chipText.measureText(candidate) <= maxTextW -> line = candidate
+                lines.size < 2 -> {
+                    lines += line; line = word
+                }
+                else -> {
+                    if (line.isNotEmpty()) lines += line
+                    truncated = true
+                    break
+                }
+            }
+            if (index == words.lastIndex && line.isNotEmpty()) {
+                lines += line; line = ""
             }
         }
-        if (lines.size < 3 && line.isNotEmpty()) lines += line
-        if (lines.size == 3) {
-            var last = lines[2]
-            while (chipText.measureText("$last…") > maxTextW && last.length > 4) {
+        if (truncated && lines.isNotEmpty()) {
+            var last = lines.last().removeSuffix("…")
+            while (last.length > 4 &&
+                chipText.measureText("$last…") > maxTextW
+            ) {
                 last = last.dropLast(2)
             }
-            lines[2] = last.trimEnd() + "…"
+            lines[lines.lastIndex] = last.trimEnd() + "…"
         }
         val textW = lines.maxOfOrNull { chipText.measureText(it) } ?: 0f
         val padX = 14f * density
@@ -514,12 +549,12 @@ class CursorOverlayView(context: Context) : View(context) {
         path.lineTo(anchor.x, anchor.y)
         path.lineTo(tailBaseX + 7f * density, tailBaseY)
         path.close()
-        chipPaint.color = Color.argb(242, 0x10, 0x14, 0x33)
+        chipPaint.color = Color.argb(242, 0x10, 0x12, 0x16) // near-black bubble
         chipPaint.alpha = (242 * fade).toInt()
         canvas.drawPath(path, chipPaint)
         canvas.drawRoundRect(rect, radius, radius, chipPaint)
-        strokePaint.color = Color.rgb(0x93, 0x33, 0xEA)
-        strokePaint.alpha = (200 * fade).toInt()
+        strokePaint.color = Color.rgb(0x8B, 0x5C, 0xF6) // restrained violet edge
+        strokePaint.alpha = (160 * fade).toInt()
         strokePaint.strokeWidth = 1.2f * density
         canvas.drawRoundRect(rect, radius, radius, strokePaint)
         strokePaint.color = tealBright

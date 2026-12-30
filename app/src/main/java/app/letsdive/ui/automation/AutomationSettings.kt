@@ -5,14 +5,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,10 +37,14 @@ import app.letsdive.data.ActionJournalRepository
 import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.overlay.OverlayPermission
-import app.letsdive.ui.designsystem.DiveColors
 import app.letsdive.ui.designsystem.DiveSpacing
+import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
+import app.letsdive.ui.designsystem.GradientButton
+import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.StateRow
+import app.letsdive.ui.designsystem.diveAmber
+import app.letsdive.ui.designsystem.diveGreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,7 +104,11 @@ fun AutomationSettings(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     StateRow(
-        dotColor = if (accessibilityEnabled && connected) DiveColors.Green else DiveColors.Amber,
+        dotColor = if (accessibilityEnabled && connected) {
+            diveGreen(LocalIsDark.current)
+        } else {
+            diveAmber(LocalIsDark.current)
+        },
         label = when {
             accessibilityEnabled && connected -> "Controlling other apps — on"
             accessibilityEnabled -> "Allowed in Android — connecting…"
@@ -110,35 +118,40 @@ fun AutomationSettings(
             "Password fields are never read or touched. Try the check below first.",
     )
     StateRow(
-        dotColor = if (overlayGranted) DiveColors.Green else DiveColors.Amber,
+        dotColor = if (overlayGranted) diveGreen(LocalIsDark.current)
+        else diveAmber(LocalIsDark.current),
         label = if (overlayGranted) "Showing over other apps — allowed"
         else "Showing over other apps — not allowed",
         detail = "Control pill and cursor over other apps.",
     )
     StateRow(
-        dotColor = if (notificationsGranted) DiveColors.Green else DiveColors.Amber,
+        dotColor = if (notificationsGranted) diveGreen(LocalIsDark.current)
+        else diveAmber(LocalIsDark.current),
         label = if (notificationsGranted) "Notifications — allowed"
         else "Notifications — not allowed",
         detail = "Pause/stop notification while the pill runs.",
     )
 
     if (!accessibilityEnabled) {
-        Button(
+        GradientButton(
+            "Enable in Android Settings",
             onClick = { showEducation = true },
             modifier = Modifier.fillMaxWidth().padding(top = DiveSpacing.sm),
-        ) { Text("Enable in Android Settings") }
+        )
     } else {
-        OutlinedButton(
+        GlassButton(
+            "Manage in Android Settings",
             onClick = { showEducation = true },
             modifier = Modifier.fillMaxWidth().padding(top = DiveSpacing.sm),
-        ) { Text("Manage in Android Settings") }
+        )
     }
 
     SectionTitle("Checks")
-    Button(
+    GradientButton(
+        "Check it works",
         onClick = onOpenSelfTest,
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Check it works") }
+    )
     Text(
         "A safe practice run on this app's own screen: I tap a button, " +
             "type in a box, and check it worked. No other app is touched.",
@@ -147,17 +160,19 @@ fun AutomationSettings(
         modifier = Modifier.padding(vertical = DiveSpacing.sm),
     )
     Row(Modifier.fillMaxWidth()) {
-        OutlinedButton(
+        GlassButton(
+            if (showInspect) "Hide check" else "See screen",
             onClick = {
                 AccessibilityBridge.snapshotNow()
                 showInspect = !showInspect
             },
             modifier = Modifier.weight(1f).padding(end = DiveSpacing.sm),
-        ) { Text(if (showInspect) "Hide screen check" else "See current screen") }
-        OutlinedButton(
+        )
+        GlassButton(
+            if (showJournal) "Hide journal" else "What I did",
             onClick = { showJournal = !showJournal },
             modifier = Modifier.weight(1f),
-        ) { Text(if (showJournal) "Hide what I did" else "What I did") }
+        )
     }
 
     if (showInspect) {
@@ -193,7 +208,8 @@ fun AutomationSettings(
             title = { Text("Controlling other apps") },
             text = {
                 Text(
-                    "Android will show LETSDIVE in Accessibility settings. " +
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    text = "Android will show LETSDIVE in Accessibility settings. " +
                         "Only you can turn it on or off there.\n\n" +
                         "What it enables: reading the labels, text, controls " +
                         "and layout of the app in front of you, and performing " +

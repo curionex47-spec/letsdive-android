@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
  * here: app launch, AccessibilityService connected, overlay FGS start,
  * BOOT_COMPLETED / MY_PACKAGE_REPLACED, and an inexact AlarmManager
  * watchdog. Only RUNNING-interrupted checkpoints resume; owner pause/stop
- * never does ([AutoResumePolicy]). Missing grants/key/quota defer with an
+ * never does ([AutoResumePolicy]). Missing grants/key defer with an
  * exact notification; stale tasks are marked and notified, never dropped
  * silently. Force-stop blocks all of this until manual launch (Android
  * rule) — the launch trigger then fires immediately.
@@ -90,18 +90,11 @@ object AutoResumeManager {
         }
 
         if (AgentRunner.isRunning) return
-        val quotaAvailable = runCatching {
-            val used = ProviderRepository(db.providerDao())
-                .requestsToday(settings.selectedProviderId, System.currentTimeMillis())
-            used < (settings.providerDailyCap - settings.providerReserveRequests)
-                .coerceAtLeast(1)
-        }.getOrDefault(false)
         val grants = ResumeGrants(
             overlayGranted = OverlayPermission.canDraw(context),
             accessibilityConnected = AccessibilityBridge.connected.value,
             providerKeyPresent = SecureKeyStore(context)
                 .hasKey(settings.selectedProviderId),
-            quotaAvailable = quotaAvailable,
         )
         // Uncertain external submission in history: inspect-only resume.
         val uncertain = checkpoint?.history?.any {

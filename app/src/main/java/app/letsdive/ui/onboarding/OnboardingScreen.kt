@@ -15,10 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,9 +41,12 @@ import app.letsdive.core.onboarding.OnboardingPermission
 import app.letsdive.core.onboarding.OnboardingProgress
 import app.letsdive.overlay.OverlayPermission
 import app.letsdive.ui.designsystem.BrandMark
-import app.letsdive.ui.designsystem.DiveColors
 import app.letsdive.ui.designsystem.DiveSpacing
+import app.letsdive.ui.designsystem.GlassButton
+import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.StateRow
+import app.letsdive.ui.designsystem.diveAmber
+import app.letsdive.ui.designsystem.diveGreen
 
 /**
  * Premium first-launch flow (owner device feedback). Shown once: the gate
@@ -173,7 +174,7 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
 
             Spacer(Modifier.height(DiveSpacing.md))
             StateRow(
-                DiveColors.Teal, "You're always in control",
+                MaterialTheme.colorScheme.primary, "You're always in control",
                 detail = "Sending, posting, paying or deleting always waits for your review.",
             )
 
@@ -221,11 +222,14 @@ private fun PermissionCard(
                         null -> "Per session"
                     },
                     style = MaterialTheme.typography.labelMedium,
+                    // Deep green/amber sank into the dark card (~3.3:1).
                     color = when (granted) {
-                        true -> DiveColors.Green
-                        false -> DiveColors.Amber
+                        true -> diveGreen(LocalIsDark.current)
+                        false -> diveAmber(LocalIsDark.current)
                         null -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = DiveSpacing.sm),
                 )
             }
             Text(
@@ -235,11 +239,12 @@ private fun PermissionCard(
                 modifier = Modifier.padding(top = DiveSpacing.xs),
             )
             if (onEnable != null && granted != true) {
-                OutlinedButton(
+                GlassButton(
+                    text = "Enable in Android",
                     onClick = onEnable,
                     modifier = Modifier.padding(top = DiveSpacing.sm)
                         .semantics { contentDescription = "Enable $title" },
-                ) { Text("Enable in Android") }
+                )
             }
         }
     }

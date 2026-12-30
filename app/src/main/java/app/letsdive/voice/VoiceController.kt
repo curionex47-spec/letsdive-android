@@ -43,6 +43,8 @@ class VoiceController(private val context: Context) {
     private var onProblem: ((String) -> Unit)? = null
     private var onStateChange: ((Boolean) -> Unit)? = null
     private var consecutiveErrors = 0
+    private var deepgram: DeepgramVoiceEngine? = null
+    @Volatile private var usingDeepgram = false
 
     val recognizerAvailable: Boolean
         get() = SpeechRecognizer.isRecognitionAvailable(context)
@@ -79,6 +81,60 @@ class VoiceController(private val context: Context) {
         consecutiveErrors = 0
         accumulator.clear()
         onStateChange(true)
+        // v1.6: Deepgram streaming first when a key is connected;
+        // credit/auth/network failure falls back to on-device
+        // recognition mid-session, same command flow.
+        val dgKey = runCatching {
+            app.letsdive.data.SecureKeyStore(context).readKey("deepgram")
+        }.getOrNull()
+        if (!dgKey.isNullOrBlank()) {
+            usingDeepgram = true
+            val engine = DeepgramVoiceEngine(
+                context,
+                apiKeyProvider = {
+                    runCatching {
+                        app.letsdive.data.SecureKeyStore(context)
+                            .readKey("deepgram")
+                    }.getOrNull()
+                },
+                callbacks = DeepgramVoiceEngine.Callbacks(
+                    onLiveText = { live -> onLiveText?.invoke(live) },
+                    onCommand = { command ->
+                        VoiceSpeaker.stop()
+                        onLiveText?.invoke("")
+                        onCommand?.invoke(command)
+                    },
+                    onUsage = { usage ->
+                        Thread {
+                            runCatching {
+                                kotlinx.coroutines.runBlocking {
+                                    app.letsdive.data.SettingsRepository(context)
+                                        .addDeepgramUsage(
+                                            (usage.sttMinutes * 60).toLong(),
+                                            usage.ttsCharacters.toLong(),
+                                        )
+                                }
+                            }
+                        }.start()
+                    },
+                    onFailure = { decision ->
+                        if (isListening && usingDeepgram) {
+                            usingDeepgram = false
+                            onProblem?.invoke(
+                                "Voice service unavailable — " +
+                                    "listening on this phone instead.",
+                            )
+                            startRecognizer()
+                            scheduleDispatchPoll()
+                        }
+                    },
+                ),
+            )
+            deepgram = engine
+            val problem = engine.startListening()
+            if (problem == null) return null
+            usingDeepgram = false
+        }
         startRecognizer()
         scheduleDispatchPoll()
         return null
@@ -88,6 +144,9 @@ class VoiceController(private val context: Context) {
     fun stopContinuous() {
         if (!isListening && recognizer == null) return
         isListening = false
+        usingDeepgram = false
+        runCatching { deepgram?.stopListening() }
+        deepgram = null
         handler.removeCallbacksAndMessages(null)
         accumulator.clear()
         releaseRecognizer()

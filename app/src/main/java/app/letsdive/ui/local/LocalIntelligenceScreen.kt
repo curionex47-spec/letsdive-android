@@ -11,12 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,6 +72,12 @@ import app.letsdive.ui.designsystem.GlassCard
 import app.letsdive.ui.designsystem.GlassSectionTitle
 import app.letsdive.ui.designsystem.ScreenTitle
 import app.letsdive.ui.designsystem.StatusChip
+import app.letsdive.ui.designsystem.DiveGradient
+import app.letsdive.ui.designsystem.diveAmber
+import app.letsdive.ui.designsystem.diveGreen
+import app.letsdive.ui.designsystem.diveGrey
+import app.letsdive.ui.designsystem.diveIndigo
+import app.letsdive.ui.designsystem.diveRed
 import app.letsdive.ui.designsystem.glassBorder
 import app.letsdive.ui.designsystem.glassFill
 import app.letsdive.ui.designsystem.LocalIsDark
@@ -79,10 +87,8 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
 
-private val Green = Color(0xFF34D399)
-private val Amber = Color(0xFFF59E0B)
-private val Grey = Color(0xFF94A3B8)
-private val Red = Color(0xFFF87171)
+// Status hues resolve per theme via diveGreen/diveAmber/diveRed/
+ // diveIndigo/diveGrey (bright hexes wash out on white).
 
 /**
  * On-phone AI (optional local intelligence), simple words. Local is
@@ -147,7 +153,7 @@ fun LocalIntelligenceScreen(
                 "On-phone AI",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 14.dp),
+                modifier = Modifier.weight(1f).padding(start = 14.dp),
             )
         }
 
@@ -164,7 +170,10 @@ fun LocalIntelligenceScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                StatusChip("Now: ${prefs.mode.label}", Green)
+                StatusChip(
+                    "Now: ${prefs.mode.label}",
+                    diveGreen(LocalIsDark.current),
+                )
                 Text(
                     "Nothing downloads by itself. Listening keeps using " +
                         "Android's built-in speech recognition. There is " +
@@ -246,7 +255,7 @@ fun LocalIntelligenceScreen(
                                 "stop with a plain message and a saved " +
                                 "place.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Amber,
+                            color = diveAmber(LocalIsDark.current),
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
@@ -273,7 +282,7 @@ fun LocalIntelligenceScreen(
                                 "engines stay unused. Pick Hybrid or " +
                                 "Local-only above to use them.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Amber,
+                            color = diveAmber(LocalIsDark.current),
                         )
                     }
                 }
@@ -506,7 +515,7 @@ fun LocalIntelligenceScreen(
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
-                Spacer(Modifier.height(110.dp))
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -519,7 +528,11 @@ fun LocalIntelligenceScreen(
             onDismissRequest = { confirmPackage = null },
             title = { Text("Download ${pkg.name}?") },
             text = {
-                Column {
+                Column(
+                    Modifier.verticalScroll(
+                        androidx.compose.foundation.rememberScrollState(),
+                    ),
+                ) {
                     confirmation.lines().forEach { (label, value) ->
                         Text(
                             "$label: $value",
@@ -532,9 +545,9 @@ fun LocalIntelligenceScreen(
                         confirmation.gate.plainReason,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (confirmation.canConfirm) {
-                            Green
+                            diveGreen(LocalIsDark.current)
                         } else {
-                            Amber
+                            diveAmber(LocalIsDark.current)
                         },
                     )
                     Text(
@@ -688,7 +701,7 @@ private fun CapabilityCard(
                 "Rule: on this phone only (Local-only mode). " +
                     capability.cloudOnlyLabel + ".",
                 style = MaterialTheme.typography.bodySmall,
-                color = Amber,
+                color = diveAmber(LocalIsDark.current),
             )
             ProcessingMode.CLOUD_POWERED -> Text(
                 "Rule: cloud (Cloud-powered mode). Switch to Hybrid " +
@@ -799,12 +812,11 @@ private fun CapabilityCard(
                     onClick = { onTest(engine) },
                 )
                 if (!engine.platformWorking) {
+                    val pkg = LocalModelCatalogue.forEngine(engine.id)
                     GlassButton(
                         text = "Download…",
-                        onClick = {
-                            LocalModelCatalogue.forEngine(engine.id)
-                                ?.let(onDownload)
-                        },
+                        enabled = pkg != null,
+                        onClick = { pkg?.let(onDownload) },
                     )
                 }
                 GlassButton(
@@ -873,19 +885,24 @@ private fun <T> ChoiceRow(
                 } else {
                     MaterialTheme.colorScheme.onBackground
                 },
+                maxLines = 1,
                 modifier = Modifier
                     .clip(shape)
                     .background(
                         if (isSelected) {
-                            Color(0xFF6366F1)
+                            DiveGradient.signature
                         } else {
-                            glassFill(dark)
+                            androidx.compose.ui.graphics.Brush
+                                .linearGradient(
+                                    listOf(glassFill(dark), glassFill(dark)),
+                                )
                         },
                         shape,
                     )
                     .border(1.dp, glassBorder(dark), shape)
                     .clickable(role = Role.RadioButton) { onSelect(value) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
                     .semantics {
                         contentDescription = "$title: $label"
                     },
@@ -894,13 +911,17 @@ private fun <T> ChoiceRow(
     }
 }
 
-private fun stateColor(state: EngineState): Color = when (state) {
-    EngineState.READY, EngineState.RUNNING -> Green
-    EngineState.INSTALLED -> Color(0xFF818CF8)
-    EngineState.FAILED, EngineState.INCOMPATIBLE,
-    EngineState.UNSUPPORTED -> Red
-    EngineState.DOWNLOAD_REQUIRED -> Amber
-    EngineState.DISABLED -> Grey
+@Composable
+private fun stateColor(state: EngineState): Color {
+    val dark = LocalIsDark.current
+    return when (state) {
+        EngineState.READY, EngineState.RUNNING -> diveGreen(dark)
+        EngineState.INSTALLED -> diveIndigo(dark)
+        EngineState.FAILED, EngineState.INCOMPATIBLE,
+        EngineState.UNSUPPORTED -> diveRed(dark)
+        EngineState.DOWNLOAD_REQUIRED -> diveAmber(dark)
+        EngineState.DISABLED -> diveGrey(dark)
+    }
 }
 
 /**
