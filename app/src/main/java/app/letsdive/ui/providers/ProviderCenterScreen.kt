@@ -156,6 +156,9 @@ fun ProviderCenterScreen(
     fun card(provider: ProviderProfile, index: Int) {
         Entrance(index.coerceAtMost(8)) {
             ProviderCard(
+                health = healthRows.firstOrNull {
+                    it.providerId == provider.providerId
+                },
                 provider = provider,
                 settings = settings,
                 keyStore = keyStore,
@@ -173,8 +176,19 @@ fun ProviderCenterScreen(
                     // A fresh key clears any earlier auth-failure mark.
                     scope.launch(Dispatchers.IO) {
                         runCatching {
+                            // Clear auth mark, keep learned limits.
+                            val old = providerRepository
+                                .health(provider.providerId)
                             providerRepository.saveHealth(
-                                ProviderHealth(provider.providerId),
+                                ProviderHealth(
+                                    provider.providerId,
+                                    learnedRpm = old.learnedRpm,
+                                    learnedRpd = old.learnedRpd,
+                                    limitResetAtMillis =
+                                        old.limitResetAtMillis,
+                                    remainingRequests =
+                                        old.remainingRequests,
+                                ),
                             )
                         }
                     }
@@ -560,6 +574,7 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
 @Composable
 private fun ProviderCard(
     provider: ProviderProfile,
+    health: app.letsdive.data.ProviderHealthEntity? = null,
     settings: AppSettings,
     keyStore: SecureKeyStore,
     hasKey: Boolean,
@@ -661,6 +676,16 @@ private fun ProviderCard(
                 else -> IndigoSoft
             },
         )
+        app.letsdive.core.provider.WaitResumePolicy.learnedLine(
+            health?.learnedRpm, health?.learnedRpd,
+        )?.let { line ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                line,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (verification == VerificationState.TRIAL && usable) {
             val trialOn = remember(routingVersion, provider.providerId) {
                 provider.providerId in routingStore.trialEnabledIds()
@@ -1170,7 +1195,12 @@ private fun RoutingSummary(
                                     } ?: "") +
                                     (health?.lastErrorKind?.let {
                                         " · last problem: $it"
-                                    } ?: ""),
+                                    } ?: "") +
+                                    (app.letsdive.core.provider
+                                        .WaitResumePolicy.learnedLine(
+                                            health?.learnedRpm,
+                                            health?.learnedRpd,
+                                        )?.let { "\n$it" } ?: ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme
                                     .onSurfaceVariant,

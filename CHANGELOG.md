@@ -1,3 +1,30 @@
+## 1.5.1 (versionCode 19) — RPM self-throttling + unlimited reconnect
+
+- **Learns your key's real limit automatically.** On Test/connect and
+  on every response, LETSDIVE reads the provider's own rate-limit
+  headers (`x-ratelimit-*`, Anthropic `anthropic-ratelimit-*`,
+  `Retry-After`) and learns that key's requests-per-minute / per-day
+  limit and reset time. Nothing is invented when a provider sends no
+  headers; the catalogue's published RPM seeds the limiter until then.
+  Learned limits persist (Room v11, additive) and show in Provider
+  Center in plain words.
+- **Works inside the RPM limit.** A per-provider sliding window
+  acquires a permit before each model call; when the window is full
+  LETSDIVE waits for a slot (bubble: "Waiting for Gemini limit,
+  resumes in 12s") instead of firing and eating a 429. A route with
+  a free slot is preferred over a throttled one.
+- **Unlimited reconnect.** On 429 it honours Retry-After/cooldown and
+  switches to the next fallback provider. If every route is cooling
+  down or daily-exhausted, it waits until the earliest reset and
+  retries the whole chain — unlimited rounds, never giving up after
+  5 or 10 — until the limit restores, you press Stop/Pause, or a
+  permanent error (bad key, refusal, safety) ends it. Waits have a
+  floor, jitter and a recheck cap: reconnecting, never retry-storming.
+  Daily limits wait for the known reset (or recheck periodically).
+  Task, todo and checkpoint are preserved across every wait.
+- Zero-spend unchanged: waiting never pays, trial/paid routes never
+  auto-join, refusals are never bypassed by switching or waiting.
+
 ## 1.5.0 (versionCode 18) — First stable release
 
 - Professional repository: README fully rewritten (banner, poster,

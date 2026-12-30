@@ -125,6 +125,11 @@ data class ProviderHealth(
     /** Epoch millis until which the route is cooling down after a 429. */
     val cooldownUntilMillis: Long = 0,
     val lastErrorKind: String? = null,
+    /** v1.5.1: limits learned from this key's own response headers. */
+    val learnedRpm: Int? = null,
+    val learnedRpd: Int? = null,
+    val limitResetAtMillis: Long? = null,
+    val remainingRequests: Int? = null,
 ) {
     /** Auth failure marks the provider; skipped until the key is re-saved. */
     val authFailed: Boolean get() = lastErrorKind == ProviderErrorKind.AUTH.name

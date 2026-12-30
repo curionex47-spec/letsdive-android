@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-0C2B33?style=flat-square" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Kotlin-100%25-6D5DF6?style=flat-square" alt="Kotlin">
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/unit%20tests-351%20passing-2E7D32?style=flat-square" alt="351 unit tests passing">
+  <img src="https://img.shields.io/badge/unit%20tests-376%20passing-2E7D32?style=flat-square" alt="376 unit tests passing">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-35B6C2?style=flat-square" alt="MIT licence"></a>
 </p>
 
@@ -167,6 +167,15 @@ them. There is no zero-spend toggle to forget: the rule is always on.
 
 Custom providers (any OpenAI- or Anthropic-compatible endpoint) join the
 chain at a position you choose, after a successful test.
+
+**Rate limits are learned, respected, and waited out.** When you
+connect a key, LETSDIVE reads the provider's own rate-limit headers
+and learns that key's requests-per-minute/day limit, then throttles
+itself to stay inside it — waiting for a slot instead of eating a
+429. If every connected AI is limited at once, it waits for the
+earliest reset and retries the whole chain, unlimited rounds, until
+the limit restores or you press Stop. Your task and progress are
+kept across every wait.
 
 ## Privacy and safety
 

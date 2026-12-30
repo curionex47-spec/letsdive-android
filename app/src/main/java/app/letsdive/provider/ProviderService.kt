@@ -23,7 +23,10 @@ import app.letsdive.core.provider.ProviderFailure
 import app.letsdive.core.provider.ProviderProfile
 import app.letsdive.core.provider.ProviderRegistry
 import app.letsdive.core.provider.QuotaMath
+import app.letsdive.core.provider.RateLimiter
+import app.letsdive.core.provider.RateLimitSnapshot
 import app.letsdive.core.provider.RouteUsage
+import app.letsdive.core.provider.WaitResumePolicy
 import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.ProviderRepository
@@ -33,7 +36,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -69,6 +74,56 @@ class ProviderService(
     private val routingStore = ProviderRoutingStore(appContext)
     private val customStore = CustomProviderStore(appContext)
 
+    /**
+     * v1.5.1 per-provider sliding-window limiters, shared across
+     * service instances so the agent loop, vision and project worker
+     * all stay inside the same learned RPM window.
+     */
+    private fun limiterFor(
+        provider: ProviderProfile,
+        model: ModelProfile,
+        health: app.letsdive.core.provider.ProviderHealth?,
+    ): RateLimiter = limiters.getOrPut(provider.providerId) {
+        // Seed ONCE at creation (process start): catalogue/learned
+        // RPM, persisted remaining/reset, and the persisted call
+        // window so process death mid-wait cannot cause a burst
+        // over the RPM limit after restart. Live updates after that
+        // come only from real responses (learn in attempt()).
+        val now = System.currentTimeMillis()
+        RateLimiter(
+            catalogueRpm = health?.learnedRpm ?: model.publishedFreeRpm,
+        ).also { limiter ->
+            if (health != null) {
+                limiter.learn(
+                    RateLimitSnapshot(
+                        remainingRequests = health.remainingRequests,
+                        resetAtMillis = health.limitResetAtMillis,
+                        learnedRpm = health.learnedRpm,
+                    ),
+                    now,
+                )
+            }
+            limiter.seedCallTimes(loadWindow(provider.providerId), now)
+        }
+    }
+
+    private val windowPrefs by lazy {
+        appContext.getSharedPreferences("rate_windows", Context.MODE_PRIVATE)
+    }
+
+    private fun loadWindow(providerId: String): List<Long> =
+        windowPrefs.getString(providerId, null)
+            ?.split(',')
+            ?.mapNotNull { it.toLongOrNull() }
+            ?: emptyList()
+
+    private fun saveWindow(providerId: String, limiter: RateLimiter) {
+        val times = limiter.callTimesSnapshot(System.currentTimeMillis())
+        windowPrefs.edit()
+            .putString(providerId, times.joinToString(","))
+            .apply()
+    }
+
     /** Last routing explanation (primary/next/skipped reasons). */
     @Volatile
     var lastRoutingExplanation: String? = null
@@ -85,9 +140,10 @@ class ProviderService(
         sensitivity: DataSensitivity = DataSensitivity.PERSONAL,
         nowMillis: Long = System.currentTimeMillis(),
         localAskApprovedCloud: Boolean = false,
+        isPaused: () -> Boolean = { false },
     ): ChatResult = chatMessages(
         settings, listOf(ChatMessage("user", prompt)), sensitivity,
-        nowMillis, localAskApprovedCloud,
+        nowMillis, localAskApprovedCloud, isPaused = isPaused,
     )
 
     /** Multi-message variant (agent loop system+user protocol). */
@@ -98,6 +154,8 @@ class ProviderService(
         nowMillis: Long = System.currentTimeMillis(),
         localAskApprovedCloud: Boolean = false,
         requiredCapabilities: Set<Capability> = setOf(Capability.TEXT),
+        waitResume: Boolean = true,
+        isPaused: () -> Boolean = { false },
     ): ChatResult {
         // Optional local intelligence gate (Phase 11): Local-only and
         // local-only/ask policies stop here, before any external AI
@@ -134,82 +192,267 @@ class ProviderService(
                 ),
             )
         }
-        val result = buildChain(
-            settings, sensitivity, nowMillis, requiredCapabilities,
-        )
-        lastRoutingExplanation = result.explanation()
-        val chain = result.chain
-        if (chain.isEmpty()) {
-            return ChatResult.Failure(
-                ProviderFailure(
-                    ProviderErrorKind.BLOCKED_LOCALLY,
-                    "No AI is ready to auto-run right now. " +
-                        result.explanation(),
-                ),
-            )
-        }
-        var lastFailure: ProviderFailure? = null
-        var previousProvider: String? = null
-        val attemptedFamilies = mutableSetOf<String>()
-        for ((index, candidate) in chain.withIndex()) {
-            // Upstream dedup: never re-try the same upstream model
-            // family via another gateway in the same task.
-            if (UpstreamDedup.shouldSkip(
-                    candidate.provider.providerId,
-                    candidate.model!!.modelId,
-                    attemptedFamilies,
-                )
-            ) {
-                continue
-            }
-            if (index > 0) {
-                _switchEvents.value =
-                    FallbackChain.switchMessage(candidate.provider)
-            }
-            val attemptMessages = if (previousProvider == null) {
-                messages
-            } else {
-                Handoff.messagesFor(
-                    messages, previousProvider,
-                    candidate.provider.displayName,
-                )
-            }
-            val attemptResult = try {
-                attempt(candidate.provider, candidate.model!!, attemptMessages)
-            } catch (e: CancellationException) {
-                // Cancellation is never bypassed by switching.
-                _switchEvents.value = null
-                throw e
-            }
-            attemptedFamilies +=
-                UpstreamDedup.familyOf(candidate.model!!.modelId)
-            previousProvider = candidate.provider.displayName
-            when (attemptResult) {
-                is ChatResult.Success -> {
-                    attemptResult.response.actualModelId?.let {
-                        attemptedFamilies += UpstreamDedup.familyOf(it)
-                    }
-                    _switchEvents.value = null
-                    // A refusal is returned as-is, never bypassed by
-                    // trying another provider.
-                    return attemptResult
+        // v1.5.1 wait-and-resume (owner directive): unlimited rounds.
+        // A round tries the fallback chain (self-throttled inside
+        // each provider's learned RPM window). If every route is
+        // rate-limited/cooling/daily-exhausted, wait until the
+        // earliest reset and retry the whole chain — never give up
+        // after 5/10 rounds. Only owner stop/pause (cancellation),
+        // success, or a permanent error ends this. Checkpoint/task
+        // state lives with the caller and is untouched by waiting.
+        var round = 1
+        var liveSettings = settings
+        while (true) {
+            if (round > 1) {
+                // Owner may add a key / switch provider mid-wait:
+                // pick it up next round instead of waiting blind.
+                runCatching {
+                    val fresh = app.letsdive.data.SettingsRepository(
+                        appContext,
+).settings.first()
+                    liveSettings = liveSettings.copy(
+                        selectedProviderId = fresh.selectedProviderId,
+                        selectedModelId = fresh.selectedModelId,
+                        providerDailyCap = fresh.providerDailyCap,
+                        providerReserveRequests =
+                            fresh.providerReserveRequests,
+                    )
                 }
-                is ChatResult.Failure -> {
-                    lastFailure = attemptResult.failure
-                    if (!FallbackChain.shouldSwitch(attemptResult.failure)) {
+            }
+            val now = System.currentTimeMillis()
+            val candidates = buildCandidates(
+                liveSettings, now, requiredCapabilities,
+            )
+            val result = FallbackChain.orderWithReasons(
+                candidates = candidates,
+                preferredProviderId = liveSettings.selectedProviderId,
+                requiredCapabilities = requiredCapabilities,
+                sensitivity = sensitivity,
+                nowMillis = now,
+            )
+            lastRoutingExplanation = result.explanation()
+            val chain = result.chain
+            var lastFailure: ProviderFailure? = null
+            var sawWaitableFailure = false
+            var previousProvider: String? = null
+            val attemptedFamilies = mutableSetOf<String>()
+            val remaining = chain.toMutableList()
+            var firstAttempt = true
+            while (remaining.isNotEmpty()) {
+                // Dedup before acquiring: a skipped route must not
+                // burn an RPM slot it never uses.
+                remaining.removeAll { c ->
+                    UpstreamDedup.shouldSkip(
+                        c.provider.providerId, c.model!!.modelId,
+                        attemptedFamilies,
+                    )
+                }
+                if (remaining.isEmpty()) break
+                // Self-throttle: prefer the earliest chain route whose
+                // RPM window has a free slot; if all are full, wait
+                // for the soonest slot instead of eating a 429.
+                // tryAcquire is atomic, so concurrent commands cannot
+                // both take the last slot. Long waits recheck at the
+                // cap so a route freeing sooner is picked up.
+                var candidate: ChainCandidate
+                while (true) {
+                    val pickNow = System.currentTimeMillis()
+                    val waits = remaining.map { c ->
+                        limiterFor(c.provider, c.model!!, c.health)
+                            .waitMillis(pickNow)
+                    }
+                    val pickIndex =
+                        waits.indices.minByOrNull { waits[it] } ?: 0
+                    val picked = remaining[pickIndex]
+                    val waitMs = waits[pickIndex]
+                    if (waitMs > 0 && !waitResume) {
+                        // Vision sub-step never waits: report waitable
+                        // failure; the main loop call does the waiting.
+                        lastFailure = ProviderFailure(
+                            ProviderErrorKind.RATE_LIMITED,
+                            "Waiting for ${picked.provider.displayName} " +
+                                "limit; main task will resume after it.",
+                        )
+                        sawWaitableFailure = true
+                        remaining.clear()
+                        candidate = picked
+                        break
+                    }
+                    if (waitMs > 0) {
+                        waitWithStatus(
+                            picked.provider.displayName,
+                            minOf(
+                                waitMs,
+                                WaitResumePolicy.MAX_RECHECK_MILLIS,
+                            ),
+                            round,
+                            isPaused,
+                        )
+                        if (waitMs >
+                            WaitResumePolicy.MAX_RECHECK_MILLIS
+                        ) {
+                            continue // re-pick after recheck cap
+                        }
+                    }
+                    // Pause gate: never fire while owner-paused.
+                    while (isPaused()) {
+                        _switchEvents.value =
+                            "Paused — will continue after the " +
+                                "${picked.provider.displayName} limit"
+                        delay(500L)
+                    }
+                    val limiter = limiterFor(
+                        picked.provider, picked.model!!, picked.health,
+                    )
+                    if (limiter.tryAcquire(
+                            System.currentTimeMillis(),
+                        ) == 0L
+                    ) {
+                        saveWindow(picked.provider.providerId, limiter)
+                        candidate = remaining.removeAt(pickIndex)
+                        break
+                    }
+                    // Lost the slot to a concurrent command: re-pick.
+                }
+                if (remaining.isEmpty() && lastFailure != null &&
+                    !waitResume
+                ) {
+                    break
+                }
+                if (!firstAttempt) {
+                    _switchEvents.value =
+                        FallbackChain.switchMessage(candidate.provider)
+                }
+                firstAttempt = false
+                val attemptMessages = if (previousProvider == null) {
+                    messages
+                } else {
+                    Handoff.messagesFor(
+                        messages, previousProvider,
+                        candidate.provider.displayName,
+                    )
+                }
+                val attemptResult = try {
+                    attempt(
+                        candidate.provider, candidate.model!!,
+                        attemptMessages,
+                        alreadyCounted = true,
+                    )
+                } catch (e: CancellationException) {
+                    _switchEvents.value = null
+                    throw e
+                }
+                attemptedFamilies +=
+                    UpstreamDedup.familyOf(candidate.model!!.modelId)
+                previousProvider = candidate.provider.displayName
+                when (attemptResult) {
+                    is ChatResult.Success -> {
                         _switchEvents.value = null
                         return attemptResult
                     }
+                    is ChatResult.Failure -> {
+                        lastFailure = attemptResult.failure
+                        if (!FallbackChain.shouldSwitch(
+                                attemptResult.failure,
+                            )
+                        ) {
+                            _switchEvents.value = null
+                            return attemptResult
+                        }
+                        if (WaitResumePolicy.isWaitable(
+                                attemptResult.failure,
+                            )
+                        ) {
+                            sawWaitableFailure = true
+                        }
+                    }
                 }
             }
+            // Round exhausted. Wait only if time can heal it: a
+            // waitable failure this round, or a route blocked solely
+            // by cooldown/circuit/daily limit. Permanent-only
+            // failures and no-key/no-route states return honestly.
+            val waitNow = System.currentTimeMillis()
+            val waitable = candidates.mapNotNull { c ->
+                FallbackChain.waitableReadyAt(c, waitNow)
+                    ?.let { c.provider.displayName to it }
+            }
+            if (!waitResume || (!sawWaitableFailure && waitable.isEmpty())) {
+                _switchEvents.value = null
+                return ChatResult.Failure(
+                    lastFailure ?: ProviderFailure(
+                        ProviderErrorKind.BLOCKED_LOCALLY,
+                        "No AI is ready to auto-run right now. " +
+                            result.explanation(),
+                    ),
+                )
+            }
+            val earliest = waitable.minByOrNull { it.second }
+            // Candidates snapshot predates this round's failures;
+            // a fresh 429's own cooldown is the truer earliest.
+            val failureReadyAt = lastFailure
+                ?.takeIf { WaitResumePolicy.isWaitable(it) }
+                ?.let {
+                    waitNow + maxOf(
+                        ErrorClassifier.cooldownMillis(it),
+                        (it.rateLimit?.resetAtMillis ?: 0L) - waitNow,
+                    )
+                }
+            val earliestReadyAt = listOfNotNull(
+                earliest?.second, failureReadyAt,
+            ).minOrNull()
+            val waitMs = WaitResumePolicy.waitMillis(
+                round = round,
+                earliestReadyAtMillis = earliestReadyAt,
+                nowMillis = waitNow,
+                jitterSeed = liveSettings.selectedProviderId.hashCode()
+                    .toLong(),
+            )
+            waitWithStatus(
+                earliest?.first ?: previousProvider
+                    ?: chain.firstOrNull()?.provider?.displayName
+                    ?: "AI",
+                waitMs,
+                round,
+                isPaused,
+            )
+            round++
         }
-        _switchEvents.value = null
-        return ChatResult.Failure(
-            lastFailure ?: ProviderFailure(
-                ProviderErrorKind.BLOCKED_LOCALLY,
-                "No connected AI could answer right now.",
-            ),
-        )
+    }
+
+    /**
+     * Cancellable wait with plain-words bubble/Activity status.
+     * Stop/pause cancels the coroutine, so the wait ends at once.
+     * Status re-emits at most every 30 s (no Activity spam).
+     */
+    private suspend fun waitWithStatus(
+        providerName: String,
+        waitMs: Long,
+        round: Int,
+        isPaused: () -> Boolean = { false },
+    ) {
+        var left = waitMs
+        var sinceEmit = Long.MAX_VALUE
+        while (left > 0) {
+            // Owner pause freezes the wait (nothing fires while
+            // paused); resume continues it. Stop cancels outright.
+            while (isPaused()) {
+                _switchEvents.value =
+                    "Paused — will continue after the " +
+                        "$providerName limit"
+                delay(500L)
+            }
+            if (sinceEmit >= 30_000L) {
+                _switchEvents.value = WaitResumePolicy.statusLine(
+                    providerName, left, round,
+                )
+                sinceEmit = 0L
+            }
+            val chunk = minOf(left, 1_000L)
+            delay(chunk)
+            left -= chunk
+            sinceEmit += chunk
+        }
     }
 
     /**
@@ -235,6 +478,9 @@ class ProviderService(
         ),
         sensitivity = DataSensitivity.PERSONAL,
         requiredCapabilities = setOf(Capability.TEXT, Capability.VISION),
+        // Vision is a sub-step: one round only. The main agent loop
+        // call does the unlimited waiting, so grounding never hangs.
+        waitResume = false,
     )
 
     /** True when some keyed, test-passed provider can see images. */
@@ -568,7 +814,22 @@ class ProviderService(
         sensitivity: DataSensitivity,
         nowMillis: Long,
         requiredCapabilities: Set<Capability> = setOf(Capability.TEXT),
-    ): app.letsdive.core.provider.ChainResult {
+    ): app.letsdive.core.provider.ChainResult =
+        FallbackChain.orderWithReasons(
+            candidates = buildCandidates(
+                settings, nowMillis, requiredCapabilities,
+            ),
+            preferredProviderId = settings.selectedProviderId,
+            requiredCapabilities = requiredCapabilities,
+            sensitivity = sensitivity,
+            nowMillis = nowMillis,
+        )
+
+    private suspend fun buildCandidates(
+        settings: AppSettings,
+        nowMillis: Long,
+        requiredCapabilities: Set<Capability> = setOf(Capability.TEXT),
+    ): List<ChainCandidate> {
         val testPassed = routingStore.testPassedIds()
         val trialEnabled = routingStore.trialEnabledIds()
         val manualOrder = routingStore.manualOrder()
@@ -606,13 +867,7 @@ class ProviderService(
                     }?.chainPosition?.takeIf { it != Int.MAX_VALUE },
             )
         }
-        return FallbackChain.orderWithReasons(
-            candidates = candidates,
-            preferredProviderId = settings.selectedProviderId,
-            requiredCapabilities = requiredCapabilities,
-            sensitivity = sensitivity,
-            nowMillis = nowMillis,
-        )
+        return candidates
     }
 
     /** One attempt against one provider; records ledger + health. */
@@ -622,6 +877,7 @@ class ProviderService(
         messages: List<ChatMessage>,
         apiKeyOverride: String? = null,
         adapterOverride: ChatAdapter? = null,
+        alreadyCounted: Boolean = false,
     ): ChatResult {
         val apiKey = apiKeyOverride
             ?: keyStore.readKey(provider.keyProviderId)
@@ -640,7 +896,26 @@ class ProviderService(
                 ),
             )
         val request = ChatRequest(modelId = model.modelId, messages = messages)
+        // Count this call in the provider's RPM window before firing
+        // (chain path already counted atomically in tryAcquire).
+        if (!alreadyCounted) {
+            val limiter = limiterFor(
+                provider, model, repository.health(provider.providerId),
+            )
+            limiter.recordCall(System.currentTimeMillis())
+            saveWindow(provider.providerId, limiter)
+        }
         val result = withContext(Dispatchers.IO) { adapter.chat(request, apiKey) }
+        // Learn this key's real limits from the response headers,
+        // on Test/connect and on every call alike.
+        val snapshot = when (result) {
+            is ChatResult.Success -> result.response.rateLimit
+            is ChatResult.Failure -> result.failure.rateLimit
+        }
+        if (snapshot != null && !snapshot.isEmpty) {
+            limiterFor(provider, model, null)
+                .learn(snapshot, System.currentTimeMillis())
+        }
         val finishedAt = System.currentTimeMillis()
         when (result) {
             is ChatResult.Success -> {
@@ -655,14 +930,16 @@ class ProviderService(
                     nowMillis = finishedAt,
                 )
                 repository.saveHealth(
-                    repository.health(provider.providerId).copy(
-                        lastCheckMillis = finishedAt,
-                        lastSuccessMillis = finishedAt,
-                        lastLatencyMs = result.response.latencyMs,
-                        consecutiveFailures = 0,
-                        cooldownUntilMillis = 0,
-                        lastErrorKind = null,
-                    ),
+                    repository.health(provider.providerId)
+                        .withLearned(snapshot)
+                        .copy(
+                            lastCheckMillis = finishedAt,
+                            lastSuccessMillis = finishedAt,
+                            lastLatencyMs = result.response.latencyMs,
+                            consecutiveFailures = 0,
+                            cooldownUntilMillis = 0,
+                            lastErrorKind = null,
+                        ),
                 )
             }
             is ChatResult.Failure -> {
@@ -676,6 +953,7 @@ class ProviderService(
                     nowMillis = finishedAt,
                 )
                 val health = repository.health(provider.providerId)
+                    .withLearned(snapshot)
                 repository.saveHealth(
                     health.copy(
                         lastCheckMillis = finishedAt,
@@ -683,7 +961,12 @@ class ProviderService(
                         cooldownUntilMillis = if (
                             failure.kind == ProviderErrorKind.RATE_LIMITED
                         ) {
-                            finishedAt + ErrorClassifier.cooldownMillis(failure)
+                            maxOf(
+                                finishedAt +
+                                    ErrorClassifier.cooldownMillis(failure),
+                                // Provider's own reset wins when later.
+                                snapshot?.resetAtMillis ?: 0L,
+                            )
                         } else {
                             health.cooldownUntilMillis
                         },
@@ -741,4 +1024,37 @@ class ProviderService(
             ),
         )
     }
+
+    companion object {
+        /** Shared RPM windows per provider id (see [limiterFor]). */
+        private val limiters =
+            java.util.concurrent.ConcurrentHashMap<String, RateLimiter>()
+
+        /** Data wipe: forget learned windows in memory + on disk. */
+        fun clearRateState(context: Context) {
+            limiters.clear()
+            runCatching {
+                context.applicationContext
+                    .getSharedPreferences(
+                        "rate_windows", Context.MODE_PRIVATE,
+                    )
+                    .edit().clear().commit()
+            }
+        }
+    }
+}
+
+/** Merge header-learned limits into persisted health (never erase). */
+private fun app.letsdive.core.provider.ProviderHealth.withLearned(
+    snapshot: RateLimitSnapshot?,
+): app.letsdive.core.provider.ProviderHealth {
+    if (snapshot == null || snapshot.isEmpty) return this
+    return copy(
+        learnedRpm = snapshot.learnedRpm ?: learnedRpm,
+        learnedRpd = snapshot.learnedRpd ?: learnedRpd,
+        limitResetAtMillis = snapshot.resetAtMillis
+            ?: limitResetAtMillis,
+        remainingRequests = snapshot.remainingRequests
+            ?: remainingRequests,
+    )
 }

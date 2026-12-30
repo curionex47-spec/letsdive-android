@@ -1,5 +1,7 @@
 package app.letsdive.data
 
+import app.letsdive.provider.ProviderService
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -66,7 +68,7 @@ object DataWiper {
         captures.deleteRecursively()
         // Custom provider definitions + routing/test state live in
         // SharedPreferences outside Room/settings: wipe them too.
-        listOf("custom_providers", "provider_routing").forEach { name ->
+        listOf("custom_providers", "provider_routing", "rate_windows").forEach { name ->
             runCatching {
                 app.getSharedPreferences(name, Context.MODE_PRIVATE)
                     .edit().clear().commit()
@@ -78,6 +80,9 @@ object DataWiper {
             File(app.filesDir, "project_files"),
         ).forEach { it.deleteRecursively() }
         app.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+        runCatching {
+            ProviderService.clearRateState(app)
+        }
         settingsRepo.clearAll()
         Result(keys, released, captureCount)
     }
