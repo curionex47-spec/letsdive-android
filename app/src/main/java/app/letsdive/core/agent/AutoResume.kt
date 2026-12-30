@@ -28,13 +28,11 @@ data class ResumeGrants(
     val overlayGranted: Boolean,
     val accessibilityConnected: Boolean,
     val providerKeyPresent: Boolean,
-    val quotaAvailable: Boolean,
 ) {
     fun missing(): List<String> = buildList {
         if (!overlayGranted) add("Display-over-apps permission")
         if (!accessibilityConnected) add("Accessibility service (enable LETSDIVE automation)")
         if (!providerKeyPresent) add("free provider API key (Provider Center)")
-        if (!quotaAvailable) add("free quota (daily cap/reserve reached; resets tomorrow)")
     }
 }
 

@@ -170,7 +170,7 @@ object RoutingSteps {
         "1 capability fit",
         "2 verified-free or test-passed gate",
         "3 owner key present",
-        "4 quota / daily limit",
+        "4 provider RPM throttle (no app request cap)",
         "5 health + circuit breaker",
         "6 privacy vs sensitivity",
         "7 language/task model ranking",

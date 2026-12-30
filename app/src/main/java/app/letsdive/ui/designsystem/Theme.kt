@@ -21,18 +21,26 @@ import androidx.compose.ui.unit.sp
 import app.letsdive.data.ThemeChoice
 
 /**
- * LETSDIVE design tokens. Phase 10 (owner directive): one aurora signature
- * gradient (indigo -> violet -> teal) over deep navy / soft periwinkle,
- * frosted-glass surfaces, fluid motion. See Glass.kt + docs/UI_PHASE10.md.
+ * LETSDIVE design tokens. Black-gradient slice: dark is the default look —
+ * true black fading to charcoal, dark-glass cards, white text, and one
+ * restrained teal -> violet accent used sparingly (primary actions, hero
+ * words, selection). Light theme stays clean white/neutral grey with the
+ * same accents darkened for contrast. Clean-room tokens; no copied assets.
  * Semantic status colors always paired with text.
  */
 object DiveColors {
-    val Ink = Color(0xFF10222B)
-    val InkSoft = Color(0xFF1B323E)
-    val Paper = Color(0xFFF7F5F0)
+    val Ink = Color(0xFF111318)         // light-theme text
+    val InkSoft = Color(0xFF262A32)
+    val Paper = Color(0xFFF6F7F9)       // light-theme background
     val PaperSurface = Color(0xFFFFFFFF)
-    val Teal = Color(0xFF0E7C86)        // signature accent (light)
-    val TealBright = Color(0xFF35B6C2)  // signature accent (dark)
+    val Black = Color(0xFF000000)       // dark gradient, top (true black)
+    val Charcoal = Color(0xFF171A20)    // dark gradient, bottom
+    val CharcoalSoft = Color(0xFF1E2129)
+    val CardDark = Color(0xFF16181E)    // dark-glass card fill base
+    val Teal = Color(0xFF0F766E)        // signature accent (light; white text ~5.5:1)
+    val TealBright = Color(0xFF2DD4BF)  // signature accent (dark; ~11.3:1 on black)
+    val Violet = Color(0xFF6D28D9)      // secondary accent (light)
+    val VioletBright = Color(0xFFA78BFA) // secondary accent (dark)
     val Amber = Color(0xFFB45309)       // warning, used sparingly
     val Green = Color(0xFF1E7A46)       // success
     val Red = Color(0xFFB3261E)         // danger
@@ -40,41 +48,75 @@ object DiveColors {
 }
 
 private val LightScheme: ColorScheme = lightColorScheme(
-    primary = DiveGradient.Indigo,
+    primary = DiveColors.Teal,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0E7FF),
-    onPrimaryContainer = Color(0xFF312E81),
-    secondary = Color(0xFF4A6572),
+    primaryContainer = Color(0xFFCCFBF1),
+    onPrimaryContainer = Color(0xFF04211C),
+    secondary = DiveColors.Violet,
     onSecondary = Color.White,
-    background = Color(0xFFF1F4FF),
-    onBackground = Color(0xFF141433),
+    secondaryContainer = Color(0xFFEDE9FE),
+    onSecondaryContainer = Color(0xFF2E1065),
+    tertiary = DiveColors.Violet,
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFEDE9FE),
+    onTertiaryContainer = Color(0xFF2E1065),
+    background = DiveColors.Paper,
+    onBackground = DiveColors.Ink,
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF141433),
-    surfaceVariant = Color(0xFFE6E9FA),
-    onSurfaceVariant = Color(0xFF4B4E6D),
-    outline = Color(0xFF9AA0C7),
-    outlineVariant = Color(0xFFD6DAF2),
+    onSurface = DiveColors.Ink,
+    surfaceVariant = Color(0xFFECEEF2),
+    onSurfaceVariant = Color(0xFF454B57),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF0F1F4),
+    surfaceContainer = Color(0xFFECEEF2),
+    surfaceContainerHigh = Color(0xFFE4E7EC),
+    surfaceContainerHighest = Color(0xFFDCE0E7),
+    outline = Color(0xFF7C828E),
+    outlineVariant = Color(0xFFD3D7DF),
     error = DiveColors.Red,
     onError = Color.White,
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
+    inverseSurface = Color(0xFF16181E),
+    inverseOnSurface = Color(0xFFF5F6F8),
+    inversePrimary = DiveColors.TealBright,
+    scrim = Color(0xFF000000),
 )
 
 private val DarkScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFFA5B4FC),
-    onPrimary = Color(0xFF1E1B4B),
-    primaryContainer = Color(0xFF312E81),
-    onPrimaryContainer = Color(0xFFE0E7FF),
-    secondary = Color(0xFFC4B5FD),
-    onSecondary = Color(0xFF2E1065),
-    background = Color(0xFF070B1E),
-    onBackground = Color(0xFFF1F2FF),
-    surface = Color(0xFF121736),
-    onSurface = Color(0xFFF1F2FF),
-    surfaceVariant = Color(0xFF1D2350),
-    onSurfaceVariant = Color(0xFFB9BEE6),
-    outline = Color(0xFF6B72B8),
-    outlineVariant = Color(0xFF2A3170),
-    error = Color(0xFFF2B8B5),
-    onError = Color(0xFF601410),
+    primary = DiveColors.TealBright,
+    onPrimary = Color(0xFF04211C),
+    primaryContainer = Color(0xFF0B2E2A),
+    onPrimaryContainer = Color(0xFF99F6E4),
+    secondary = DiveColors.VioletBright,
+    onSecondary = Color(0xFF1E1033),
+    secondaryContainer = Color(0xFF2A1B4A),
+    onSecondaryContainer = Color(0xFFDDD6FE),
+    tertiary = DiveColors.VioletBright,
+    onTertiary = Color(0xFF1E1033),
+    tertiaryContainer = Color(0xFF2A1B4A),
+    onTertiaryContainer = Color(0xFFDDD6FE),
+    background = DiveColors.Black,
+    onBackground = Color(0xFFFFFFFF),
+    surface = Color(0xFF121418),
+    onSurface = Color(0xFFF5F6F8),
+    surfaceVariant = Color(0xFF1E2129),
+    onSurfaceVariant = Color(0xFFB8BCC6),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF101216),
+    surfaceContainer = Color(0xFF16181E),
+    surfaceContainerHigh = Color(0xFF1C1F26),
+    surfaceContainerHighest = Color(0xFF232730),
+    outline = Color(0xFF565D6A),
+    outlineVariant = Color(0xFF2B2F38),
+    error = Color(0xFFFCA5A5),
+    onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF4A1512),
+    onErrorContainer = Color(0xFFFEE2E2),
+    inverseSurface = Color(0xFFF5F6F8),
+    inverseOnSurface = Color(0xFF111318),
+    inversePrimary = DiveColors.Teal,
+    scrim = Color(0xFF000000),
 )
 
 /** Type scale (§2.5): hierarchy by weight/spacing, not size inflation. */
@@ -83,11 +125,13 @@ private val DiveTypography = Typography(
     headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 30.sp),
     titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
     titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
+    titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
     bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.5.sp, lineHeight = 17.sp),
     labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp),
     labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 15.sp),
 )
 
 /** Spacing rhythm: 4 dp base (§2.6). Touch targets stay >= 48 dp. */
@@ -119,7 +163,7 @@ val LocalMotionTokens = staticCompositionLocalOf {
 
 @Composable
 fun LetsdiveTheme(
-    themeChoice: ThemeChoice = ThemeChoice.SYSTEM,
+    themeChoice: ThemeChoice = ThemeChoice.DARK, // dark is the default look
     reducedMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {

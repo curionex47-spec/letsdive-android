@@ -210,7 +210,7 @@ enum class TaskType {
 
 /**
  * Data-driven model ranking within a provider for a task type.
- * Score = capability fit + context + cost + published quota +
+ * Score = capability fit + context + cost +
  * reliability/latency from health. Higher is better. Documented in
  * docs/PROVIDER_ROUTING_POLICY.md.
  */
@@ -269,7 +269,6 @@ object ModelRanking {
             FreeStatus.UNKNOWN -> 0
             FreeStatus.PAID -> -50
         }
-        score += ((model.publishedFreeRpd ?: 0) / 50).coerceAtMost(10)
         score -= (health?.consecutiveFailures ?: 0) * 5
         val latency = health?.lastLatencyMs
         if (latency != null) score -= (latency / 2000).toInt().coerceAtMost(10)

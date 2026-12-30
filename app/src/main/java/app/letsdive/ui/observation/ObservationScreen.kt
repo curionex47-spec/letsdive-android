@@ -1,15 +1,18 @@
 package app.letsdive.ui.observation
 
 import android.app.Activity
-import android.content.Context
 import android.media.projection.MediaProjectionManager
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,9 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -52,10 +54,14 @@ import app.letsdive.core.observation.UnavailableOcr
 import app.letsdive.core.observation.VisionFallbackPolicy
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.ObservationRepository
-import app.letsdive.ui.designsystem.DiveColors
 import app.letsdive.ui.designsystem.DiveSpacing
+import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
+import app.letsdive.ui.designsystem.GradientButton
+import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.StateRow
+import app.letsdive.ui.designsystem.diveAmber
+import app.letsdive.ui.designsystem.diveGreen
 import kotlinx.coroutines.launch
 
 /**
@@ -63,6 +69,7 @@ import kotlinx.coroutines.launch
  * Education comes before Android's consent dialog, every session.
  * Metrics shown are real local measurements only; empty means none yet.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -114,13 +121,24 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         VisionFallbackPolicy.decide(snapshot, resolved)
     }
 
-    Box(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        app.letsdive.ui.designsystem.BackChip(label = "Back", onBack = onBack)
+        Text(
+            "Screen watching",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.weight(1f).padding(start = 14.dp),
+        )
+    }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.lg)
-            .padding(top = 72.dp),
+            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.sm),
     ) {
-        Text("Screen watching", style = MaterialTheme.typography.headlineSmall)
         Text(
             "I read screen labels first. Screen sharing happens only " +
                 "inside a session you allow in Android's dialog. When " +
@@ -133,13 +151,20 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
         SectionTitle("Session")
         StateRow(
-            if (ScreenCaptureController.machine.isActive) DiveColors.Green else DiveColors.Amber,
+            if (ScreenCaptureController.machine.isActive) {
+                diveGreen(LocalIsDark.current)
+            } else {
+                diveAmber(LocalIsDark.current)
+            },
             "Capture state: $state",
             detail = reason,
         )
-        Row {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+        ) {
             if (!ScreenCaptureController.machine.isActive) {
-                Button(onClick = {
+                GradientButton("Start capture session", onClick = {
                     val t0 = SystemClock.elapsedRealtime()
                     showEducation = true
                     scope.launch {
@@ -148,13 +173,15 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             SystemClock.elapsedRealtime() - t0,
                         )
                     }
-                }) { Text("Start capture session") }
+                })
             } else {
-                Button(onClick = { ScreenCaptureController.stop(context) }) { Text("Stop session") }
-                Spacer(Modifier.padding(horizontal = DiveSpacing.sm))
-                OutlinedButton(onClick = { ScreenCaptureController.requestOneFrame(context) }) {
-                    Text("Capture one frame")
-                }
+                GradientButton(
+                    "Stop session",
+                    onClick = { ScreenCaptureController.stop(context) },
+                )
+                GlassButton("Capture one frame", onClick = {
+                    ScreenCaptureController.requestOneFrame(context)
+                })
             }
         }
         message?.let {
@@ -191,7 +218,8 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
         }
         StateRow(
-            DiveColors.Teal, "Observation route: ${decision.route}",
+            MaterialTheme.colorScheme.primary,
+            "Observation route: ${decision.route}",
             detail = decision.reason,
         )
 
@@ -208,20 +236,24 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Image(
                 bitmap = currentFrame.asImageBitmap(),
                 contentDescription = "Latest captured frame preview",
-                modifier = Modifier.fillMaxWidth().height(DiveSpacing.xl * 6),
+                modifier = Modifier.fillMaxWidth().height(DiveSpacing.xl * 6)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
             )
             frameInfo?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Row {
-                OutlinedButton(onClick = {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
+            ) {
+                GlassButton("Save this frame", onClick = {
                     val (ok, why) = ScreenCaptureController.saveLatestFrame(context, snapshot)
                     message = why
                     if (!ok) message = "Refused: $why"
-                }) { Text("Save this frame") }
+                })
                 if (savedPath != null) {
-                    Spacer(Modifier.padding(horizontal = DiveSpacing.sm))
-                    OutlinedButton(onClick = {
+                    GlassButton("Delete saved frame", onClick = {
                         message = ScreenCaptureController.deleteSavedFrame().second
-                    }) { Text("Delete saved frame") }
+                    })
                 }
             }
             Text(
@@ -232,7 +264,7 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
 
         SectionTitle("Semantic observation")
-        OutlinedButton(onClick = {
+        GlassButton("Measure semantic observation", onClick = {
             val t0 = SystemClock.elapsedRealtime()
             val fresh = AccessibilityBridge.snapshotNow()
             val elapsed = SystemClock.elapsedRealtime() - t0
@@ -243,7 +275,7 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 "Snapshot of ${fresh.packageName ?: "unknown package"}: ${fresh.nodes.size} nodes, " +
                     "capability ${fresh.capability}, measured in $elapsed ms."
             }
-        }) { Text("Measure semantic observation") }
+        })
         observationNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
         SectionTitle("Validated screen patterns")
@@ -253,17 +285,18 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(
+        GlassButton(
+            "Cache current screen pattern",
             enabled = snapshot?.packageName != null,
             onClick = {
-                val snap = snapshot ?: return@OutlinedButton
+                val snap = snapshot ?: return@GlassButton
                 val node = snap.nodes.firstOrNull {
                     it.visible && it.enabled && !it.password &&
                         (!it.viewId.isNullOrBlank() || !it.contentDescription.isNullOrBlank())
                 }
                 if (node == null || snap.packageName == null) {
                     message = "No labelled control to validate as a pattern on this screen."
-                    return@OutlinedButton
+                    return@GlassButton
                 }
                 val selectorKey = node.viewId ?: "desc:${node.contentDescription}"
                 val signature = ScreenSignature.of(
@@ -281,14 +314,15 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 message = "Validated pattern cached for ${snap.packageName} ($selectorKey)."
             },
-        ) { Text("Cache current screen pattern") }
+        )
 
         SectionTitle("Diagnostics (real measurements only)")
         MetricNames.ALL.forEach { metric ->
             val aggregate by repository.observeAggregate(metric).collectAsState(initial = null)
             val agg = aggregate
             StateRow(
-                if (agg == null) DiveColors.Amber else DiveColors.Green,
+                if (agg == null) diveAmber(LocalIsDark.current)
+                else diveGreen(LocalIsDark.current),
                 metric,
                 detail = if (agg == null) {
                     "No measurements yet — nothing invented."
@@ -298,11 +332,12 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 },
             )
         }
-        OutlinedButton(onClick = { scope.launch { repository.clearMetrics() } }) {
-            Text("Clear diagnostics")
-        }
+        GlassButton(
+            "Clear diagnostics",
+            onClick = { scope.launch { repository.clearMetrics() } },
+        )
         StateRow(
-            DiveColors.Amber, "On-device OCR",
+            diveAmber(LocalIsDark.current), "On-device OCR",
             detail = UnavailableOcr.unavailableReason ?: "Unavailable.",
         )
         Spacer(Modifier.height(DiveSpacing.xl))
@@ -314,7 +349,8 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             title = { Text("Before Android asks") },
             text = {
                 Text(
-                    "Android will ask whether LETSDIVE may capture the screen. " +
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    text = "Android will ask whether LETSDIVE may capture the screen. " +
                         "You choose what to share in that system dialog.\n\n" +
                         "• Captured: downscaled frames of the shared screen/app, only while the session runs.\n" +
                         "• Where frames go: kept in this device's memory. A frame is sent to your chosen vision AI provider, with your own API key, only when the screen cannot be read from its labels. Password screens are refused.\n" +
@@ -338,10 +374,5 @@ fun ObservationScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             },
         )
     }
-    app.letsdive.ui.designsystem.BackChip(
-        label = "Back", onBack = onBack,
-        modifier = Modifier.align(androidx.compose.ui.Alignment.TopStart)
-            .padding(16.dp),
-    )
     }
 }

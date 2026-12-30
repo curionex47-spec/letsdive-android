@@ -134,7 +134,7 @@ object ErrorClassifier {
             )
             429 -> ProviderFailure(
                 ProviderErrorKind.RATE_LIMITED,
-                "Rate limit or daily limit reached (HTTP 429). " +
+                "Provider rate limit reached (HTTP 429). " +
                     "LETSDIVE will try another connected AI if you have one.",
                 status, retryAfterMs, rateLimit,
             )
@@ -215,20 +215,6 @@ object QuotaMath {
         val failures: Int,
     )
 
-    /**
-     * Daily-limit check: null when a request may proceed. With no local
-     * cap and no published quota there is no numeric bound; the owner's
-     * saved key is the consent boundary, so this also returns null.
-     */
-    fun pauseReason(usage: RouteUsage, publishedFreeRpd: Int?): String? {
-        val limit = usage.effectiveLimit(publishedFreeRpd) ?: return null
-        if (usage.requestsToday >= limit) {
-            return "Daily limit reached (${usage.requestsToday}/$limit " +
-                "requests counted on this phone today). Work pauses or " +
-                "switches to another connected AI until tomorrow."
-        }
-        return null
-    }
 }
 
 /**

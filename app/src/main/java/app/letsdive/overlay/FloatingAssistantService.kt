@@ -101,6 +101,7 @@ class FloatingAssistantService : Service() {
     private var composerInput: EditText? = null
     private var attachLabel: TextView? = null
     private var composerTalkChip: TextView? = null
+    private var composerSendChip: TextView? = null
     private var pendingAttachments: List<AttachmentRef> = emptyList()
     private var reviewView: LinearLayout? = null
     private var windowsAdded = false
@@ -290,8 +291,10 @@ class FloatingAssistantService : Service() {
     private fun glassBg(radiusDp: Int, alpha: Int = 232): GradientDrawable =
         GradientDrawable().apply {
             cornerRadius = dp(radiusDp).toFloat()
-            setColor(Color.argb(alpha, 0x10, 0x14, 0x33))
-            setStroke(dp(1), Color.argb(90, 0xA5, 0xB4, 0xFC))
+            // Charcoal glass matching the in-app black-gradient cards
+            // (was navy with an indigo stroke).
+            setColor(Color.argb(alpha, 0x16, 0x18, 0x1E))
+            setStroke(dp(1), Color.argb(38, 255, 255, 255))
         }
 
     private fun buildPill() {
@@ -325,7 +328,7 @@ class FloatingAssistantService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = glassBg(28)
-            setPadding(dp(12), dp(6), dp(8), dp(6))
+            setPadding(dp(12), dp(4), dp(8), dp(4))
             elevation = dp(10).toFloat()
             addView(
                 statusDot,
@@ -333,10 +336,10 @@ class FloatingAssistantService : Service() {
                     marginEnd = dp(8)
                 },
             )
-            addView(askButton, LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(micIcon, LinearLayout.LayoutParams(dp(40), dp(44)))
-            addView(pauseIcon, LinearLayout.LayoutParams(dp(40), dp(44)))
-            addView(stopButton, LinearLayout.LayoutParams(dp(40), dp(44)))
+            addView(askButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(micIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(pauseIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(stopButton, LinearLayout.LayoutParams(dp(48), dp(48)))
             visibility = View.GONE
             setOnTouchListener(PillDragListener())
         }
@@ -383,6 +386,8 @@ class FloatingAssistantService : Service() {
             "Talk to LETSDIVE — tap once, listening stays open"
         }
         micIcon?.invalidate()
+        composerTalkChip?.text =
+            if (listening) "● Listening — tap to stop" else "🎤 Talk"
     }
 
     private fun showPill() {
@@ -701,6 +706,8 @@ class FloatingAssistantService : Service() {
             textSize = 12.5f
             setTextColor(Color.argb(200, 255, 255, 255))
             visibility = View.GONE
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(6), 0, dp(6), dp(4))
         }
         fun chip(label: String, gradient: Boolean, onClick: () -> Unit): TextView =
@@ -713,16 +720,18 @@ class FloatingAssistantService : Service() {
                 contentDescription = label
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
+                    // Signature teal -> violet; white text stays >= 5.4:1
+                    // across the whole gradient.
                     if (gradient) intArrayOf(
-                        Color.rgb(0x4F, 0x46, 0xE5),
-                        Color.rgb(0x93, 0x33, 0xEA),
-                        Color.rgb(0x14, 0xB8, 0xA6),
+                        Color.rgb(0x0F, 0x76, 0x6E),
+                        Color.rgb(0x7C, 0x3A, 0xED),
                     ) else intArrayOf(
                         Color.argb(60, 255, 255, 255),
                         Color.argb(60, 255, 255, 255),
                     ),
                 ).apply { cornerRadius = dp(50).toFloat() }
-                setPadding(dp(18), dp(10), dp(18), dp(10))
+                minHeight = dp(48)
+                setPadding(dp(18), dp(12), dp(18), dp(12))
                 setOnClickListener { onClick() }
             }
         // Scrim: tap outside closes the composer and eats the tap
@@ -770,22 +779,47 @@ class FloatingAssistantService : Service() {
                     setTextColor(Color.WHITE)
                     typeface = Typeface.DEFAULT_BOLD
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(closeButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+                addView(closeButton, LinearLayout.LayoutParams(dp(48), dp(48)))
             })
             addView(composerInput)
             addView(attachLabel)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                composerTalkChip = chip("🎤 Talk", gradient = false) { toggleVoice() }
+                composerTalkChip = chip(
+                    if (listening) "● Listening — tap to stop" else "🎤 Talk",
+                    gradient = false,
+                ) { toggleVoice() }
                 addView(composerTalkChip)
                 addView(View(context), LinearLayout.LayoutParams(dp(10), 1))
                 addView(chip("Attach", gradient = false) { pickAttachments() })
                 addView(View(context), LinearLayout.LayoutParams(dp(10), 1))
-                addView(chip("Send", gradient = true) { sendComposer() })
+                composerSendChip = chip("Send", gradient = true) {
+                    sendComposer()
+                }
+                addView(composerSendChip)
             })
             visibility = View.GONE
         }
+        fun refreshSendChip() {
+            val canSend = !composerInput?.text.isNullOrBlank() ||
+                pendingAttachments.isNotEmpty()
+            composerSendChip?.alpha = if (canSend) 1f else 0.45f
+        }
+        composerInput?.addTextChangedListener(
+            object : android.text.TextWatcher {
+                override fun beforeTextChanged(
+                    s: CharSequence?, start: Int, count: Int, after: Int,
+                ) = Unit
+                override fun onTextChanged(
+                    s: CharSequence?, start: Int, before: Int, count: Int,
+                ) = Unit
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    refreshSendChip()
+                }
+            },
+        )
+        refreshSendChip()
         val (screenW, _) = screenSize()
         val params = WindowManager.LayoutParams(
             screenW - dp(28), WindowManager.LayoutParams.WRAP_CONTENT,
@@ -824,6 +858,7 @@ class FloatingAssistantService : Service() {
                         "📎 ${it.displayName}"
                     }
                 }
+                composerSendChip?.alpha = 1f
                 showComposer()
             }
         }
@@ -935,6 +970,7 @@ class FloatingAssistantService : Service() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.argb(160, 255, 255, 255))
             textSize = 15f
+            maxLines = 4
             visibility = View.GONE
             contentDescription = "Edit the exact text before approving"
         }
@@ -943,18 +979,37 @@ class FloatingAssistantService : Service() {
             reviewView = null
             if (!deferred.isCompleted) deferred.complete(decision)
         }
-        fun chip(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        fun chip(
+            label: String,
+            gradient: Boolean = false,
+            danger: Boolean = false,
+            onClick: () -> Unit,
+        ): TextView = TextView(this).apply {
             text = label
             textSize = 14f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             contentDescription = label
-            background = GradientDrawable().apply {
-                cornerRadius = dp(50).toFloat()
-                setColor(Color.argb(70, 255, 255, 255))
+            background = if (gradient) {
+                GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(
+                        Color.rgb(0x0F, 0x76, 0x6E),
+                        Color.rgb(0x7C, 0x3A, 0xED),
+                    ),
+                ).apply { cornerRadius = dp(50).toFloat() }
+            } else {
+                GradientDrawable().apply {
+                    cornerRadius = dp(50).toFloat()
+                    setColor(
+                        if (danger) Color.rgb(0xDC, 0x26, 0x26)
+                        else Color.argb(70, 255, 255, 255),
+                    )
+                }
             }
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            minHeight = dp(48)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener { onClick() }
         }
         reviewView = LinearLayout(this).apply {
@@ -968,16 +1023,35 @@ class FloatingAssistantService : Service() {
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
             })
-            addView(TextView(context).apply {
-                text = summary
-                textSize = 14.5f
-                setTextColor(Color.argb(230, 255, 255, 255))
-                setPadding(0, dp(8), 0, dp(12))
+            // Long exact-content summaries scroll inside the card;
+            // unbounded, the buttons could leave the screen entirely.
+            addView(object : android.widget.ScrollView(context) {
+                override fun onMeasure(
+                    widthMeasureSpec: Int,
+                    heightMeasureSpec: Int,
+                ) {
+                    super.onMeasure(
+                        widthMeasureSpec,
+                        MeasureSpec.makeMeasureSpec(
+                            dp(260), MeasureSpec.AT_MOST,
+                        ),
+                    )
+                }
+            }.apply {
+                isVerticalScrollBarEnabled = true
+                addView(TextView(context).apply {
+                    text = summary
+                    textSize = 14.5f
+                    setTextColor(Color.argb(230, 255, 255, 255))
+                    setPadding(0, dp(8), 0, dp(12))
+                })
             })
             addView(editField)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(chip("Approve") { finish(ReviewDecision.Approved) })
+                addView(chip("Approve", gradient = true) {
+                    finish(ReviewDecision.Approved)
+                })
                 addView(View(context), LinearLayout.LayoutParams(dp(8), 1))
                 addView(chip("Edit") {
                     if (editField.visibility == View.GONE) {
@@ -988,11 +1062,15 @@ class FloatingAssistantService : Service() {
                     }
                 })
                 addView(View(context), LinearLayout.LayoutParams(dp(8), 1))
-                addView(chip("Stop") { finish(ReviewDecision.Stopped) })
+                addView(chip("Stop", danger = true) {
+                    finish(ReviewDecision.Stopped)
+                })
             })
         }
+        val (screenW, _) = screenSize()
         val params = WindowManager.LayoutParams(
-            dp(330), WindowManager.LayoutParams.WRAP_CONTENT,
+            minOf(dp(330), screenW - dp(28)),
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -1108,9 +1186,8 @@ class FloatingAssistantService : Service() {
                     paint.shader = android.graphics.LinearGradient(
                         cx - r, cy - r, cx + r, cy + r,
                         intArrayOf(
-                            Color.rgb(0x4F, 0x46, 0xE5),
-                            Color.rgb(0x93, 0x33, 0xEA),
-                            Color.rgb(0x14, 0xB8, 0xA6),
+                            Color.rgb(0x0F, 0x76, 0x6E),
+                            Color.rgb(0x7C, 0x3A, 0xED),
                         ), null, android.graphics.Shader.TileMode.CLAMP,
                     )
                     paint.style = Paint.Style.FILL
@@ -1177,7 +1254,7 @@ class FloatingAssistantService : Service() {
                 }
                 Kind.MIC -> {
                     paint.style = Paint.Style.FILL
-                    paint.color = if (active) Color.argb(90, 0x93, 0x33, 0xEA)
+                    paint.color = if (active) Color.argb(110, 0x14, 0xB8, 0xA6)
                     else Color.argb(46, 255, 255, 255)
                     canvas.drawCircle(cx, cy, r, paint)
                     paint.color = Color.WHITE

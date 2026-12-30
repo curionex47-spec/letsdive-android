@@ -3,20 +3,20 @@ package app.letsdive.ui.skills
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +38,9 @@ import app.letsdive.data.SkillRepository
 import app.letsdive.data.WorkspaceManager
 import app.letsdive.data.toDomain
 import app.letsdive.ui.designsystem.DiveSpacing
+import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
+import app.letsdive.ui.designsystem.GradientButton
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -155,14 +157,18 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    LazyColumn(modifier.fillMaxSize().padding(DiveSpacing.md)) {
+    LazyColumn(
+        modifier.fillMaxSize()
+            .padding(horizontal = DiveSpacing.screenMargin, vertical = DiveSpacing.sm),
+    ) {
         item {
-            SectionTitle("Skills")
+            Spacer(Modifier.height(DiveSpacing.sm))
             Text(
                 "I choose and combine skills automatically — you never have to pick. " +
                     "Manage, import and review them here. New skills wait for your OK " +
                     "before they can do anything.",
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedTextField(
                 search, { search = it }, label = { Text("Search skills", maxLines = 1, softWrap = false) },
@@ -175,10 +181,8 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(DiveSpacing.xs),
             ) {
                 listOf("All", "Built-in", "Approved", "Waiting for review").forEach { f ->
-                    if (f == filter) Button(onClick = { filter = f },
-                        modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f, maxLines = 1, softWrap = false) }
-                    else OutlinedButton(onClick = { filter = f },
-                        modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f, maxLines = 1, softWrap = false) }
+                    if (f == filter) GradientButton(f, onClick = { filter = f })
+                    else GlassButton(f, onClick = { filter = f })
                 }
             }
             FlowRow(
@@ -187,43 +191,62 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(DiveSpacing.xs),
             ) {
                 listOf("Imported", "Learned", "Off", "Old").forEach { f ->
-                    if (f == filter) Button(onClick = { filter = f },
-                        modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f, maxLines = 1, softWrap = false) }
-                    else OutlinedButton(onClick = { filter = f },
-                        modifier = Modifier.padding(end = DiveSpacing.xs)) { Text(f, maxLines = 1, softWrap = false) }
+                    if (f == filter) GradientButton(f, onClick = { filter = f })
+                    else GlassButton(f, onClick = { filter = f })
                 }
             }
-            Text("${shownSkills.size} of ${skills.size} skills",
-                style = MaterialTheme.typography.bodySmall)
-            message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            Text(
+                "${shownSkills.size} of ${skills.size} skills",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = DiveSpacing.sm),
+            )
+            message?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = DiveSpacing.sm),
+                )
+            }
             FlowRow(
                 Modifier.fillMaxWidth().padding(vertical = DiveSpacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
             ) {
-                Button(onClick = { archiveLauncher.launch(arrayOf("application/zip", "*/*")) }) { Text("Import pack", maxLines = 1, softWrap = false) }
-                OutlinedButton(
-                    onClick = { showGithub = true },
-                    modifier = Modifier.padding(start = DiveSpacing.sm),
-                ) { Text("Import from GitHub", maxLines = 1, softWrap = false) }
-                OutlinedButton(
+                GradientButton(
+                    "Import pack",
+                    onClick = { archiveLauncher.launch(arrayOf("application/zip", "*/*")) },
+                )
+                GlassButton("Import from GitHub", onClick = { showGithub = true })
+                GlassButton(
+                    "Export pack",
                     onClick = { exportLauncher.launch("letsdive-skills.txt") },
-                    modifier = Modifier.padding(start = DiveSpacing.sm),
-                ) { Text("Export pack", maxLines = 1, softWrap = false) }
+                )
             }
-            OutlinedButton(onClick = {
-                scope.launch {
-                    val uri = settings?.workspaceUri
-                    message = if (uri.isNullOrBlank()) {
-                        "Pick LETSDIVE_HOME in Memory first to export there."
-                    } else {
-                        val pack = repo.exportPack()
-                        withContext(Dispatchers.IO) {
-                            WorkspaceManager.writeTextFile(context, uri, "04_SKILLS/skills-export.txt", pack)
+            GlassButton(
+                "Save skills to my folder",
+                onClick = {
+                    scope.launch {
+                        val uri = settings?.workspaceUri
+                        message = if (uri.isNullOrBlank()) {
+                            "Pick LETSDIVE_HOME in Memory first to export there."
+                        } else {
+                            val pack = repo.exportPack()
+                            withContext(Dispatchers.IO) {
+                                WorkspaceManager.writeTextFile(context, uri, "04_SKILLS/skills-export.txt", pack)
+                            }
                         }
                     }
-                }
-            }) { Text("Save skills to my folder", maxLines = 1, softWrap = false) }
+                },
+            )
+            if (shownSkills.isEmpty()) {
+                Text(
+                    "No skills match this search or filter.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = DiveSpacing.md),
+                )
+            }
         }
         items(shownSkills, key = { it.id }) { skill ->
             app.letsdive.ui.designsystem.GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
@@ -231,8 +254,13 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                     Text(
                         "${skill.trust} · risk ${skill.risk} · ${skill.provenance}",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(skill.purpose, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        skill.purpose,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(vertical = DiveSpacing.xs),
+                    )
                     Text(
                         "Triggers: ${skill.triggers.joinToString(", ")} · " +
                             "✓${skill.successCount} ✗${skill.failureCount}" +
@@ -240,11 +268,13 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                                 " · validated ${DateFormat.getDateInstance().format(Date(skill.lastValidatedAtMillis))}"
                             } else "",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         "${skill.category} · " +
                             if (skill.usable) "I can use this automatically" else "not in use",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     FlowRow(
                         Modifier.fillMaxWidth(),
@@ -254,12 +284,17 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                         if (skill.trust == SkillTrust.QUARANTINED ||
                             skill.trust == SkillTrust.DRAFT || skill.trust == SkillTrust.STALE
                         ) {
-                            Button(onClick = {
+                            GradientButton("Approve", onClick = {
                                 scope.launch { repo.setTrust(skill, SkillTrust.APPROVED) }
-                            }) { Text("Approve", maxLines = 1, softWrap = false) }
+                            })
                             TextButton(onClick = {
                                 scope.launch { repo.setTrust(skill, SkillTrust.REJECTED) }
-                            }) { Text("Reject", maxLines = 1, softWrap = false) }
+                            }) {
+                                Text(
+                                    "Reject", maxLines = 1, softWrap = false,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                         if (skill.usable) {
                             TextButton(onClick = {
@@ -269,7 +304,10 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                         TextButton(onClick = { detail = skill }) { Text("Details", maxLines = 1, softWrap = false) }
                         TextButton(onClick = { editing = skill }) { Text("Edit", maxLines = 1, softWrap = false) }
                         TextButton(onClick = { confirmDelete = skill }) {
-                            Text("Delete", maxLines = 1, softWrap = false)
+                            Text(
+                                "Delete", maxLines = 1, softWrap = false,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
             }
@@ -295,12 +333,12 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                         else MaterialTheme.colorScheme.onSurface,
                     )
                     if (adapter.stale) {
-                        Button(onClick = {
+                        GlassButton("Check again", onClick = {
                             scope.launch {
                                 repo.revalidateAdapter(adapter)
                                 message = "Checked again. Please re-approve any old skills above."
                             }
-                        }) { Text("Check again", maxLines = 1, softWrap = false) }
+                        })
                     }
             }
         }
@@ -309,19 +347,22 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
     if (showGithub) {
         AlertDialog(
             onDismissRequest = { showGithub = false },
-            title = { Text("Import from GitHub", maxLines = 1, softWrap = false) },
+            title = { Text("Import from GitHub") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Paste a public GitHub link. I will fetch, check the licence " +
                         "and safety, and keep it waiting for your OK. Nothing runs by itself.")
                     OutlinedTextField(
                         githubUrl, { githubUrl = it },
-                        label = { Text("GitHub link", maxLines = 1, softWrap = false) }, singleLine = false,
+                        label = { Text("GitHub link", maxLines = 1, softWrap = false) },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(top = DiveSpacing.sm),
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                TextButton(onClick = {
                     val url = githubUrl; showGithub = false
                     message = "Fetching and checking that link…"
                     scope.launch {
@@ -359,9 +400,10 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
     detail?.let { skill ->
         AlertDialog(
             onDismissRequest = { detail = null },
-            title = { Text("${skill.name} · v${skill.versionLabel}", maxLines = 1, softWrap = false) },
+            title = { Text("${skill.name} · v${skill.versionLabel}") },
             text = {
-                Column {
+                // Long step lists must scroll, not clip off the dialog.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("${skill.trust} · risk ${skill.risk} · ${skill.category}")
                     Text(skill.purpose)
                     Text("From: ${skill.provenance} · Licence: ${skill.licence}")
@@ -375,7 +417,7 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                 }
             },
             confirmButton = {
-                Button(onClick = { detail = null }) { Text("Close", maxLines = 1, softWrap = false) }
+                TextButton(onClick = { detail = null }) { Text("Close") }
             },
         )
     }
@@ -394,10 +436,12 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                 )
             },
             confirmButton = {
-                Button(onClick = {
+                TextButton(onClick = {
                     scope.launch { repo.delete(skill.id) }
                     confirmDelete = null
-                }) { Text("Delete") }
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = null }) { Text("Cancel") }
@@ -409,13 +453,21 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
         var steps by remember(skill.id) { mutableStateOf(skill.steps.joinToString("\n")) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Edit skill", maxLines = 1, softWrap = false) },
+            title = { Text("Edit skill") },
             text = {
-                Column {
-                    OutlinedTextField(name, { name = it }, label = { Text("Name", maxLines = 1, softWrap = false) })
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
-                        steps, { steps = it }, label = { Text("Steps (one per line)", maxLines = 1, softWrap = false) },
+                        name, { name = it },
+                        label = { Text("Name", maxLines = 1, softWrap = false) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        steps, { steps = it },
+                        label = { Text("Steps (one per line)", maxLines = 1, softWrap = false) },
                         minLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(top = DiveSpacing.sm),
                     )
                     Text(
                         "Editing bumps the version. An approved or built-in skill goes back to draft for your review before I use it again.",
@@ -424,7 +476,7 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                TextButton(onClick = {
                     scope.launch {
                         repo.save(
                             skill.copy(

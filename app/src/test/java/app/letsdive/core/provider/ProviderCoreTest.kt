@@ -12,8 +12,7 @@ import org.junit.Test
 class ProviderCoreTest {
     private val now = 1_700_000_000_000L
 
-    private fun usage(today: Int = 0, cap: Int = 20, reserve: Int = 2) =
-        RouteUsage(requestsToday = today, localDailyCap = cap, reserveRequests = reserve)
+    private fun usage(today: Int = 0) = RouteUsage(requestsToday = today)
 
     // --- Registry truthfulness -------------------------------------------
 
@@ -76,22 +75,19 @@ class ProviderCoreTest {
         )
     }
 
-    @Test fun routerPausesWhenDailyLimitExhaustedAndNoFallback() {
-        val d = route(
-            keyed = setOf("openrouter"),
-            usageBy = mapOf("openrouter" to usage(today = 18, cap = 20, reserve = 2)),
-        )
-        assertTrue(d is RoutingDecision.Paused)
-    }
-
-    @Test fun routerFallsBackPastExhaustedPreferred() {
+    @Test fun noAppDailyCapAfterManyRequests() {
+        // v1.6.0: 10,000 requests today (way past any old cap and the
+        // published 50/day) must not rest or deprioritise the route.
         val d = route(
             keyed = setOf("openrouter", "gemini"),
             preferred = "openrouter",
-            usageBy = mapOf("openrouter" to usage(today = 18, cap = 20, reserve = 2)),
+            usageBy = mapOf(
+                "openrouter" to usage(today = 10_000),
+                "gemini" to usage(today = 10_000),
+            ),
         )
         assertTrue(d is RoutingDecision.Selected)
-        assertEquals("gemini", (d as RoutingDecision.Selected).provider.providerId)
+        assertEquals("openrouter", (d as RoutingDecision.Selected).provider.providerId)
     }
 
     @Test fun routerRespectsCooldownCapabilityAndPrivacy() {
@@ -121,21 +117,8 @@ class ProviderCoreTest {
         assertEquals("openrouter", (d as RoutingDecision.Selected).provider.providerId)
     }
 
-    // --- Quota math --------------------------------------------------------
+    // --- Usage math (information only, no app cap) ------------------------
 
-    @Test fun effectiveLimitIsMinOfPublishedAndLocalMinusReserve() {
-        assertEquals(18, usage(cap = 20, reserve = 2).effectiveLimit(50))
-        assertEquals(8, usage(cap = 20, reserve = 2).effectiveLimit(10))
-        assertEquals(0, usage(cap = 2, reserve = 5).effectiveLimit(50))
-        assertNull(RouteUsage(0, localDailyCap = 0).effectiveLimit(null))
-    }
-
-    @Test fun quotaPauseReasonAtCapAndUnknownBound() {
-        assertNull(QuotaMath.pauseReason(usage(today = 3), 50))
-        assertTrue(QuotaMath.pauseReason(usage(today = 18), 50)!!.contains("Daily limit"))
-        // No numeric bound: owner's saved key is the consent boundary.
-        assertNull(QuotaMath.pauseReason(RouteUsage(0, 0), null))
-    }
 
     @Test fun epochDayIsDeterministicUtc() {
         assertEquals(0L, QuotaMath.epochDay(0))

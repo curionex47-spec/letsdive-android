@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
  *   already live in the prompt) and [switchEvents] emits bubble text
  *   like "Switching to Gemini…". Auth failure also marks that provider
  *   to be skipped until its key is re-saved. Attempts are bounded.
- * - A local daily limit (owner setting, plus published free quotas)
+ * - No app-imposed request cap (v1.6.0); provider limits only.
  *   removes a provider from the chain instead of surprising the owner.
  * - Every attempt is recorded in the quota ledger with health/cooldown
  *   updates. Prompt/response text is never stored; keys never logged.
@@ -195,7 +195,7 @@ class ProviderService(
         // v1.5.1 wait-and-resume (owner directive): unlimited rounds.
         // A round tries the fallback chain (self-throttled inside
         // each provider's learned RPM window). If every route is
-        // rate-limited/cooling/daily-exhausted, wait until the
+        // rate-limited/cooling, wait until the
         // earliest reset and retry the whole chain — never give up
         // after 5/10 rounds. Only owner stop/pause (cancellation),
         // success, or a permanent error ends this. Checkpoint/task
@@ -213,9 +213,6 @@ class ProviderService(
                     liveSettings = liveSettings.copy(
                         selectedProviderId = fresh.selectedProviderId,
                         selectedModelId = fresh.selectedModelId,
-                        providerDailyCap = fresh.providerDailyCap,
-                        providerReserveRequests =
-                            fresh.providerReserveRequests,
                     )
                 }
             }
@@ -320,8 +317,11 @@ class ProviderService(
                     break
                 }
                 if (!firstAttempt) {
-                    _switchEvents.value =
-                        FallbackChain.switchMessage(candidate.provider)
+                    _switchEvents.value = FallbackChain.switchMessage(
+                        candidate.provider,
+                        fromName = previousProvider,
+                        failure = lastFailure,
+                    )
                 }
                 firstAttempt = false
                 val attemptMessages = if (previousProvider == null) {
@@ -370,7 +370,7 @@ class ProviderService(
             }
             // Round exhausted. Wait only if time can heal it: a
             // waitable failure this round, or a route blocked solely
-            // by cooldown/circuit/daily limit. Permanent-only
+            // by cooldown/circuit. Permanent-only
             // failures and no-key/no-route states return honestly.
             val waitNow = System.currentTimeMillis()
             val waitable = candidates.mapNotNull { c ->
@@ -774,9 +774,71 @@ class ProviderService(
      * Connection test = one tiny real request to the SELECTED provider
      * only (never silently falls back, so "Connected" always means this
      * provider). Bypasses chain ordering, cooldown, auth-skip and the
-     * daily limit because the owner explicitly asked; still needs a
+     * cooldown because the owner explicitly asked; still needs a
      * saved key and still records ledger/health.
      */
+    /**
+     * v1.6 model team: from every keyed provider's catalogue models,
+     * auto-choose best reasoning/main + vision (+voice) with
+     * ModelRoles scoring, persist the synced pair, select main.
+     * Zero-spend eligible = verified-free/free-limited only; trial
+     * voice (owner credit) may fill VOICE only. Test-before-save
+     * already happened in Provider Center before this is called.
+     */
+    suspend fun autoAssignModelTeam() {
+        val candidates = ProviderRegistry.ALL
+            .filter { runCatching { keyStore.hasKey(it.keyProviderId) }.getOrDefault(false) }
+            .flatMap { provider ->
+                provider.models.map { model ->
+                    val caps = model.capabilities
+                    app.letsdive.core.provider.RoleCandidate(
+                        usable = app.letsdive.core.provider.UsableModel(
+                            model = app.letsdive.core.provider.FetchedModel(
+                                id = model.modelId,
+                                displayName = model.displayName,
+                                contextTokens = model.contextTokens,
+                                inputModalities = buildList {
+                                    add("text")
+                                    if (Capability.VISION in caps) add("image")
+                                },
+                                outputModalities = listOf("text"),
+                                capabilityWords = buildList {
+                                    if (Capability.TOOL_CALLING in caps) add("tools")
+                                    if (Capability.STRUCTURED_OUTPUT in caps) add("json")
+                                    if (Capability.REASONING in caps) add("reasoning")
+                                    if (Capability.TTS in caps) add("tts")
+                                    if (Capability.TRANSCRIPTION in caps) add("transcription")
+                                },
+                            ),
+                            vision = Capability.VISION in caps,
+                            tools = Capability.TOOL_CALLING in caps,
+                            json = Capability.STRUCTURED_OUTPUT in caps,
+                            unverified = false,
+                            score = 0,
+                        ),
+                        zeroSpendEligible = model.freeStatus ==
+                            app.letsdive.core.provider.FreeStatus.VERIFIED_FREE ||
+                            model.freeStatus ==
+                            app.letsdive.core.provider.FreeStatus.FREE_LIMITED,
+                        providerId = provider.providerId,
+                    )
+                }
+            }
+        if (candidates.isEmpty()) return
+        val team = app.letsdive.core.provider.ModelRoles.assign(candidates)
+        fun route(c: app.letsdive.core.provider.RoleCandidate?) =
+            c?.let { it.providerId + " · " + it.id } ?: ""
+        val repo = app.letsdive.data.SettingsRepository(appContext)
+        val voiceRoute = when {
+            runCatching { keyStore.hasKey("deepgram") }.getOrDefault(false) ->
+                "deepgram · nova-3 + aura-2"
+            team.voice != null -> route(team.voice)
+            else -> "on this phone"
+        }
+        repo.setModelPair(route(team.main), route(team.vision), voiceRoute)
+        team.main?.let { repo.setSelectedRoute(it.providerId, it.id) }
+    }
+
     suspend fun connectionTest(settings: AppSettings): ChatResult {
         val provider = ProviderRegistry.provider(settings.selectedProviderId)
             ?: return ChatResult.Failure(
@@ -853,8 +915,6 @@ class ProviderService(
                     requestsToday = repository.requestsToday(
                         provider.providerId, nowMillis,
                     ),
-                    localDailyCap = settings.providerDailyCap,
-                    reserveRequests = settings.providerReserveRequests,
                 ),
                 health = repository.health(provider.providerId),
                 testPassed = provider.providerId in testPassed,

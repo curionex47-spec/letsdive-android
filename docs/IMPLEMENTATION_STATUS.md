@@ -1,14 +1,26 @@
 # LETSDIVE Implementation Status
 
-## Current state — v1.5.1, 2026-12-30
+## Current state — v1.6.0, 2026-12-30
 
-- **Version:** 1.5.1 (versionCode 19), stable-signed (cert SHA-256
-  `c7e67f52…f8`); updates install in place over v1.5.0/v1.4.2.
+- **Version:** 1.6.0 (versionCode 20), stable-signed (cert SHA-256
+  `c7e67f52…f8`); updates install in place over v1.5.1/v1.5.0.
+- **v1.6.0 final:** black-gradient UI (dark default), auto model
+  team (best reasoning + vision synced, test-before-switch, per-role
+  fallback), Deepgram streaming voice section with on-device fallback,
+  Quiet/Voice toggle (Quiet default), deterministic Hinglish
+  FastMatch + latency budgets, steering/needs-you/ask-screen.
+  Device/live NOT RUN.
+- **v1.6.0:** app-imposed request limiter removed completely
+  (daily-limit card/slider/setting, local cap/reserve, published/learned
+  RPD routing gates, quota-budget firewall guard, auto-resume quota
+  gate). Tasks use as many requests as they need; provider-imposed
+  limits still handled by RPM self-throttle, 429 cooldown, fallback,
+  unlimited wait-and-resume. Learned RPD is display-only information.
 - **v1.5.1:** per-key RPM/RPD learning from provider rate-limit
   headers on Test + every response (persisted, Room v11 additive),
   per-provider sliding-window self-throttling before each model call,
   and unlimited wait-and-resume rounds when all routes are
-  rate-limited/cooling/daily-exhausted (floor + jitter + recheck cap,
+  rate-limited/cooling (floor + jitter + recheck cap,
   permanent errors never retried). Provider Center shows learned
   limits. Device/live NOT RUN.
 - **What shipped since the history below:** Phase 13 grounding overhaul

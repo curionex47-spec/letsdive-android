@@ -16,14 +16,12 @@ class ZeroSpendFirewallTest {
         state: PricingState,
         expiry: Long? = null,
         balance: Boolean = false,
-        used: Int = 0,
-        limit: Int? = 100,
-    ) = Route("provider", "model", state, expiry, balance, used, limit)
+    ) = Route("provider", "model", state, expiry, balance)
 
-    @Test fun verifiedFreeWithQuotaIsAllowed() {
+    @Test fun verifiedFreeIsAllowed() {
         assertEquals(
             Decision.Allow,
-            ZeroSpendFirewall.evaluate(route(PricingState.VERIFIED_FREE, used = 3), true, now),
+            ZeroSpendFirewall.evaluate(route(PricingState.VERIFIED_FREE), true, now),
         )
     }
 
@@ -64,28 +62,27 @@ class ZeroSpendFirewallTest {
         assertTrue(d is Decision.Block && d.reason == BlockReason.TRIAL_BALANCE_UNCONFIRMED)
     }
 
-    @Test fun liveConfirmedTrialWithinQuotaAllowed() {
+    @Test fun liveConfirmedTrialAllowed() {
         assertEquals(
             Decision.Allow,
             ZeroSpendFirewall.evaluate(
-                route(PricingState.TRIAL, expiry = now + 86_400_000, balance = true, used = 1),
+                route(PricingState.TRIAL, expiry = now + 86_400_000, balance = true),
                 true, now,
             ),
         )
     }
 
-    @Test fun exhaustedQuotaBlocksInsteadOfPaidFallback() {
-        val d = ZeroSpendFirewall.evaluate(
-            route(PricingState.VERIFIED_FREE, used = 100, limit = 100), true, now,
-        )
-        assertTrue(d is Decision.Block && d.reason == BlockReason.QUOTA_EXHAUSTED)
-    }
-
-    @Test fun unknownQuotaLimitBlocks() {
-        val d = ZeroSpendFirewall.evaluate(
-            route(PricingState.VERIFIED_FREE, used = 0, limit = null), true, now,
-        )
-        assertTrue(d is Decision.Block && d.reason == BlockReason.QUOTA_UNKNOWN)
+    @Test fun noAppRequestCapInFirewall() {
+        // v1.6.0: repeated evaluation never blocks on request count;
+        // provider limits are throttle/cooldown/fallback territory.
+        repeat(1_000) {
+            assertEquals(
+                Decision.Allow,
+                ZeroSpendFirewall.evaluate(
+                    route(PricingState.VERIFIED_FREE), true, now,
+                ),
+            )
+        }
     }
 
     @Test fun unavailableRouteBlocked() {

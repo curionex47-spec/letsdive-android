@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,11 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -59,7 +58,6 @@ import app.letsdive.core.provider.ProviderRegistry
 import app.letsdive.core.provider.Verification
 import app.letsdive.core.provider.VerificationState
 import app.letsdive.core.ui.KeySaveOutcome
-import app.letsdive.core.ui.quotaLine
 import app.letsdive.data.AppSettings
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.ProviderRepository
@@ -76,6 +74,10 @@ import app.letsdive.ui.designsystem.GlassCard
 import app.letsdive.ui.designsystem.GlassSectionTitle
 import app.letsdive.ui.designsystem.GradientButton
 import app.letsdive.ui.designsystem.LocalIsDark
+import app.letsdive.ui.designsystem.diveAmber
+import app.letsdive.ui.designsystem.diveGreen
+import app.letsdive.ui.designsystem.diveGrey
+import app.letsdive.ui.designsystem.diveIndigo
 import app.letsdive.ui.designsystem.ScreenTitle
 import app.letsdive.ui.designsystem.StatusChip
 import app.letsdive.ui.designsystem.glassBorder
@@ -84,9 +86,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Green = Color(0xFF34D399)
-private val Amber = Color(0xFFF59E0B)
-private val IndigoSoft = Color(0xFF818CF8)
+// Status hues resolve per theme at each call site via diveGreen /
+// diveAmber / diveIndigo / diveGrey (bright on black, deep on white).
 
 /**
  * Providers: simple words, minimal glass cards. Search + category
@@ -140,8 +141,6 @@ fun ProviderCenterScreen(
         .observeToday(settings.selectedProviderId, now)
         .collectAsState(initial = emptyList())
     val requestsToday = todayRows.count { it.outcome != "BLOCKED_LOCALLY" }
-    val selectedModel = ProviderRegistry.provider(settings.selectedProviderId)
-        ?.models?.firstOrNull { it.modelId == settings.selectedModelId }
 
     val filtering = query.isNotBlank() || tab != null
     val visible = ProviderRegistry.ALL.filter { p ->
@@ -173,6 +172,7 @@ fun ProviderCenterScreen(
                     }
                 },
                 onKeySaved = {
+                    scope.launch { runCatching { service.autoAssignModelTeam() } }
                     // A fresh key clears any earlier auth-failure mark.
                     scope.launch(Dispatchers.IO) {
                         runCatching {
@@ -235,19 +235,13 @@ fun ProviderCenterScreen(
         modifier = modifier.fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        // Sticky, bigger back button pinned top-left.
+        // Sticky back button pinned top-left. (A 1.18x graphicsLayer
+        // scale here drew over the title below: layout size was
+        // unscaled, so the visual chip overlapped following content.)
         Box(
             Modifier.fillMaxWidth().padding(bottom = 4.dp),
         ) {
-            BackChip(
-                onBack = onBack,
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = 1.18f; scaleY = 1.18f
-                        transformOrigin =
-                            androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                    },
-            )
+            BackChip(onBack = onBack)
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -268,8 +262,9 @@ fun ProviderCenterScreen(
             singleLine = true,
             shape = RoundedCornerShape(50),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IndigoSoft,
-                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                    .copy(alpha = 0.55f),
             ),
         )
         Spacer(Modifier.height(10.dp))
@@ -304,6 +299,68 @@ fun ProviderCenterScreen(
                 onOrderChanged = { routingVersion++ },
             )
             Spacer(Modifier.height(6.dp))
+            // v1.6 synced model team + Deepgram voice section.
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text("Your model team", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Main: " + settings.mainModelRoute.ifBlank { settings.selectedProviderId + " · " + settings.selectedModelId } +
+                        "\nVision: " + settings.visionModelRoute.ifBlank { "auto — best seeing model" } +
+                        "\nVoice: " + settings.voiceModelRoute.ifBlank { if ("deepgram" in keyedIds) "Deepgram" else "on this phone" } +
+                        "\nThey work together on one task. If one stops, the next continues from the same step.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val quiet = settings.voiceMode != "VOICE"
+                    TextButton(
+                        onClick = { scope.launch { settingsRepository.setVoiceReplyMode(false) } },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            if (quiet) "● Quiet" else "Quiet",
+                            color = if (quiet) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (quiet) FontWeight.Bold
+                            else FontWeight.Normal,
+                        )
+                    }
+                    TextButton(
+                        onClick = { scope.launch { settingsRepository.setVoiceReplyMode(true) } },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            if (!quiet) "● Voice" else "Voice",
+                            color = if (!quiet) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (!quiet) FontWeight.Bold
+                            else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text("Deepgram voice", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if ("deepgram" in keyedIds)
+                        "Connected. Fast listening + natural spoken replies in Voice mode. " +
+                            "Used so far: ${settings.deepgramSttSeconds / 60} min listening, " +
+                            "${settings.deepgramTtsChars} spoken characters. " +
+                            "If credit ends, voice falls back to this phone automatically."
+                    else
+                        "Add your Deepgram key below (Voice section) for fast streaming " +
+                            "listening and natural spoken replies. Test first, then Save. " +
+                            "Quiet mode spends nothing.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
         }
 
         if (filtering) {
@@ -434,75 +491,6 @@ fun ProviderCenterScreen(
             },
         )
 
-        Spacer(Modifier.height(8.dp))
-        Entrance(4) {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Text(
-                    quotaLine(requestsToday, selectedModel?.publishedFreeRpd),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(10.dp))
-                val freePerDay = selectedModel?.publishedFreeRpd
-                LinearProgressIndicator(
-                    progress = {
-                        if (freePerDay != null && freePerDay > 0) {
-                            (requestsToday.toFloat() / freePerDay)
-                                .coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(8.dp)
-                        .clip(RoundedCornerShape(50)),
-                    color = IndigoSoft,
-                    trackColor = Color.White.copy(alpha = 0.12f),
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Counted on this phone. At the limit, LETSDIVE " +
-                        "switches to another connected AI or pauses.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                var showCap by remember { mutableStateOf(false) }
-                TextButton(onClick = { showCap = !showCap }) {
-                    Text(
-                        if (showCap) "Hide daily limit"
-                        else "Daily limit: ${settings.providerDailyCap} per AI",
-                    )
-                }
-                AnimatedVisibility(showCap) {
-                    Column {
-                        var dailyCap by remember(settings.providerDailyCap) {
-                            mutableStateOf(settings.providerDailyCap.toFloat())
-                        }
-                        Slider(
-                            value = dailyCap,
-                            onValueChange = { dailyCap = it },
-                            onValueChangeFinished = {
-                                scope.launch {
-                                    settingsRepository.setProviderDailyCap(
-                                        dailyCap.toInt(),
-                                    )
-                                }
-                            },
-                            valueRange = 1f..50f,
-                            steps = 48,
-                            modifier = Modifier.semantics {
-                                contentDescription = "Daily request limit per AI"
-                            },
-                        )
-                        Text(
-                            "After ${dailyCap.toInt()} requests a day, that " +
-                                "AI rests until tomorrow.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(24.dp))
         }
     }
@@ -550,7 +538,7 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
     Box(
         modifier = Modifier.clip(shape)
             .background(
-                if (selected) DiveGradient.signatureSoft
+                if (selected) DiveGradient.signature
                 else androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(glassFill(dark), glassFill(dark)),
                 ),
@@ -558,8 +546,10 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
             )
             .border(1.dp, glassBorder(dark), shape)
             .clickable(role = Role.Button) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .semantics { contentDescription = "Category $label" },
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
@@ -625,24 +615,24 @@ private fun ProviderCard(
             Box(
                 Modifier.size(10.dp).clip(CircleShape).background(
                     when {
-                        connected || local || (hasKey && usable) -> Green
-                        hasKey -> IndigoSoft
-                        usable -> Amber
-                        else -> Color.Gray.copy(alpha = 0.6f)
+                        connected || local || (hasKey && usable) ->
+                            diveGreen(LocalIsDark.current)
+                        hasKey -> diveIndigo(LocalIsDark.current)
+                        usable -> diveAmber(LocalIsDark.current)
+                        else -> diveGrey(LocalIsDark.current)
                     },
                 ),
             )
             Text(
                 provider.displayName,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f).padding(start = 10.dp),
+                modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
             )
             when {
-                connected -> StatusChip("Connected", Green)
-                local -> StatusChip("On this phone", Green)
-                hasKey && usable -> StatusChip("Key saved", IndigoSoft)
-                hasKey -> StatusChip("Key saved", IndigoSoft)
+                connected -> StatusChip("Connected", diveGreen(LocalIsDark.current))
+                local -> StatusChip("On this phone", diveGreen(LocalIsDark.current))
+                hasKey -> StatusChip("Key saved", diveIndigo(LocalIsDark.current))
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -669,11 +659,12 @@ private fun ProviderCard(
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = when (verification) {
-                VerificationState.VERIFIED_FREE_EXACT -> Green
-                VerificationState.TRIAL -> Amber
+                VerificationState.VERIFIED_FREE_EXACT ->
+                    diveGreen(LocalIsDark.current)
+                VerificationState.TRIAL -> diveAmber(LocalIsDark.current)
                 VerificationState.PAID ->
                     MaterialTheme.colorScheme.error
-                else -> IndigoSoft
+                else -> diveIndigo(LocalIsDark.current)
             },
         )
         app.letsdive.core.provider.WaitResumePolicy.learnedLine(
@@ -745,8 +736,9 @@ private fun ProviderCard(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = IndigoSoft,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        .copy(alpha = 0.55f),
                 ),
             )
             Spacer(Modifier.height(8.dp))
@@ -802,7 +794,7 @@ private fun ProviderCard(
                         Text(
                             "In use",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Green,
+                            color = diveGreen(LocalIsDark.current),
                         )
                     } else {
                         GlassButton("Use", onClick = { onSelect(model.modelId) })
@@ -853,8 +845,9 @@ private fun ProviderCard(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = IndigoSoft,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        .copy(alpha = 0.55f),
                 ),
             )
             // Phase 13.2: every provider URL is tappable, opens Chrome.
@@ -889,8 +882,11 @@ private fun ProviderCard(
                             "the key on this phone."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (testState.canSave(fingerprint)) Green
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (testState.canSave(fingerprint)) {
+                    diveGreen(LocalIsDark.current)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
             Spacer(Modifier.height(10.dp))
             androidx.compose.foundation.layout.FlowRow(
@@ -1002,12 +998,15 @@ private fun ProviderCard(
             Text(
                 it,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (connected) Green
+                color = if (connected) diveGreen(LocalIsDark.current)
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        TextButton(onClick = { showDetails = !showDetails }) {
+        TextButton(
+            onClick = { showDetails = !showDetails },
+            contentPadding = PaddingValues(horizontal = 0.dp),
+        ) {
             Text(if (showDetails) "Hide details" else "Details")
         }
         AnimatedVisibility(showDetails) {
@@ -1145,7 +1144,10 @@ private fun RoutingSummary(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
         )
-        TextButton(onClick = { showOrder = !showOrder }) {
+        TextButton(
+            onClick = { showOrder = !showOrder },
+            contentPadding = PaddingValues(horizontal = 0.dp),
+        ) {
             Text(if (showOrder) "Hide order" else "Show order")
         }
         AnimatedVisibility(showOrder) {
@@ -1169,7 +1171,8 @@ private fun RoutingSummary(
                     ) {
                         Box(
                             Modifier.size(9.dp).clip(CircleShape).background(
-                                if (ready(p)) Green else Amber,
+                                if (ready(p)) diveGreen(LocalIsDark.current)
+                            else diveAmber(LocalIsDark.current),
                             ),
                         )
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -1218,6 +1221,10 @@ private fun RoutingSummary(
                                 }
                             },
                             enabled = index > 0,
+                            modifier = Modifier.semantics {
+                                contentDescription =
+                                    "Move ${p.displayName} earlier"
+                            },
                         ) { Text("↑") }
                         TextButton(
                             onClick = {
@@ -1231,14 +1238,21 @@ private fun RoutingSummary(
                                 }
                             },
                             enabled = index < sequenceIds.lastIndex,
+                            modifier = Modifier.semantics {
+                                contentDescription =
+                                    "Move ${p.displayName} later"
+                            },
                         ) { Text("↓") }
                     }
                 }
                 if (manualOrder.isNotEmpty()) {
-                    TextButton(onClick = {
-                        routingStore.clearManualOrder()
-                        onOrderChanged()
-                    }) { Text("Reset to default order") }
+                    TextButton(
+                        onClick = {
+                            routingStore.clearManualOrder()
+                            onOrderChanged()
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp),
+                    ) { Text("Reset to default order") }
                 }
                 val cloudMic = remember(routingVersion) {
                     routingStore.cloudMicEnabled()
@@ -1448,9 +1462,11 @@ private fun CustomProviderForm(
                             },
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = IndigoSoft,
+                            focusedBorderColor =
+                                MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor =
-                                Color.White.copy(alpha = 0.18f),
+                                MaterialTheme.colorScheme.outline
+                                    .copy(alpha = 0.55f),
                         ),
                     )
                 }
@@ -1494,9 +1510,11 @@ private fun CustomProviderForm(
                                 shape = RoundedCornerShape(16.dp),
                                 colors =
                                     OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = IndigoSoft,
-                                        unfocusedBorderColor = Color.White
-                                            .copy(alpha = 0.18f),
+                                        focusedBorderColor =
+                                            MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor =
+                                            MaterialTheme.colorScheme.outline
+                                                .copy(alpha = 0.55f),
                                     ),
                             )
                         }
@@ -1542,7 +1560,7 @@ private fun CustomProviderForm(
                                     Text(
                                         if (selected) "●" else "○",
                                         color = if (selected) {
-                                            Green
+                                            diveGreen(LocalIsDark.current)
                                         } else {
                                             MaterialTheme.colorScheme
                                                 .onSurfaceVariant
@@ -1562,6 +1580,8 @@ private fun CustomProviderForm(
                                                 FontWeight.Normal
                                             },
                                             maxLines = 1,
+                                            overflow = androidx.compose.ui.text
+                                                .style.TextOverflow.Ellipsis,
                                         )
                                         val badges = usable.badges()
                                         if (badges.isNotEmpty()) {
@@ -1575,6 +1595,9 @@ private fun CustomProviderForm(
                                                     .colorScheme
                                                     .onSurfaceVariant,
                                                 maxLines = 1,
+                                                overflow = androidx.compose.ui
+                                                    .text.style
+                                                    .TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
@@ -1585,7 +1608,12 @@ private fun CustomProviderForm(
                                             "best here",
                                             style = MaterialTheme
                                                 .typography.bodySmall,
-                                            color = Green,
+                                            color = diveGreen(
+                                                LocalIsDark.current,
+                                            ),
+                                            maxLines = 1,
+                                            modifier = Modifier
+                                                .padding(start = 8.dp),
                                         )
                                     }
                                 }
@@ -1631,7 +1659,9 @@ private fun CustomProviderForm(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (shapeChoice == null) {
-                        GradientButton("Auto-detect", onClick = {})
+                        GradientButton("Auto-detect", onClick = {
+                            shapeChoice = null
+                        })
                     } else {
                         GlassButton("Auto-detect", onClick = {
                             shapeChoice = null
@@ -1641,7 +1671,9 @@ private fun CustomProviderForm(
                     app.letsdive.core.provider.CustomApiShape.entries
                         .forEach { option ->
                             if (option == shapeChoice) {
-                                GradientButton(option.label, onClick = {})
+                                GradientButton(option.label, onClick = {
+                                    shapeChoice = option
+                                })
                             } else {
                                 GlassButton(option.label, onClick = {
                                     shapeChoice = option
@@ -1677,13 +1709,25 @@ private fun CustomProviderForm(
                                 .onSurfaceVariant,
                         )
                     }
-                    GlassButton("−", onClick = {
-                        position = (position - 1).coerceAtLeast(0)
-                    })
+                    GlassButton(
+                        "−",
+                        onClick = {
+                            position = (position - 1).coerceAtLeast(0)
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Move earlier in the order"
+                        },
+                    )
                     Spacer(Modifier.size(8.dp))
-                    GlassButton("+", onClick = {
-                        position = (position + 1).coerceAtMost(17)
-                    })
+                    GlassButton(
+                        "+",
+                        onClick = {
+                            position = (position + 1).coerceAtMost(17)
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Move later in the order"
+                        },
+                    )
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -1717,7 +1761,7 @@ private fun CustomProviderForm(
                         it,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (testState.canSave(fingerprint)) {
-                            Green
+                            diveGreen(LocalIsDark.current)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },

@@ -116,14 +116,14 @@ class Phase10LogicTest {
     }
 
     @Test
-    fun `human time size and quota lines`() {
+    fun `human time size and usage lines`() {
         val now = 1_700_000_000_000L
         assertEquals("just now", humanTime(now - 10_000, now))
         assertEquals("5 min ago", humanTime(now - 5 * 60_000, now))
         assertEquals("yesterday", humanTime(now - 86_400_000, now))
         assertEquals("512 B", humanSize(512))
         assertEquals("2 KB", humanSize(2048))
-        assertEquals("12 of 50 free requests used today", quotaLine(12, 50))
-        assertEquals("3 requests used today", quotaLine(3, null))
+        assertEquals("12 requests used today", quotaLine(12))
+        assertEquals("3 requests used today", quotaLine(3))
     }
 }

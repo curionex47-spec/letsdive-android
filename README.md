@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/curionex47-spec/letsdive-android/releases"><img src="https://img.shields.io/badge/release-v1.5.0-35B6C2?style=flat-square" alt="Release v1.5.0"></a>
+  <a href="https://github.com/curionex47-spec/letsdive-android/releases"><img src="https://img.shields.io/badge/release-v1.6.0-2DD4BF?style=flat-square" alt="Release v1.6.0"></a>
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-0C2B33?style=flat-square" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Kotlin-100%25-6D5DF6?style=flat-square" alt="Kotlin">
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/unit%20tests-376%20passing-2E7D32?style=flat-square" alt="376 unit tests passing">
+  <img src="https://img.shields.io/badge/unit%20tests-435%20passing-2E7D32?style=flat-square" alt="435 unit tests passing">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-35B6C2?style=flat-square" alt="MIT licence"></a>
 </p>
 
@@ -22,6 +22,11 @@ is finished or it hits a boundary that genuinely needs you. It works
 silently: no voice replies, no chatter, just a small control pill, a
 travelling cursor, and a short text bubble under the cursor saying what
 it is doing.
+
+**New in v1.6.0:** a beautiful black-gradient look, an auto-chosen
+model team (best reasoning + best vision + voice, synced on one task),
+streaming Deepgram voice with Quiet/Voice modes, no app request
+limiter, and a much faster deterministic fast path.
 
 LETSDIVE is bring-your-own-key. It routes across free AI provider tiers
 with automatic failover, and a hard zero-spend rule means it can never
@@ -72,13 +77,16 @@ are never lost because an API said "429".
 
 | Area | What you get |
 | --- | --- |
+| **Deepgram voice** | Streaming listening with live words in the bubble and natural spoken replies when connected; credit ends or network fails and voice falls back to this phone automatically, same task. |
+| **Model team** | Enter any API key and LETSDIVE fetches its models, auto-chooses the best reasoning + vision pair (tested before switching), and syncs them on one shared task state. One stops, the next continues from the same step. |
+| **Fast by design** | Deterministic on-device matching first (including Hinglish), screen-tree reuse, millisecond latency budgets recorded per step — the model is the last resort, not the first. |
 | **Voice that listens first** | Tap the mic once and it stays open. It hears the *whole* command before acting — never jumps in on a half-finished sentence. Say "stop" and it stops immediately. |
-| **Silent by design** | One mode: silent. Replies are short text in the bubble below the cursor. No text-to-speech, no wasted tokens. |
+| **Quiet or Voice** | Quiet (default): silent text bubble below the cursor. Voice: natural spoken replies, sentence-streamed, interrupt any time by speaking or saying "stop". |
 | **Real grounding** | Targets are found in the accessibility tree first; if a screen is too thin to read (video feeds, splash screens), a consented screen frame goes to a vision model that returns exact coordinates. The cursor travels to the target centre, taps, then re-observes to verify. |
 | **Human-like app opening** | It finds the app icon, moves the cursor onto it and taps — like you would. Direct launch is only a fallback, and it says so. |
 | **82 built-in skills** | Real guidance skills (search, messaging, files, research, forms, media and more), auto-selected with recorded reasons and combined into dependency-aware multi-skill plans. |
 | **Skill import** | Import skills from a ZIP archive or a GitHub link. Everything is inspected (traversal, archive bombs, executables, licence) and quarantined until you explicitly trust it. |
-| **Provider ecosystem** | A researched catalogue of 51 providers with honest free/trial/unknown status, a quality-first free fallback chain, quota tracking and health-aware routing. |
+| **Provider ecosystem** | A researched catalogue of 51 providers with honest free/trial/unknown status, a quality-first free fallback chain, health-aware routing, no app-imposed request cap. |
 | **Custom providers** | Paste a base URL and API key: LETSDIVE auto-detects OpenAI- vs Anthropic-compatible, fetches the model list, and shows only models it can actually use — best one pre-picked. |
 | **Test first, then save** | For chat providers, your key is tested *before* it is saved. Green "Connected" first, Save second. |
 | **Persistent work** | Todo lists, detailed checkpoints, auto-resume after reboot or process death, and session-grouped task history with auto-generated headlines. |
@@ -160,8 +168,9 @@ Gemini → Groq → Requesty → OpenRouter → Cloudflare Workers AI → Z.AI �
 SambaNova → Cerebras → NVIDIA NIM → Alibaba Cloud → Cohere → OpenTyphoon
 → Scaleway → AnyAPI → LLM7 → Merkium → Api.Airforce → UnoRouter
 
-Unavailable, incompatible, paid, unverified or out-of-quota routes are
-skipped automatically. A refusal or cancellation is never bypassed by
+Unavailable, incompatible, paid or unverified routes are
+skipped automatically. LETSDIVE imposes no request cap of its own:
+a task uses as many requests as it needs. A refusal or cancellation is never bypassed by
 switching providers. Trial providers only join if you explicitly enable
 them. There is no zero-spend toggle to forget: the rule is always on.
 
@@ -199,6 +208,37 @@ Details: [SECURITY.md](SECURITY.md) ·
 [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) ·
 [docs/ANDROID_PERMISSIONS.md](docs/ANDROID_PERMISSIONS.md)
 
+## How it compares
+
+| | Typical assistant | LETSDIVE |
+| --- | --- | --- |
+| Answers questions | Yes | Yes |
+| Operates apps for you | Rarely | Yes — visible cursor, verified taps |
+| Works on free tiers | Usually paid | Yes — zero-spend routing, no app request cap |
+| Provider limit mid-task | Task dies | Switches model, continues same step |
+| Voice | Chat only | Quiet/Voice, streaming, interruptible |
+| Shows its work | No | Activity History with per-step timings |
+
+## FAQ
+
+**Does it cost money?** LETSDIVE itself is free and MIT-licensed.
+It uses your own provider keys; auto-routing only uses verified-free
+models. Optional voice credit (for example Deepgram) is yours, shown
+plainly, and Quiet mode spends nothing.
+
+**Which phone?** Android 8.0+. Built and tuned on a mid-range phone,
+not a flagship.
+
+**Is my screen sent anywhere?** Only inside a session you consented
+to, and a frame goes to a vision model only when the accessibility
+tree cannot ground the target. Password fields are redacted and
+never acted on.
+
+**What if a provider hits its limit?** LETSDIVE switches to the next
+model and continues from the same checkpoint; if every route is
+cooling down it waits and retries — unlimited rounds until work
+resumes or you press Stop.
+
 ## Known limitations
 
 Honesty is a feature here, so, plainly:
@@ -207,8 +247,8 @@ Honesty is a feature here, so, plainly:
   some apps expose very little to accessibility services; vision
   grounding helps but is not magic.
 - Free provider tiers have real limits (requests per day, context,
-  data-use terms). When every route is exhausted, the task pauses with a
-  plain reason instead of pretending.
+  data-use terms). When every provider itself is rate-limiting,
+  LETSDIVE waits and resumes instead of giving up.
 - Provider free-tier terms change over time; the catalogue is dated and
   re-verified periodically, but a provider may change its limits before
   we update it.
@@ -255,7 +295,7 @@ passing tests are never presented as a device pass.
 - [Skills system](docs/SKILLS_SYSTEM_ARCHITECTURE.md) and [built-in catalogue](docs/BUILT_IN_SKILL_CATALOGUE.md)
 - [Activity History](docs/ACTIVITY_HISTORY_AND_EVENT_SCHEMA.md) and [workflow recovery](docs/AUTONOMOUS_WORKFLOW_RECOVERY.md)
 - [Security model](docs/SECURITY_MODEL.md) · [Permissions](docs/ANDROID_PERMISSIONS.md) · [Signing](docs/SIGNING.md)
-- [Changelog](CHANGELOG.md) · [Release notes](RELEASE_NOTES_v1.5.0.md)
+- [Changelog](CHANGELOG.md) · [Release notes](RELEASE_NOTES_v1.6.0.md)
 
 </details>
 

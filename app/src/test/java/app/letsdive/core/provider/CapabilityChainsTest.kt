@@ -26,7 +26,7 @@ class CapabilityChainsTest {
             ProviderRegistry.provider(id)!!,
             ProviderRegistry.provider(id)!!.defaultModel,
             hasKey = true,
-            usage = RouteUsage(0, 20, 2),
+            usage = RouteUsage(0),
             testPassed = false, trialEnabled = false,
             accountIdPresent = true,
         )

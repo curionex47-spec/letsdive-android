@@ -240,7 +240,7 @@ class RateLimitTest {
 
     private fun candidate(
         health: ProviderHealth?,
-        usage: RouteUsage = RouteUsage(0, 0),
+        usage: RouteUsage = RouteUsage(0),
         hasKey: Boolean = true,
     ): ChainCandidate {
         val provider = ProviderRegistry.provider("openrouter")!!
@@ -267,32 +267,40 @@ class RateLimitTest {
         assertEquals(now + 90_000L, ready)
     }
 
-    @Test fun dailyExhaustedWaitsForReset() {
+    @Test fun learnedRpdAloneNeverRestsRoute() {
+        // v1.6.0: learned/published daily numbers are information
+        // only. Even past them locally, route is eligible now and
+        // not "waitable" - only a real provider 429 cooldown waits.
+        val c = candidate(
+            ProviderHealth(
+                "openrouter",
+                learnedRpd = 50,
+                limitResetAtMillis = now + 5 * 3_600_000L,
+            ),
+            usage = RouteUsage(requestsToday = 10_000),
+        )
+        assertNull(FallbackChain.waitableReadyAt(c, now))
+        assertNull(
+            FallbackChain.skipReason(
+                c, setOf(Capability.TEXT),
+                DataSensitivity.PERSONAL, now,
+            ),
+        )
+    }
+
+    @Test fun providerCooldownStillWaitableAfterHeavyUse() {
         val ready = FallbackChain.waitableReadyAt(
             candidate(
                 ProviderHealth(
                     "openrouter",
                     learnedRpd = 50,
-                    limitResetAtMillis = now + 5 * 3_600_000L,
+                    cooldownUntilMillis = now + 90_000L,
                 ),
-                usage = RouteUsage(requestsToday = 50, localDailyCap = 0),
+                usage = RouteUsage(requestsToday = 10_000),
             ),
             now,
         )
-        assertEquals(now + 5 * 3_600_000L, ready)
-    }
-
-    @Test fun dailyExhaustedUnknownResetWaitsForUtcDayEnd() {
-        val ready = FallbackChain.waitableReadyAt(
-            candidate(
-                ProviderHealth("openrouter", learnedRpd = 50),
-                usage = RouteUsage(requestsToday = 50, localDailyCap = 0),
-            ),
-            now,
-        )
-        val expected = QuotaMath.dayStartMillis(QuotaMath.epochDay(now)) +
-            QuotaMath.DAY_MILLIS
-        assertEquals(expected, ready)
+        assertEquals(now + 90_000L, ready)
     }
 
     @Test fun permanentStatesAreNotWaitable() {

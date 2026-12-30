@@ -76,13 +76,11 @@ fun humanSize(bytes: Long?): String = when {
     else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
-/** Human quota line: "12 of 50 free requests used today". */
-fun quotaLine(usedToday: Int, freePerDay: Int?): String =
-    if (freePerDay != null && freePerDay > 0) {
-        "$usedToday of $freePerDay free requests used today"
-    } else {
-        "$usedToday requests used today"
-    }
+/**
+ * Human usage line, information only (v1.6.0: no app request cap):
+ * "12 requests used today".
+ */
+fun quotaLine(usedToday: Int): String = "$usedToday requests used today"
 
 // ---- cursor speech bubble placement ---------------------------------------
 

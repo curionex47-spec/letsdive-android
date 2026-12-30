@@ -9,8 +9,8 @@ import app.letsdive.core.zerospend.Route
  * directives applied: saving a key is the owner's consent to use that
  * provider, any keyed provider with an adapter is usable (Gemini
  * included), free models are preferred, a provider is never called
- * without a key, and a local daily limit pauses or falls back instead
- * of ever surprising the owner. The mechanism is invisible in the UI;
+ * without a key, and no app-imposed request cap ever rests a provider
+ * (owner directive v1.6.0: use as many requests as a task needs). The mechanism is invisible in the UI;
  * details state cost in plain words. See docs/PROVIDER_REGISTRY.md and
  * docs/ZERO_SPEND_FIREWALL.md (internal name only).
  *
@@ -135,41 +135,24 @@ data class ProviderHealth(
     val authFailed: Boolean get() = lastErrorKind == ProviderErrorKind.AUTH.name
 }
 
-/** Local usage snapshot the router/fallback reason about. */
+/**
+ * Local usage snapshot, information only (v1.6.0): LETSDIVE imposes
+ * no request cap of its own - a task uses as many requests as it
+ * needs. Provider-imposed limits are handled by RPM self-throttle,
+ * 429 cooldown, fallback and unlimited wait-and-resume, never by
+ * resting a provider on local counting.
+ */
 data class RouteUsage(
     /** Requests recorded locally today (local estimate, labelled as such). */
-    val requestsToday: Int,
-    /** Owner-configured conservative local daily cap. */
-    val localDailyCap: Int,
-    /** Requests held back for essential operations. */
-    val reserveRequests: Int = 0,
-) {
-    /**
-     * Effective daily ceiling: the smaller of the published free RPD
-     * (when known) and the local cap, minus the reserve. Null when
-     * neither bound is known (no local cap set and no published quota):
-     * the owner's saved key is then the consent boundary.
-     */
-    fun effectiveLimit(publishedFreeRpd: Int?): Int? {
-        val bounds = listOfNotNull(publishedFreeRpd, localDailyCap.takeIf { it > 0 })
-        if (bounds.isEmpty()) return null
-        return (bounds.min() - reserveRequests).coerceAtLeast(0)
-    }
+    val requestsToday: Int = 0,
+)
 
-    fun exhausted(publishedFreeRpd: Int?): Boolean {
-        val limit = effectiveLimit(publishedFreeRpd) ?: return false
-        return requestsToday >= limit
-    }
-}
-
-fun ModelProfile.toRoute(providerId: String, usage: RouteUsage): Route = Route(
+fun ModelProfile.toRoute(providerId: String): Route = Route(
     providerId = providerId,
     modelId = modelId,
     pricingState = pricingState,
     trialExpiresAtMillis = trialExpiresAtMillis,
     balanceConfirmed = false,
-    quotaUsed = usage.requestsToday,
-    quotaLimit = usage.effectiveLimit(publishedFreeRpd),
 )
 
 data class RoutingRequest(
@@ -195,11 +178,11 @@ object ProviderRouter {
      * First choice of the fallback chain. A provider is eligible only
      * when it has a chat adapter, a saved key ([keyedProviderIds]),
      * the required capabilities, privacy allows the sensitivity, it is
-     * not auth-failed, not cooling down, and not past its daily limit.
+     * not auth-failed and not cooling down. No app request cap.
      * Owner-selected first; then free models before trial/unknown,
      * healthier and faster first. [zeroSpendEnabled] is retained for
      * source compatibility; the protective mechanism is now key-consent
-     * + free preference + local daily limit (see docs), so the flag no
+     * + free preference (see docs), so the flag no
      * longer blocks a provider the owner deliberately keyed.
      */
     fun route(
@@ -223,7 +206,7 @@ object ProviderRouter {
                     hasKey = provider.keyProviderId in keyedProviderIds ||
                         provider.providerId in keyedProviderIds,
                     usage = usageByProvider[provider.providerId]
-                        ?: RouteUsage(requestsToday = 0, localDailyCap = 0),
+                        ?: RouteUsage(),
                     health = healthByProvider[provider.providerId],
                     testPassed = provider.providerId in testPassedIds,
                     trialEnabled = provider.providerId in trialEnabledIds,
@@ -241,7 +224,7 @@ object ProviderRouter {
             ?: return RoutingDecision.Paused(
                 listOf(
                     "No connected AI is ready right now. Add a key in " +
-                        "Providers, or wait for a daily limit to reset.",
+                        "Providers, or wait for a provider limit to reset.",
                 ),
             )
         return RoutingDecision.Selected(
@@ -250,7 +233,7 @@ object ProviderRouter {
             reasons = listOf(
                 "Capabilities ${request.requiredCapabilities} satisfied.",
                 "Cost: ${first.model.freeStatus.plainWords.lowercase()}; " +
-                    "key saved by owner; daily limit not reached.",
+                    "key saved by owner; no app request cap.",
                 "Privacy class ${first.provider.privacyClass} allows " +
                     "${request.sensitivity}.",
             ),

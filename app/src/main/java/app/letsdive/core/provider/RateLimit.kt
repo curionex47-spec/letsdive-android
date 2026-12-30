@@ -13,8 +13,8 @@ package app.letsdive.core.provider
  *    and rarely eats a 429. Window full = wait for a slot, never
  *    fire-and-hope.
  * 3. On 429 anyway: honour Retry-After/cooldown, switch to the next
- *    fallback provider. If every route is cooling down or daily-
- *    exhausted, wait until the earliest reset and retry the whole
+ *    fallback provider. If every route is cooling down, wait
+ *    until the earliest reset and retry the whole
  *    chain — unlimited rounds, until success or the owner stops.
  *    Permanent errors (auth/bad request/refusal/safety/local block)
  *    are never retried or bypassed by waiting.
@@ -323,7 +323,7 @@ object WaitResumePolicy {
     /**
      * Wait before round [round] (1-based) retries the chain.
      * [earliestReadyAtMillis] is the soonest any route may work again
-     * (cooldown/reset/circuit), or null when unknown (daily quota
+     * (cooldown/reset/circuit), or null when unknown (provider limit
      * with no published reset): then back off exponentially to the
      * recheck cap and keep going, unlimited.
      */
@@ -366,13 +366,15 @@ object WaitResumePolicy {
     fun learnedLine(learnedRpm: Int?, learnedRpd: Int?): String? = when {
         learnedRpm != null && learnedRpd != null ->
             "Limit learned from your key: $learnedRpm per minute, " +
-                "$learnedRpd per day. LETSDIVE stays inside it."
+                "$learnedRpd per day (provider limit; if the " +
+                "provider says no, LETSDIVE switches or waits)."
         learnedRpm != null ->
             "Limit learned from your key: $learnedRpm requests per " +
                 "minute. LETSDIVE stays inside it."
         learnedRpd != null ->
-            "Limit learned from your key: $learnedRpd requests per " +
-                "day. LETSDIVE stays inside it."
+            "Provider limit learned from your key: $learnedRpd " +
+                "requests per day. No app cap; LETSDIVE switches " +
+                "or waits if the provider says no."
         else -> null
     }
 }

@@ -2,7 +2,6 @@ package app.letsdive.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -40,18 +38,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.letsdive.data.AppSettings
-import app.letsdive.data.SecureKeyStore
 import app.letsdive.data.ThemeChoice
 import app.letsdive.domain.AttachmentRef
 import app.letsdive.domain.TaskItem
@@ -61,7 +57,6 @@ import app.letsdive.ui.designsystem.DiveGradient
 import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.LocalMotionTokens
 import app.letsdive.ui.designsystem.glassBorder
-import app.letsdive.ui.designsystem.glassFill
 import app.letsdive.ui.home.HomeScreen
 import app.letsdive.ui.local.LocalIntelligenceScreen
 import app.letsdive.ui.memory.MemoryScreen
@@ -299,7 +294,9 @@ private fun BackRow(title: String, onBack: () -> Unit) {
             title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 14.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 14.dp),
         )
     }
 }
@@ -315,9 +312,12 @@ private fun GlassNavBar(
     val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
+            .fillMaxWidth()
             .clip(shape)
             .background(
-                if (dark) Color(0xFF121736).copy(alpha = 0.94f)
+                // Charcoal glass, matching the black-gradient cards
+                // (was an off-palette navy).
+                if (dark) Color(0xFF16181E).copy(alpha = 0.96f)
                 else Color.White.copy(alpha = 0.92f),
                 shape,
             )
@@ -327,27 +327,24 @@ private fun GlassNavBar(
     ) {
         Destination.entries.forEach { dest ->
             val selected = destination == dest
-            val scale by animateFloatAsState(
-                targetValue = if (selected) 1.06f else 1f,
-                animationSpec = tween(LocalMotionTokens.current.standardMillis),
-                label = "navScale",
-            )
             val tint by animateColorAsState(
                 targetValue = if (selected) Color.White
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 animationSpec = tween(LocalMotionTokens.current.standardMillis),
                 label = "navTint",
             )
+            // Equal quarters: fixed 18dp side padding per item overflowed
+            // 360dp screens and squeezed the labels.
             Column(
                 modifier = Modifier
-                    .graphicsLayer { scaleX = scale; scaleY = scale }
-                    .clip(CircleShape)
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
                     .then(
-                        if (selected) Modifier.background(DiveGradient.signature, CircleShape)
+                        if (selected) Modifier.background(DiveGradient.signature, RoundedCornerShape(50))
                         else Modifier,
                     )
                     .clickable(role = Role.Tab) { onSelect(dest) }
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
                     .semantics { contentDescription = dest.label },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -362,6 +359,8 @@ private fun GlassNavBar(
                     style = MaterialTheme.typography.labelMedium,
                     color = tint,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

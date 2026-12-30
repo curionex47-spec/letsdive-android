@@ -3,6 +3,8 @@ package app.letsdive.ui.memory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,10 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +48,8 @@ import app.letsdive.domain.TaskItem
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.EmptyState
 import app.letsdive.ui.designsystem.GlassButton
+import app.letsdive.ui.designsystem.LocalIsDark
+import app.letsdive.ui.designsystem.diveGreen
 import app.letsdive.ui.designsystem.GlassCard
 import app.letsdive.ui.designsystem.GlassSectionTitle
 import app.letsdive.ui.designsystem.GradientButton
@@ -186,7 +187,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(10.dp))
             StatusChip(
                 "Shared with every provider",
-                androidx.compose.ui.graphics.Color(0xFF34D399),
+                diveGreen(LocalIsDark.current),
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -215,15 +216,14 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
             ) {
-                Button(onClick = { pickWorkspace.launch(null) }) {
-                    Text(
-                        if (workspaceUri == null) "Choose folder"
-                        else "Change folder",
-                        maxLines = 1, softWrap = false,
-                    )
-                }
+                GradientButton(
+                    if (workspaceUri == null) "Choose folder"
+                    else "Change folder",
+                    onClick = { pickWorkspace.launch(null) },
+                )
                 if (workspaceUri != null && wsStatus.accessible) {
-                    OutlinedButton(
+                    GlassButton(
+                        "Verify structure",
                         onClick = {
                             scope.launch {
                                 message = withContext(Dispatchers.IO) {
@@ -231,8 +231,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                                 }
                             }
                         },
-                        modifier = Modifier.padding(start = DiveSpacing.sm),
-                    ) { Text("Verify structure") }
+                    )
                 }
             }
 
@@ -254,19 +253,19 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                             verticalArrangement =
                                 Arrangement.spacedBy(DiveSpacing.sm),
                         ) {
-                            Button(onClick = {
+                            GradientButton("Resume task", onClick = {
                                 AgentRunner.resumeCheckpoint(context, latestCheckpoint)
                                 message = "Resuming — watch the cursor/captions."
-                            }) { Text("Resume task") }
-                            OutlinedButton(
+                            })
+                            GlassButton(
+                                "Discard",
                                 onClick = {
                                     scope.launch {
                                         repo.deleteCheckpoint(latestCheckpoint.runId)
                                         message = "Saved place discarded."
                                     }
                                 },
-                                modifier = Modifier.padding(start = DiveSpacing.sm),
-                            ) { Text("Discard") }
+                            )
                         }
                     }
                 }
@@ -278,16 +277,16 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(DiveSpacing.sm),
             ) {
-                Button(onClick = {
+                GradientButton("Export backup", onClick = {
                     exportLauncher.launch("letsdive-backup.zip")
-                }) { Text("Export backup", maxLines = 1, softWrap = false) }
-                OutlinedButton(
+                })
+                GlassButton(
+                    "Restore…",
                     onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) },
-                    modifier = Modifier.padding(start = DiveSpacing.sm),
-                ) { Text("Restore…") }
+                )
             }
             if (workspaceUri != null && wsStatus.accessible) {
-                OutlinedButton(onClick = {
+                GlassButton("Back up to my folder", onClick = {
                     scope.launch {
                         val bytes = repo.createBackup(tasksMarkdown())
                         message = withContext(Dispatchers.IO) {
@@ -297,7 +296,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                             )
                         }
                     }
-                }) { Text("Back up to my folder") }
+                })
             }
 
             GlassSectionTitle("⇄  Switch provider")
@@ -306,7 +305,8 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(
+            GlassButton(
+                "Save a summary for later",
                 onClick = {
                     scope.launch {
                         val s = settingsRepo.settings.first()
@@ -320,13 +320,10 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                     }
                 },
                 modifier = Modifier.padding(vertical = DiveSpacing.sm),
-            ) { Text("Save a summary for later") }
+            )
             handoffText?.let {
                 GlassCard(Modifier.fillMaxWidth()) {
-                    Text(
-                        it, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(DiveSpacing.md),
-                    )
+                    Text(it, style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (handoffs.isNotEmpty()) {
@@ -387,7 +384,12 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                             }
                             TextButton(
                                 onClick = { deleteTarget = entry },
-                            ) { Text("Delete") }
+                            ) {
+                                Text(
+                                    "Delete",
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }
@@ -400,10 +402,11 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
-            Button(
+            GradientButton(
+                "Add memory",
                 onClick = { showAdd = true },
                 modifier = Modifier.padding(vertical = DiveSpacing.sm),
-            ) { Text("Add memory") }
+            )
             if (visible.isEmpty()) {
                 EmptyState(
                     title = if (entries.isEmpty()) "No memory yet" else "No matches",
@@ -432,12 +435,17 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                     )
                     Row {
                         TextButton(onClick = { editing = entry }) { Text("Correct") }
-                        TextButton(onClick = { deleteTarget = entry }) { Text("Delete") }
+                        TextButton(onClick = { deleteTarget = entry }) {
+                            Text(
+                                "Delete",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }
         }
-        item { Spacer(Modifier.height(110.dp)) }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 
     if (showAdd || editing != null) {
@@ -463,7 +471,9 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 TextButton(onClick = {
                     scope.launch { repo.deleteEntry(target.id) }
                     deleteTarget = null
-                }) { Text("Delete") }
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
@@ -476,6 +486,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             onDismissRequest = { restorePreview = null },
             title = { Text("Restore preview") },
             text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     if (preview.checksumsOk) {
                         "Format v${preview.formatVersion} · ${preview.files.size} files · " +
@@ -487,6 +498,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                             preview.problems.joinToString("\n") { "• $it" }
                     },
                 )
+                }
             },
             confirmButton = {
                 if (preview.checksumsOk) {
@@ -520,7 +532,7 @@ private fun MemoryEditDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Add memory" else "Correct memory") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     title, { title = it }, label = { Text("Title") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -534,7 +546,10 @@ private fun MemoryEditDialog(
                     modifier = Modifier.fillMaxWidth().padding(top = DiveSpacing.sm),
                     singleLine = true,
                 )
-                Row(Modifier.padding(top = DiveSpacing.sm)) {
+                FlowRow(
+                    Modifier.padding(top = DiveSpacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(DiveSpacing.xs),
+                ) {
                     MemoryKind.entries.take(3).forEach { k ->
                         TextButton(onClick = { kind = k }) {
                             Text(

@@ -37,12 +37,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.letsdive.core.ui.TaskFix
 import app.letsdive.domain.AttachmentRef
 import app.letsdive.domain.TaskItem
 import app.letsdive.ui.designsystem.BrandMark
-import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.EmptyState
 import app.letsdive.ui.designsystem.Entrance
 import app.letsdive.ui.designsystem.GlassButton
@@ -50,8 +49,10 @@ import app.letsdive.ui.designsystem.GlassCard
 import app.letsdive.ui.designsystem.GlassSectionTitle
 import app.letsdive.ui.designsystem.GradientButton
 import app.letsdive.ui.designsystem.GradientText
+import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.StatusChip
-import app.letsdive.ui.designsystem.TaskCard
+import app.letsdive.ui.designsystem.diveAmber
+import app.letsdive.ui.designsystem.diveGreen
 import android.app.Activity
 import android.media.projection.MediaProjectionManager
 import androidx.compose.material3.AlertDialog
@@ -237,7 +238,7 @@ fun submit(run: Boolean) {
         Entrance(0) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrandMark(Modifier.size(38.dp), routeColor = MaterialTheme.colorScheme.primary)
-                Column(Modifier.padding(start = 12.dp)) {
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(
                         "LETSDIVE",
                         style = MaterialTheme.typography.titleLarge,
@@ -248,6 +249,7 @@ fun submit(run: Boolean) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -274,6 +276,7 @@ fun submit(run: Boolean) {
                         else -> "▶  Start autopilot"
                     },
                     onClick = { startAutopilot() },
+                    enabled = !agentStatus.running,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
@@ -306,11 +309,14 @@ fun submit(run: Boolean) {
                     },
                     minLines = 3,
                     isError = formError != null,
-                    supportingText = { formError?.let { Text(it) } },
+                    supportingText = formError?.let { error -> { Text(error) } },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
+                        // Visible focus ring; transparent borders gave no
+                        // indication the composer was active.
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = Color.Transparent,
-                        errorBorderColor = Color.Transparent,
+                        errorBorderColor = MaterialTheme.colorScheme.error,
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
                     ),
@@ -325,16 +331,17 @@ fun submit(run: Boolean) {
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         IconButton(
                             onClick = { attachments = attachments - attachment },
-                            modifier = Modifier.size(36.dp).semantics {
+                            modifier = Modifier.size(48.dp).semantics {
                                 contentDescription = "Remove ${attachment.displayName}"
                             },
                         ) {
                             Icon(
                                 Icons.Filled.Close, contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -380,9 +387,9 @@ fun submit(run: Boolean) {
                         else -> "Add free key"
                     },
                     when {
-                        agentStatus.running -> Color(0xFF34D399)
-                        hasApiKey -> Color(0xFF34D399)
-                        else -> Color(0xFFF59E0B)
+                        agentStatus.running -> diveGreen(LocalIsDark.current)
+                        hasApiKey -> diveGreen(LocalIsDark.current)
+                        else -> diveAmber(LocalIsDark.current)
                     },
                 )
             }
@@ -408,7 +415,10 @@ fun submit(run: Boolean) {
 
         if (agentStatus.running) {
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 GlassButton("Pause", onClick = { app.letsdive.agent.AgentRunner.pause() })
                 GlassButton("Resume", onClick = { app.letsdive.agent.AgentRunner.resume() })
                 GradientButton("Stop", onClick = { app.letsdive.agent.AgentRunner.stop() })
@@ -475,6 +485,7 @@ fun submit(run: Boolean) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Spacer(Modifier.weight(1f))
         }
         Spacer(Modifier.height(24.dp))
     }

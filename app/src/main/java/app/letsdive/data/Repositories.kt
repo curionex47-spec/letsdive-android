@@ -87,7 +87,7 @@ enum class ThemeChoice { SYSTEM, LIGHT, DARK }
 
 data class AppSettings(
     val onboardingComplete: Boolean = false,
-    val themeChoice: ThemeChoice = ThemeChoice.SYSTEM,
+    val themeChoice: ThemeChoice = ThemeChoice.DARK,
     /** Spec §8.3: Zero-Spend defaults ON. */
     val zeroSpendEnabled: Boolean = true,
     /** Legacy mirror of voiceMode == SILENT (kept for update-in-place). */
@@ -97,8 +97,15 @@ data class AppSettings(
      * decodes old settings. Phase 13: one silent mode, voice input
      * only, no spoken replies — these are never read for behaviour.
      */
-    val voiceMode: String = "SILENT",
+    val voiceMode: String = "QUIET",
     val speakReplies: Boolean = false,
+    /** v1.6 synced model pair (provider:model), empty = auto. */
+    val mainModelRoute: String = "",
+    val visionModelRoute: String = "",
+    val voiceModelRoute: String = "",
+    /** Deepgram usage awareness (owner credit, plain counters). */
+    val deepgramSttSeconds: Long = 0,
+    val deepgramTtsChars: Long = 0,
     /** Spec §3: reduced motion replaces non-essential animation. */
     val reducedMotion: Boolean = false,
     /** Phase 2 floating assistant. Default OFF: overlay only after the
@@ -116,10 +123,10 @@ data class AppSettings(
     /** Phase 5 provider selection; only verified-free models are selectable. */
     val selectedProviderId: String = "openrouter",
     val selectedModelId: String = "openrouter/free",
-    /** Conservative local daily request cap (§8.3); below the published 50 RPD. */
-    val providerDailyCap: Int = 20,
-    /** Requests held back for essential operations (§8.3 reserve). */
-    val providerReserveRequests: Int = 2,
+    // v1.6.0: no app-imposed request limiter. Legacy
+    // provider_daily_cap / provider_reserve_requests keys in older
+    // installs are ignored on read; tasks use as many requests as
+    // they need, provider limits handled by throttle/fallback/wait.
     /** Legacy only (Phase 11: no step limit; value kept, never used). */
     val agentStepLimit: Int = 30,
     /** Caption/narration bubble on/off (visual only, silent default). */
@@ -163,8 +170,6 @@ class SettingsRepository(private val context: Context) {
         val pillYFraction = floatPreferencesKey("pill_y_fraction")
         val selectedProviderId = stringPreferencesKey("selected_provider_id")
         val selectedModelId = stringPreferencesKey("selected_model_id")
-        val providerDailyCap = intPreferencesKey("provider_daily_cap")
-        val providerReserve = intPreferencesKey("provider_reserve_requests")
         val agentStepLimit = intPreferencesKey("agent_step_limit")
         val captionEnabled = booleanPreferencesKey("caption_enabled")
         val workspaceUri = stringPreferencesKey("workspace_uri")
@@ -173,20 +178,30 @@ class SettingsRepository(private val context: Context) {
         // Additive Phase 11 keys; absent on older installs = defaults.
         val localIntelligence = stringPreferencesKey("local_intelligence_v1")
         val localEngineRecords = stringPreferencesKey("local_engine_records_v1")
+        val mainModelRoute = stringPreferencesKey("main_model_route")
+        val visionModelRoute = stringPreferencesKey("vision_model_route")
+        val voiceModelRoute = stringPreferencesKey("voice_model_route")
+        val deepgramSttSeconds = androidx.datastore.preferences.core.longPreferencesKey("deepgram_stt_seconds")
+        val deepgramTtsChars = androidx.datastore.preferences.core.longPreferencesKey("deepgram_tts_chars")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
             onboardingComplete = prefs[Keys.onboardingComplete] ?: false,
             themeChoice = runCatching {
-                ThemeChoice.valueOf(prefs[Keys.themeChoice] ?: ThemeChoice.SYSTEM.name)
-            }.getOrDefault(ThemeChoice.SYSTEM),
+                ThemeChoice.valueOf(prefs[Keys.themeChoice] ?: ThemeChoice.DARK.name)
+            }.getOrDefault(ThemeChoice.DARK),
             zeroSpendEnabled = prefs[Keys.zeroSpend] ?: true,
             // Phase 13: one silent mode. Legacy values decode but
             // never drive behaviour.
-            silentMode = true,
-            voiceMode = "SILENT",
-            speakReplies = false,
+            silentMode = (prefs[Keys.voiceMode] ?: "QUIET") != "VOICE",
+            voiceMode = if (prefs[Keys.voiceMode] == "VOICE") "VOICE" else "QUIET",
+            speakReplies = prefs[Keys.voiceMode] == "VOICE",
+            mainModelRoute = prefs[Keys.mainModelRoute] ?: "",
+            visionModelRoute = prefs[Keys.visionModelRoute] ?: "",
+            voiceModelRoute = prefs[Keys.voiceModelRoute] ?: "",
+            deepgramSttSeconds = prefs[Keys.deepgramSttSeconds] ?: 0,
+            deepgramTtsChars = prefs[Keys.deepgramTtsChars] ?: 0,
             reducedMotion = prefs[Keys.reducedMotion] ?: false,
             floatingEnabled = prefs[Keys.floatingEnabled] ?: false,
             floatingPaused = prefs[Keys.floatingPaused] ?: false,
@@ -199,8 +214,6 @@ class SettingsRepository(private val context: Context) {
             pillYFraction = prefs[Keys.pillYFraction] ?: 0.92f,
             selectedProviderId = prefs[Keys.selectedProviderId] ?: "openrouter",
             selectedModelId = prefs[Keys.selectedModelId] ?: "openrouter/free",
-            providerDailyCap = prefs[Keys.providerDailyCap] ?: 20,
-            providerReserveRequests = prefs[Keys.providerReserve] ?: 2,
             agentStepLimit = prefs[Keys.agentStepLimit] ?: 30,
             captionEnabled = prefs[Keys.captionEnabled] ?: true,
             workspaceUri = prefs[Keys.workspaceUri],
@@ -221,8 +234,28 @@ class SettingsRepository(private val context: Context) {
     suspend fun setZeroSpend(value: Boolean) =
         context.dataStore.edit { it[Keys.zeroSpend] = value }
 
-    // Phase 13: mode/TTS setters removed with the modes themselves.
-    // Stored legacy keys are ignored on read (see settings flow).
+    /** v1.6 Quiet (default, silent) / Voice (spoken replies). */
+    suspend fun setVoiceReplyMode(voice: Boolean) =
+        context.dataStore.edit {
+            it[Keys.voiceMode] = if (voice) "VOICE" else "QUIET"
+            it[Keys.speakReplies] = voice
+            it[Keys.silentMode] = !voice
+        }
+
+    suspend fun setModelPair(main: String, vision: String, voice: String) =
+        context.dataStore.edit {
+            it[Keys.mainModelRoute] = main
+            it[Keys.visionModelRoute] = vision
+            it[Keys.voiceModelRoute] = voice
+        }
+
+    suspend fun addDeepgramUsage(sttSeconds: Long, ttsChars: Long) =
+        context.dataStore.edit {
+            it[Keys.deepgramSttSeconds] =
+                (it[Keys.deepgramSttSeconds] ?: 0) + sttSeconds.coerceAtLeast(0)
+            it[Keys.deepgramTtsChars] =
+                (it[Keys.deepgramTtsChars] ?: 0) + ttsChars.coerceAtLeast(0)
+        }
 
     suspend fun setReducedMotion(value: Boolean) =
         context.dataStore.edit { it[Keys.reducedMotion] = value }
@@ -253,12 +286,6 @@ class SettingsRepository(private val context: Context) {
             it[Keys.selectedProviderId] = providerId
             it[Keys.selectedModelId] = modelId
         }
-
-    suspend fun setProviderDailyCap(value: Int) =
-        context.dataStore.edit { it[Keys.providerDailyCap] = value.coerceIn(1, 50) }
-
-    suspend fun setProviderReserve(value: Int) =
-        context.dataStore.edit { it[Keys.providerReserve] = value.coerceIn(0, 20) }
 
     suspend fun setAgentStepLimit(value: Int) =
         context.dataStore.edit { it[Keys.agentStepLimit] = value.coerceIn(5, 60) }

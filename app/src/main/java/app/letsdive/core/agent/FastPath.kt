@@ -219,6 +219,18 @@ object ElementFinder {
     }
 
     /**
+     * v1.6 deterministic label match (Hinglish ladder, tie-safe):
+     * unique best labelled node or null — never guesses on a tie,
+     * caller may show numbered choices instead.
+     */
+    fun findLabel(snapshot: ScreenSnapshot, query: String): NodeSnapshot? =
+        when (val r = FastMatch.matchNodes(query, snapshot)) {
+            is FastMatchResult.Matched ->
+                snapshot.nodes.firstOrNull { it.index == r.match.index }
+            else -> null
+        }
+
+    /**
      * Semantic guard: a tap on an unlabelled element is refused while
      * labelled clickable elements exist on the same screen.
      */
