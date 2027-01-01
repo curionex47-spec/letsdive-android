@@ -46,6 +46,7 @@ import app.letsdive.data.WorkspaceManager
 import app.letsdive.data.toDomain
 import app.letsdive.domain.TaskItem
 import app.letsdive.ui.designsystem.DiveSpacing
+import app.letsdive.ui.designsystem.diveAnimateItem
 import app.letsdive.ui.designsystem.EmptyState
 import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.LocalIsDark
@@ -419,7 +420,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
             }
         }
         items(visible, key = { it.id }) { entry ->
-            GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
+            GlassCard(diveAnimateItem().fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
                 Column {
                     Text(entry.title, style = MaterialTheme.typography.titleSmall)
                     Text(entry.body, style = MaterialTheme.typography.bodyMedium)

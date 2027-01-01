@@ -109,6 +109,9 @@ object AgentRunner {
         /** Real measured last-step timings; 0 = not measured yet. */
         val lastModelMillis: Long = 0,
         val lastExecuteMillis: Long = 0,
+        /** Command-mode route label + measured local routing time. */
+        val commandLabel: String = "",
+        val routingMillis: Long = 0,
     )
 
     private val _status = MutableStateFlow(Status())
@@ -207,6 +210,45 @@ object AgentRunner {
             is ChatResult.Success -> ChatIntent.shortenReply(r.response.text)
             is ChatResult.Failure ->
                 "I couldn't reach the AI just now. Try again in a moment."
+        }
+    }
+
+    /**
+     * Task-complete call conversation: answer from the real task
+     * record only (summary + steps + journal in the context).
+     * Local answers first; model only for open questions; honest
+     * no-key line. Never invents what was done.
+     */
+    suspend fun completionChat(
+        context: Context,
+        summary: app.letsdive.core.call.CompletionSummary,
+        history: List<Pair<String, String>>,
+        text: String,
+    ): String {
+        summary.localAnswer(text)?.let { return it }
+        val settings = SettingsRepository(context).settings.first()
+        if (!hasKey(context, settings)) {
+            return "I can talk through the details once you add a " +
+                "free key in Settings. From my record: " +
+                summary.summary
+        }
+        val messages = mutableListOf(
+            ChatMessage("system", summary.conversationContext()),
+        )
+        history.takeLast(8).forEach { (role, line) ->
+            messages += ChatMessage(role, line.take(500))
+        }
+        messages += ChatMessage("user", text.take(500))
+        return when (val r = ProviderService(context).chatMessages(
+            settings, messages,
+            sensitivity = DataSensitivity.PERSONAL,
+        )) {
+            is ChatResult.Success -> ChatIntent.shortenReply(
+                r.response.text, maxChars = 420,
+            )
+            is ChatResult.Failure ->
+                "I couldn't reach the AI just now. From my record: " +
+                    summary.summary
         }
     }
 
@@ -330,7 +372,15 @@ object AgentRunner {
                 )
                 return@launch
             }
-            _status.value = Status(AgentState.OBSERVING, "Connecting…", task, running = true)
+            val commandDecision =
+                app.letsdive.core.agent.CommandMode.routeTimed(
+                    task, taskRunning = false,
+                )
+            _status.value = Status(
+                AgentState.OBSERVING, "Connecting…", task, running = true,
+                commandLabel = commandDecision.stateLabel,
+                routingMillis = commandDecision.routingMillis,
+            )
             captionOnly("On it: ${task.take(80)}")
             updateTaskRecord(appContext, TaskStatus.RUNNING, "Working on it now")
             pillHook?.invoke(true)
@@ -471,6 +521,46 @@ object AgentRunner {
                 },
                 result.summary,
             )
+            // v2 task-complete call: ring/banner like an incoming
+            // call on real endings only (never owner stop/pause).
+            // Summary is built from the real result + step records
+            // + journal history; Quiet/setting/permission policy
+            // decides full-screen vs silent banner vs nothing.
+            app.letsdive.core.call.CompletionCallPolicy
+                .shouldRing(result.finalState.name)?.let { outcome ->
+                    runCatching {
+                        val failedWords = listOf(
+                            "fail", "not found", "refus", "blocked",
+                            "could not", "ambiguous",
+                        )
+                        val completion =
+                            app.letsdive.core.call.CompletionSummary(
+                                task = task,
+                                outcome = outcome,
+                                summary = result.summary,
+                                didSteps = result.steps.filter { step ->
+                                    failedWords.none {
+                                        it in step.outcome.lowercase()
+                                    }
+                                }.map { it.caption },
+                                didNotSteps = result.steps.filter { step ->
+                                    failedWords.any {
+                                        it in step.outcome.lowercase()
+                                    }
+                                }.map {
+                                    "${it.caption} — ${it.outcome}"
+                                },
+                                journalLines = liveHistory.toList(),
+                                providerId = settings.selectedProviderId,
+                                modelId = settings.selectedModelId,
+                                finishedAtMillis =
+                                    System.currentTimeMillis(),
+                                taskId = currentTaskId,
+                            )
+                        app.letsdive.completion.CompletionCallNotifier
+                            .notify(appContext, settings, completion)
+                    }
+                }
             pillHook?.invoke(false)
         }
     }
@@ -551,8 +641,7 @@ object AgentRunner {
     fun stop() {
         runGeneration++
         switchJob?.cancel(); switchJob = null
-        controls.stopRequested = true
-        controls.pauseRequested = false
+        controls.requestStop()
         persistOwnerState("STOPPED_BY_OWNER")
         pendingReview?.complete(ReviewDecision.Stopped)
         pendingReview = null

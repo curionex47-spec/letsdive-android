@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -258,6 +259,7 @@ internal fun SwitchRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
             .clickable(role = Role.Switch) { onCheckedChange(!checked) }
             .padding(vertical = 8.dp)
             .semantics {

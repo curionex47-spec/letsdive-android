@@ -50,7 +50,9 @@ import app.letsdive.ui.designsystem.GlassSectionTitle
 import app.letsdive.ui.designsystem.GradientButton
 import app.letsdive.ui.designsystem.GradientText
 import app.letsdive.ui.designsystem.LocalIsDark
+import app.letsdive.ui.designsystem.ListeningBars
 import app.letsdive.ui.designsystem.StatusChip
+import app.letsdive.ui.designsystem.WorkingDots
 import app.letsdive.ui.designsystem.diveAmber
 import app.letsdive.ui.designsystem.diveGreen
 import android.app.Activity
@@ -259,11 +261,11 @@ fun submit(run: Boolean) {
         Entrance(1) {
             Column {
                 Text(
-                    "What should I",
+                    "What should I do?",
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                 )
-                GradientText("do for you?")
+                GradientText("Bolo kaam — bas.")
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -305,12 +307,12 @@ fun submit(run: Boolean) {
                     modifier = Modifier.fillMaxWidth()
                         .semantics { contentDescription = "Ask LETSDIVE" },
                     placeholder = {
-                        Text("e.g. Open X, search skydive, draft a reply…")
+                        Text("e.g. YouTube kholo, lofi search karo, pehla video chalao…")
                     },
                     minLines = 3,
                     isError = formError != null,
                     supportingText = formError?.let { error -> { Text(error) } },
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         // Visible focus ring; transparent borders gave no
                         // indication the composer was active.
@@ -379,7 +381,10 @@ fun submit(run: Boolean) {
 
         Spacer(Modifier.height(16.dp))
         Entrance(3) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 StatusChip(
                     when {
                         agentStatus.running -> "Working…"
@@ -391,7 +396,53 @@ fun submit(run: Boolean) {
                         hasApiKey -> diveGreen(LocalIsDark.current)
                         else -> diveAmber(LocalIsDark.current)
                     },
+                    live = agentStatus.running || listening,
                 )
+                StatusChip(
+                    app.letsdive.core.agent.CommandMode.stateLabel(
+                        listening = listening,
+                        running = agentStatus.running,
+                    ) + if (agentStatus.routingMillis > 0) {
+                        " · routed ${agentStatus.routingMillis}ms"
+                    } else {
+                        ""
+                    },
+                    diveGreen(LocalIsDark.current),
+                    live = listening || agentStatus.running,
+                )
+                // AI working / listening state, tied to real state only.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = agentStatus.running || listening,
+                    enter = androidx.compose.animation.fadeIn(
+                        app.letsdive.ui.designsystem.DiveMotion.effects(
+                            app.letsdive.ui.designsystem.rememberReducedMotion(),
+                        ),
+                    ),
+                    exit = androidx.compose.animation.fadeOut(
+                        app.letsdive.ui.designsystem.DiveMotion.effects(
+                            app.letsdive.ui.designsystem.rememberReducedMotion(), 140,
+                        ),
+                    ),
+                ) {
+                    if (listening) ListeningBars() else WorkingDots()
+                }
+            }
+        }
+
+        // Starter ideas fill the box only — nothing runs until Run.
+        if (!agentStatus.running && objective.isBlank()) {
+            Spacer(Modifier.height(12.dp))
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "Open YouTube and search for…",
+                    "Check my messages and sum them up",
+                    "Open Settings and turn on…",
+                ).forEach { idea ->
+                    GlassButton(text = idea, onClick = { objective = idea })
+                }
             }
         }
 

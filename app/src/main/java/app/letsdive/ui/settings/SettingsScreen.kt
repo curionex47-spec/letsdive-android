@@ -2,6 +2,7 @@ package app.letsdive.ui.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -212,6 +213,7 @@ fun SettingsScreen(
                 ThemeChoice.entries.forEach { choice ->
                     Row(
                         modifier = Modifier.fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
                             .clickable(role = Role.RadioButton) { onThemeChoice(choice) }
                             .padding(vertical = 6.dp)
                             .semantics { contentDescription = "Theme: ${choice.label}" },
@@ -355,6 +357,53 @@ private fun AgentSettingsSection(settings: AppSettings) {
             checked = settings.voiceMode == "VOICE",
             onCheckedChange = { scope.launch { repository.setVoiceReplyMode(it) } },
         )
+        SwitchRow(
+            title = "Task-complete call",
+            detail = "When a task finishes, LETSDIVE rings like a " +
+                "call. Answer to talk about what it did and didn't " +
+                "do; Decline or Snooze 5 minutes. Android may ask " +
+                "you to allow full-screen calls in its Settings — " +
+                "without that, you get a banner instead.",
+            checked = settings.completionCallEnabled,
+            onCheckedChange = {
+                scope.launch { repository.setCompletionCallEnabled(it) }
+            },
+        )
+        SwitchRow(
+            title = "Quiet mode: silent banner",
+            detail = "In Quiet mode, a finished task shows a silent " +
+                "banner instead of ringing. Turn off to ring even " +
+                "in Quiet mode (it stays silent until you Answer).",
+            checked = settings.completionCallQuietBanner,
+            onCheckedChange = {
+                scope.launch {
+                    repository.setCompletionCallQuietBanner(it)
+                }
+            },
+        )
+        if (settings.completionCallEnabled &&
+            !app.letsdive.completion.CompletionCallNotifier
+                .canUseFullScreenIntent(context)
+        ) {
+            GlassButton(
+                "Allow full-screen task calls",
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings
+                                    .ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                android.net.Uri.parse(
+                                    "package:" + context.packageName,
+                                ),
+                            ).addFlags(
+                                android.content.Intent.FLAG_ACTIVITY_NEW_TASK,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
         SwitchRow(
             title = "Restart interrupted work",
             detail = "If Android stops me mid-task, I pick it back up.",

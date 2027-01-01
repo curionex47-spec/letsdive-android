@@ -287,6 +287,34 @@ fun ProviderCenterScreen(
         Spacer(Modifier.height(6.dp))
 
         if (!filtering) {
+            // Real usage today for the selected AI, from the on-phone
+            // ledger. Tokens are provider-reported, or labelled
+            // estimated when the provider sent no usage. No cost is
+            // shown — LETSDIVE never invents a price.
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Used today",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                val inTokens = todayRows.sumOf { it.inputTokens }
+                val outTokens = todayRows.sumOf { it.outputTokens }
+                val estimated = todayRows.any { it.tokensEstimated }
+                Text(
+                    if (todayRows.isEmpty()) {
+                        "Nothing yet today for the selected AI."
+                    } else {
+                        "$requestsToday requests · " +
+                            "${inTokens + outTokens} tokens " +
+                            "($inTokens in, $outTokens out)" +
+                            if (estimated) " · some estimated" else ""
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             RoutingSummary(
                 keyedIds = keyedIds,
                 routingStore = routingStore,
@@ -1029,7 +1057,25 @@ private fun ProviderCard(
         ) {
             Text(if (showDetails) "Hide details" else "Details")
         }
-        AnimatedVisibility(showDetails) {
+        AnimatedVisibility(
+            visible = showDetails,
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = app.letsdive.ui.designsystem.DiveMotion
+                    .spatial(app.letsdive.ui.designsystem.rememberReducedMotion()),
+            ) + androidx.compose.animation.fadeIn(
+                app.letsdive.ui.designsystem.DiveMotion.effects(
+                    app.letsdive.ui.designsystem.rememberReducedMotion(),
+                ),
+            ),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = app.letsdive.ui.designsystem.DiveMotion
+                    .spatial(app.letsdive.ui.designsystem.rememberReducedMotion()),
+            ) + androidx.compose.animation.fadeOut(
+                app.letsdive.ui.designsystem.DiveMotion.effects(
+                    app.letsdive.ui.designsystem.rememberReducedMotion(), 140,
+                ),
+            ),
+        ) {
             Column {
                 Text(
                     buildString {
@@ -1170,7 +1216,25 @@ private fun RoutingSummary(
         ) {
             Text(if (showOrder) "Hide order" else "Show order")
         }
-        AnimatedVisibility(showOrder) {
+        AnimatedVisibility(
+            visible = showOrder,
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = app.letsdive.ui.designsystem.DiveMotion
+                    .spatial(app.letsdive.ui.designsystem.rememberReducedMotion()),
+            ) + androidx.compose.animation.fadeIn(
+                app.letsdive.ui.designsystem.DiveMotion.effects(
+                    app.letsdive.ui.designsystem.rememberReducedMotion(),
+                ),
+            ),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = app.letsdive.ui.designsystem.DiveMotion
+                    .spatial(app.letsdive.ui.designsystem.rememberReducedMotion()),
+            ) + androidx.compose.animation.fadeOut(
+                app.letsdive.ui.designsystem.DiveMotion.effects(
+                    app.letsdive.ui.designsystem.rememberReducedMotion(), 140,
+                ),
+            ),
+        ) {
             Column {
                 providers.forEachIndexed { index, p ->
                     val health = healthById[p.providerId]
@@ -1442,7 +1506,25 @@ private fun CustomProviderForm(
                 onClick = { open = !open },
             )
         }
-        AnimatedVisibility(open) {
+        AnimatedVisibility(
+            visible = open,
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = app.letsdive.ui.designsystem.DiveMotion
+                    .spatial(app.letsdive.ui.designsystem.rememberReducedMotion()),
+            ) + androidx.compose.animation.fadeIn(
+                app.letsdive.ui.designsystem.DiveMotion.effects(
+                    app.letsdive.ui.designsystem.rememberReducedMotion(),
+                ),
+            ),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = app.letsdive.ui.designsystem.DiveMotion
+                    .spatial(app.letsdive.ui.designsystem.rememberReducedMotion()),
+            ) + androidx.compose.animation.fadeOut(
+                app.letsdive.ui.designsystem.DiveMotion.effects(
+                    app.letsdive.ui.designsystem.rememberReducedMotion(), 140,
+                ),
+            ),
+        ) {
             Column {
                 Spacer(Modifier.height(12.dp))
                 @Composable

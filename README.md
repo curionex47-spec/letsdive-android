@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/curionex47-spec/letsdive-android/releases"><img src="https://img.shields.io/badge/release-v1.7.0-2DD4BF?style=flat-square" alt="Release v1.7.0"></a>
+  <a href="https://github.com/curionex47-spec/letsdive-android/releases"><img src="https://img.shields.io/badge/release-v2.0.0-2DD4BF?style=flat-square" alt="Release v2.0.0"></a>
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-0C2B33?style=flat-square" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Kotlin-100%25-6D5DF6?style=flat-square" alt="Kotlin">
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/unit%20tests-465%20passing-2E7D32?style=flat-square" alt="465 unit tests passing">
+  <img src="https://img.shields.io/badge/unit%20tests-525%20passing-2E7D32?style=flat-square" alt="525 unit tests passing">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-35B6C2?style=flat-square" alt="MIT licence"></a>
 </p>
 
@@ -24,10 +24,14 @@ what it is doing. Prefer to watch? Turn on Cursor mode and a cursor
 travels to each target before the tap lands. If a no-cursor step
 fails, the cursor appears for that one retry, then goes away.
 
-**New in v1.7.0:** seamless tap fixing (the YouTube Search-button
-failure class), the calm black "Quiet Obsidian" redesign, No-Cursor /
-Cursor control modes, and an optional Shizuku tap helper (off by
-default) for buttons that ignore normal taps.
+**New in v2.0.0:** a frosted-glass redesign with smooth spring
+motion, a shortcut arc on the pill (Ask screen / Talk / Type /
+Progress / Hide), steadier taps that refuse stale or covered
+targets, a Phone check, usage-today at a glance, an intelligent
+low-latency command mode, and a task-complete call: when work
+finishes, LETSDIVE rings like an incoming call — Answer to talk
+about what it did and didn't do, Decline, or Snooze. Quiet mode
+gets a silent banner instead (your choice in Settings).
 
 LETSDIVE is bring-your-own-key. It routes across free AI provider tiers
 with automatic failover, and a hard zero-spend rule means it can never
@@ -78,6 +82,12 @@ are never lost because an API said "429".
 
 | Area | What you get |
 | --- | --- |
+| **Task-complete call** | When a task ends, LETSDIVE rings like an incoming call (full-screen where Android allows it, banner otherwise). Answer and talk about what it did and didn't do — grounded in the real task record, never invented. Decline or Snooze 5 minutes. Quiet mode: silent banner by default, changeable in Settings. |
+| **Command mode** | Commands route on the phone first: stop/pause/progress and clear open/search/play shapes act instantly with no AI wait; only open-ended work waits for a model. Routing time is measured and shown; the pill and Home show command-mode state. |
+| **Glass + motion** | Frosted-glass surfaces over a calm colour mesh, spring motion everywhere, reduced-motion respected, static fallback on low-RAM/older Android. Light theme equally polished. |
+| **Shortcut arc** | Tap the mode word on the pill: Ask screen, Talk, Type, Progress, Hide fan out as frosted chips. |
+| **Steadier taps** | Screens are stamped by generation; stale, covered or ambiguous targets are refused or re-read instead of guess-tapped, and Stop invalidates queued taps. |
+| **Phone check + usage** | Self-check rows from live probes (overlay, mic, battery, accessibility) and a real Used-today ledger in Providers. |
 | **Deepgram voice** | Streaming listening with live words in the bubble and natural spoken replies when connected; credit ends or network fails and voice falls back to this phone automatically, same task. |
 | **Model team** | Enter any API key and LETSDIVE fetches its models, auto-chooses the best reasoning + vision pair (tested before switching), and syncs them on one shared task state. One stops, the next continues from the same step. |
 | **Fast by design** | Deterministic on-device matching first (including Hinglish), screen-tree reuse, millisecond latency budgets recorded per step — the model is the last resort, not the first. |
@@ -296,7 +306,7 @@ passing tests are never presented as a device pass.
 - [Skills system](docs/SKILLS_SYSTEM_ARCHITECTURE.md) and [built-in catalogue](docs/BUILT_IN_SKILL_CATALOGUE.md)
 - [Activity History](docs/ACTIVITY_HISTORY_AND_EVENT_SCHEMA.md) and [workflow recovery](docs/AUTONOMOUS_WORKFLOW_RECOVERY.md)
 - [Security model](docs/SECURITY_MODEL.md) · [Permissions](docs/ANDROID_PERMISSIONS.md) · [Signing](docs/SIGNING.md)
-- [Changelog](CHANGELOG.md) · [Release notes](RELEASE_NOTES_v1.7.0.md)
+- [Changelog](CHANGELOG.md) · [Release notes](RELEASE_NOTES_v2.0.0.md)
 
 </details>
 

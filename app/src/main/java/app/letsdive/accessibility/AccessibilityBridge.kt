@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import app.letsdive.core.agent.SnapshotReuse
 import app.letsdive.core.automation.ActionExecutor
 import app.letsdive.core.automation.ActionRequest
 import app.letsdive.core.automation.ActionVerb
@@ -19,6 +20,7 @@ import app.letsdive.core.automation.NodeBounds
 import app.letsdive.core.automation.NodeSnapshot
 import app.letsdive.core.automation.PerformResult
 import app.letsdive.core.automation.ScreenSnapshot
+import app.letsdive.core.automation.SnapshotTracker
 import app.letsdive.core.automation.SelectorMatcher
 import app.letsdive.core.automation.SelectorResult
 import app.letsdive.core.automation.SwipeDirection
@@ -70,18 +72,55 @@ object AccessibilityBridge {
         // executor will refuse to act on it while disconnected.
     }
 
-    internal fun publish(snapshot: ScreenSnapshot, ownPackage: String) {
-        _latestSnapshot.value = snapshot
-        if (snapshot.packageName != null && snapshot.packageName != ownPackage) {
-            _latestExternalSnapshot.value = snapshot
+    /** v2 generation/revision stamper for every published capture. */
+    val snapshotTracker = SnapshotTracker()
+
+    @Volatile private var screenChangedSinceCapture = true
+    @Volatile private var lastActionAttemptAtMillis = 0L
+
+    /** Accessibility event: the published screen may be stale now. */
+    internal fun markScreenChanged() { screenChangedSinceCapture = true }
+
+    /** Any action attempt invalidates snapshot reuse (verify fresh). */
+    internal fun markActionAttempt() {
+        lastActionAttemptAtMillis = System.currentTimeMillis()
+    }
+
+    /** Stamp + publish; returns the stamped snapshot callers must use. */
+    internal fun publish(snapshot: ScreenSnapshot, ownPackage: String): ScreenSnapshot {
+        val (stamped, _) = snapshotTracker.stamp(snapshot)
+        screenChangedSinceCapture = false
+        _latestSnapshot.value = stamped
+        if (stamped.packageName != null && stamped.packageName != ownPackage) {
+            _latestExternalSnapshot.value = stamped
         }
-        _lastEventAtMillis.value = snapshot.capturedAtMillis
+        _lastEventAtMillis.value = stamped.capturedAtMillis
+        return stamped
     }
 
     fun service(): LetsdiveAccessibilityService? = serviceRef?.get()
 
-    /** Ask the connected service for a fresh snapshot; null if unavailable. */
-    fun snapshotNow(): ScreenSnapshot? = service()?.captureSnapshot()
+    /**
+     * Snapshot for reading/grounding: reuse the just-captured screen
+     * only inside the freshness window with no change/action since
+     * (command-mode low latency); otherwise capture fresh. Action
+     * execution itself always re-reads (see executor perform()).
+     */
+    fun snapshotNow(): ScreenSnapshot? {
+        val latest = _latestSnapshot.value
+        if (latest != null && connected.value) {
+            val verdict = SnapshotReuse.decide(
+                snapshotAgeMs =
+                    System.currentTimeMillis() - latest.capturedAtMillis,
+                screenChangedSinceCapture = screenChangedSinceCapture,
+                actionJustPerformed =
+                    lastActionAttemptAtMillis > latest.capturedAtMillis,
+                truncated = latest.truncated,
+            )
+            if (verdict.reuse) return latest
+        }
+        return service()?.captureSnapshot()
+    }
 
     /**
      * Ground-truth enabled check, independent of our own process state:
@@ -283,12 +322,15 @@ class AccessibilityActionExecutor(
 ) : ActionExecutor {
 
     override fun observe(): ScreenSnapshot? {
-        val service = AccessibilityBridge.service() ?: return null
+        if (AccessibilityBridge.service() == null) return null
         if (!AccessibilityBridge.connected.value) return null
-        return service.captureSnapshot()
+        // Low-latency reuse inside the freshness window; any action
+        // attempt or screen change forces a fresh capture.
+        return AccessibilityBridge.snapshotNow()
     }
 
     override suspend fun perform(request: ActionRequest, target: NodeSnapshot): PerformResult {
+        AccessibilityBridge.markActionAttempt()
         val service = AccessibilityBridge.service()
             ?: return PerformResult(false, refusedBeforeEffect = true, method = "none",
                 detail = "Accessibility service not connected")

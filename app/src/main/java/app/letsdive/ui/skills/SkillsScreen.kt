@@ -38,6 +38,7 @@ import app.letsdive.data.SkillRepository
 import app.letsdive.data.WorkspaceManager
 import app.letsdive.data.toDomain
 import app.letsdive.ui.designsystem.DiveSpacing
+import app.letsdive.ui.designsystem.diveAnimateItem
 import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.GlassSectionTitle as SectionTitle
 import app.letsdive.ui.designsystem.GradientButton
@@ -249,7 +250,7 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
             }
         }
         items(shownSkills, key = { it.id }) { skill ->
-            app.letsdive.ui.designsystem.GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
+            app.letsdive.ui.designsystem.GlassCard(diveAnimateItem().fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
                     Text("${skill.name}  ·  v${skill.version}", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "${skill.trust} · risk ${skill.risk} · ${skill.provenance}",
@@ -322,7 +323,7 @@ fun SkillsScreen(modifier: Modifier = Modifier) {
             }
         }
         items(adapters, key = { it.packageName }) { adapter ->
-            app.letsdive.ui.designsystem.GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
+            app.letsdive.ui.designsystem.GlassCard(diveAnimateItem().fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
                     Text(adapter.label, style = MaterialTheme.typography.titleMedium)
                     Text(
                         "${adapter.packageName} · hits ${adapter.selectorHits} · " +

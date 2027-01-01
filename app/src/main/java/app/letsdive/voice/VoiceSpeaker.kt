@@ -22,14 +22,26 @@ object VoiceSpeaker {
     @Volatile private var tts: TextToSpeech? = null
     @Volatile private var ttsReady = false
 
-    fun speakIfVoiceMode(context: Context, text: String) {
+    fun speakIfVoiceMode(context: Context, text: String) =
+        speak(context, text, force = false)
+
+    /**
+     * Speak after the owner explicitly answered the task-complete
+     * call: answering is consent to talk, so Quiet mode does not
+     * mute this conversation. Deepgram preferred, on-device
+     * fallback, same as Voice mode. Barge-in via [stop].
+     */
+    fun speakAlways(context: Context, text: String) =
+        speak(context, text, force = true)
+
+    private fun speak(context: Context, text: String, force: Boolean) {
         if (text.isBlank()) return
         val app = context.applicationContext
         CoroutineScope(Dispatchers.Main).launch {
             val settings = runCatching {
                 SettingsRepository(app).settings.first()
             }.getOrNull() ?: return@launch
-            val mode = if (settings.voiceMode == "VOICE") {
+            val mode = if (force || settings.voiceMode == "VOICE") {
                 DeepgramProtocol.VoiceReplyMode.VOICE
             } else {
                 DeepgramProtocol.VoiceReplyMode.QUIET

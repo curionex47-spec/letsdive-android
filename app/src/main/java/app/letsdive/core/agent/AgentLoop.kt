@@ -3,6 +3,7 @@ package app.letsdive.core.agent
 import app.letsdive.core.automation.ScreenCapability
 import app.letsdive.core.automation.ScreenSnapshot
 import app.letsdive.core.automation.TapLadder
+import app.letsdive.core.automation.TakeoverGate
 import app.letsdive.core.automation.TapStrategy
 import app.letsdive.core.provider.Redactor
 
@@ -123,17 +124,46 @@ sealed interface ReviewDecision {
 class AgentControls {
     @Volatile var pauseRequested: Boolean = false
     @Volatile var stopRequested: Boolean = false
-    /** Barge-in corrections from the owner, applied next step. */
-    private val amendments = java.util.concurrent.ConcurrentLinkedQueue<String>()
-    fun amend(correction: String) {
-        if (correction.isNotBlank()) amendments += correction.trim()
+
+    /**
+     * v2 takeover epoch: Stop bumps it, so any tap/batch queued
+     * before Stop carries a stale epoch and must refuse itself.
+     * [reset] never rewinds the epoch.
+     */
+    val takeoverGate = TakeoverGate()
+
+    /** The one Stop path: flag for the loop + epoch bump for queues. */
+    fun requestStop() {
+        stopRequested = true
+        pauseRequested = false
+        takeoverGate.takeover()
+    }
+    /**
+     * Barge-in corrections from the owner, applied next step.
+     * v2: backed by [SteerQueue] so each correction has visible
+     * state (received/added/queued/applied) and can be withdrawn
+     * or edited before the loop consumes it.
+     */
+    val steerQueue = SteerQueue()
+    fun amend(correction: String): SteerMessage? {
+        val msg = steerQueue.receive(correction, System.currentTimeMillis())
+            ?: return null
+        steerQueue.markAdded(msg.id)
+        steerQueue.markQueued(msg.id)
+        return steerQueue.snapshot().firstOrNull { it.id == msg.id }
     }
     fun drainAmendments(): List<String> =
-        generateSequence { amendments.poll() }.toList()
+        steerQueue.consumePending().map { it.text }
     fun reset() {
         pauseRequested = false
         stopRequested = false
-        amendments.clear()
+        steerQueue.clearFinished()
+        // Unconsumed steers survive reset of flags only if withdrawn
+        // by the owner; a fresh run starts with a clean queue.
+        steerQueue.snapshot()
+            .filter { it.state != SteerState.WITHDRAWN }
+            .forEach { steerQueue.withdraw(it.id) }
+        steerQueue.clearFinished()
     }
 }
 

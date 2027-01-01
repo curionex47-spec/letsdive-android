@@ -203,6 +203,30 @@ object ShizukuHelper {
         }.getOrDefault(false)
     }
 
+    /**
+     * Autopilot ON + background screen enabled + helper ready:
+     * auto-create the virtual second screen. Returns displayId,
+     * or -1 = this phone refused; caller falls back to main screen
+     * accessibility/vision and says so plainly. Device NOT RUN
+     * until owner probe passes.
+     */
+    suspend fun createVirtualDisplay(
+        context: Context, width: Int = 720, height: Int = 1600,
+        densityDpi: Int = 320,
+    ): Int {
+        if (!optIn || status(context, optIn) != HelperStatus.READY) return -1
+        val service = ensureHelper(context) ?: return -1
+        return runCatching {
+            service.createVirtualDisplay(width, height, densityDpi)
+        }.getOrDefault(-1)
+    }
+
+    suspend fun releaseVirtualDisplay(context: Context): Boolean {
+        val service = ensureHelper(context) ?: return false
+        return runCatching { service.releaseVirtualDisplay() }
+            .getOrDefault(false)
+    }
+
     /** Test button: real ping through a real bind. */
     suspend fun testPing(context: Context): IntArray? {
         if (!optIn) return null

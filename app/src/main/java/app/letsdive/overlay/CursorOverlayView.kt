@@ -47,6 +47,11 @@ class CursorOverlayView(context: Context) : View(context) {
     private var lastCursor: Pt? = null
     private var caption = CaptionState()
     private var bubbleAnchor: Pt? = null
+    /** Smoothed bubble anchor: the bubble springs after the cursor
+     *  instead of snapping to it every frame. */
+    private var bubbleShown: Pt? = null
+    private var captionShownAt: Long = 0L
+    private var lastCaptionText: String? = null
     private var demoMode: Boolean = true
     /** No-Cursor mode: ripple/ink at target, no travelling cursor. */
     private var seamless: Boolean = false
@@ -60,8 +65,8 @@ class CursorOverlayView(context: Context) : View(context) {
     private val segmentPath = Path()
     private val rect = RectF()
     private val teal = Color.rgb(0x14, 0xB8, 0xA6)
-    private val tealBright = Color.rgb(0x2D, 0xD4, 0xBF)
-    private val ink = Color.rgb(0x0B, 0x0C, 0x0F)
+    private val tealBright = Color.rgb(0x3E, 0xE6, 0xC4)
+    private val ink = Color.rgb(0x07, 0x09, 0x0D)
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -156,8 +161,14 @@ class CursorOverlayView(context: Context) : View(context) {
 
     fun setCaption(text: String?) {
         caption = if (text == null) caption.clear() else caption.show(text)
+        if (text != null && text != lastCaptionText) {
+            captionShownAt = SystemClock.uptimeMillis()
+            lastCaptionText = text
+        }
+        if (text == null) lastCaptionText = null
         updateVisibility()
-        invalidate()
+        // Keep frames coming while the bubble springs into place.
+        if (caption.visible) postInvalidateOnAnimation() else invalidate()
     }
 
     fun toggleCaption() {
@@ -256,6 +267,15 @@ class CursorOverlayView(context: Context) : View(context) {
                 drawCursor(canvas, anchor, 1f, 255)
             }
             drawCaption(canvas, 1f)
+            // Continue frames until the bubble spring settles.
+            val shown = bubbleShown
+            val entering = SystemClock.uptimeMillis() - captionShownAt < 320
+            if (caption.visible && (entering || shown == null ||
+                    kotlin.math.abs(shown.x - anchor.x) > 1.5f ||
+                    kotlin.math.abs(shown.y - anchor.y) > 1.5f)
+            ) {
+                postInvalidateOnAnimation()
+            }
             return
         }
         val duration = current.durationMillis(reducedMotion)
@@ -293,13 +313,21 @@ class CursorOverlayView(context: Context) : View(context) {
                 // Tiny single ripple (Phase 11): quiet confirmation only.
                 val rt = (actionT / 0.7f).coerceIn(0f, 1f)
                 if (rt > 0f) {
-                    strokePaint.alpha = (alpha * (1f - rt)).toInt()
-                    strokePaint.strokeWidth = 2.5f * density
-                    canvas.drawCircle(
-                        cx, cy,
-                        unit * (0.010f + 0.030f * Easing.easeOutCubic(rt)),
-                        strokePaint,
-                    )
+                    // Two soft rings, the second trailing — a quiet
+                    // confirmation, never a flash.
+                    for (ring in 0..1) {
+                        val ringT = ((rt - ring * 0.22f) / 0.78f)
+                            .coerceIn(0f, 1f)
+                        if (ringT <= 0f) continue
+                        strokePaint.alpha =
+                            (alpha * (1f - ringT) * (1f - ring * 0.45f)).toInt()
+                        strokePaint.strokeWidth = 2.5f * density
+                        canvas.drawCircle(
+                            cx, cy,
+                            unit * (0.010f + 0.034f * Easing.easeOutCubic(ringT)),
+                            strokePaint,
+                        )
+                    }
                 }
                 fillPaint.alpha = alpha
                 fillPaint.color = tealBright
@@ -492,12 +520,30 @@ class CursorOverlayView(context: Context) : View(context) {
     /**
      * Speech bubble BELOW the cursor (Phase 11; flips above only with no room):
      * moves with the pointer, flips side near edges, tail points at the
-     * cursor tip. Wrapped text, dark glass fill, violet edge.
+     * cursor tip. Wrapped text, frosted dark glass, bright top edge.
      */
     private fun drawCaption(canvas: Canvas, fade: Float) {
         if (!caption.visible || width == 0) return
         val text = caption.text ?: return
-        val anchor = bubbleAnchor ?: Pt(width * 0.72f, height * 0.30f)
+        val targetAnchor = bubbleAnchor ?: Pt(width * 0.72f, height * 0.30f)
+        // Critically-damped chase: fast when far, gentle when close.
+        // Frame-rate independent enough at display refresh; the
+        // bubble glides after the cursor with a soft spring feel.
+        val shown = bubbleShown
+        val anchor = if (shown == null || reducedMotion) {
+            targetAnchor
+        } else {
+            Pt(
+                shown.x + (targetAnchor.x - shown.x) * 0.24f,
+                shown.y + (targetAnchor.y - shown.y) * 0.24f,
+            )
+        }
+        bubbleShown = anchor
+        // Entrance: fade + rise over ~300ms with ease-out.
+        val enterT = if (reducedMotion) 1f else
+            ((SystemClock.uptimeMillis() - captionShownAt).toFloat() / 300f)
+                .coerceIn(0f, 1f)
+        val enter = Easing.easeOutCubic(enterT)
         val maxTextW = min(width * 0.62f, 280f * density)
         // Word-wrap to at most 3 lines. Handles newlines and single
         // words wider than the bubble; the ellipsis appears only when
@@ -550,36 +596,55 @@ class CursorOverlayView(context: Context) : View(context) {
             screenWidth = width.toFloat(), screenHeight = height.toFloat(),
             gap = 22f * density, margin = 10f * density,
         )
-        rect.set(placed.x, placed.y, placed.x + bubbleW, placed.y + bubbleH)
-        val radius = 16f * density
+        val rise = (1f - enter) * 10f * density
+        rect.set(
+            placed.x, placed.y + rise,
+            placed.x + bubbleW, placed.y + rise + bubbleH,
+        )
+        val radius = 18f * density
         // Tail: small triangle from bubble corner toward cursor tip.
         val tailBaseX = when (placed.side) {
             BubbleSide.ABOVE_RIGHT, BubbleSide.BELOW_RIGHT -> placed.x + 14f * density
             BubbleSide.ABOVE_LEFT, BubbleSide.BELOW_LEFT -> placed.x + bubbleW - 14f * density
         }
         val tailBaseY = when (placed.side) {
-            BubbleSide.ABOVE_RIGHT, BubbleSide.ABOVE_LEFT -> placed.y + bubbleH
-            BubbleSide.BELOW_RIGHT, BubbleSide.BELOW_LEFT -> placed.y
+            BubbleSide.ABOVE_RIGHT, BubbleSide.ABOVE_LEFT ->
+                placed.y + rise + bubbleH
+            BubbleSide.BELOW_RIGHT, BubbleSide.BELOW_LEFT -> placed.y + rise
         }
         path.reset()
         path.moveTo(tailBaseX - 7f * density, tailBaseY)
         path.lineTo(anchor.x, anchor.y)
         path.lineTo(tailBaseX + 7f * density, tailBaseY)
         path.close()
-        chipPaint.color = Color.argb(242, 0x10, 0x12, 0x16) // near-black bubble
-        chipPaint.alpha = (242 * fade).toInt()
+        // Frosted dark glass: translucent fill, soft shadow, bright
+        // top edge where light catches, quiet hairline elsewhere.
+        chipPaint.color = Color.argb(228, 0x14, 0x1A, 0x20)
+        chipPaint.alpha = (228 * fade * enter).toInt()
+        chipPaint.setShadowLayer(
+            14f * density, 0f, 6f * density, Color.argb(120, 0, 0, 0),
+        )
         canvas.drawPath(path, chipPaint)
         canvas.drawRoundRect(rect, radius, radius, chipPaint)
-        strokePaint.color = Color.argb(38, 255, 255, 255) // hairline edge
-        strokePaint.alpha = (160 * fade).toInt()
+        chipPaint.clearShadowLayer()
+        strokePaint.color = Color.argb(70, 255, 255, 255)
+        strokePaint.alpha = (190 * fade * enter).toInt()
         strokePaint.strokeWidth = 1.2f * density
         canvas.drawRoundRect(rect, radius, radius, strokePaint)
+        // Top sheen line.
+        strokePaint.color = Color.argb(90, 255, 255, 255)
+        strokePaint.alpha = (150 * fade * enter).toInt()
+        canvas.drawLine(
+            rect.left + radius, rect.top + 1f * density,
+            rect.right - radius, rect.top + 1f * density, strokePaint,
+        )
         strokePaint.color = tealBright
-        chipText.alpha = (255 * fade).toInt()
+        chipText.alpha = (255 * fade * enter).toInt()
         lines.forEachIndexed { i, l ->
             canvas.drawText(
                 l, placed.x + padX,
-                placed.y + padY + chipText.textSize + i * lineH - 2f * density,
+                placed.y + rise + padY + chipText.textSize + i * lineH -
+                    2f * density,
                 chipText,
             )
         }

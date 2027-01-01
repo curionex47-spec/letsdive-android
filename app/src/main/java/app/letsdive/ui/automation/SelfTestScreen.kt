@@ -213,6 +213,43 @@ fun SelfTestScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             },
         )
 
+        // Compatibility self-check: live probes only, plain words,
+        // nothing is granted or changed by looking.
+        SectionTitle("Phone check")
+        val overlayReady = app.letsdive.overlay.OverlayPermission.canDraw(context)
+        val micReady = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val batteryReady = (context.getSystemService(
+            android.os.PowerManager::class.java,
+        )?.isIgnoringBatteryOptimizations(context.packageName) == true)
+        app.letsdive.ui.designsystem.GlassCard(Modifier.fillMaxWidth()) {
+            StateRow(
+                dotColor = if (overlayReady) diveGreen(LocalIsDark.current)
+                else diveAmber(LocalIsDark.current),
+                label = if (overlayReady) "Pill can show over apps — ready"
+                else "Pill over apps — needs setup",
+                detail = if (overlayReady) null
+                else "Allow display over other apps in Settings.",
+            )
+            StateRow(
+                dotColor = if (micReady) diveGreen(LocalIsDark.current)
+                else diveAmber(LocalIsDark.current),
+                label = if (micReady) "Microphone — ready"
+                else "Microphone — needs setup",
+                detail = if (micReady) null
+                else "Tap Talk on Home to allow it. Typing works without it.",
+            )
+            StateRow(
+                dotColor = if (batteryReady) diveGreen(LocalIsDark.current)
+                else diveAmber(LocalIsDark.current),
+                label = if (batteryReady) "Battery — LETSDIVE can keep working"
+                else "Battery — Android may pause LETSDIVE",
+                detail = if (batteryReady) null
+                else "Set battery use to unrestricted for long jobs.",
+            )
+        }
+
         SectionTitle("Test targets (automation acts on these)")
         Text(
             "Counter: $counter",

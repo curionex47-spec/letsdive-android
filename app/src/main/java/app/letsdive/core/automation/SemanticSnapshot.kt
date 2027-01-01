@@ -142,7 +142,15 @@ data class ScreenSnapshot(
     val keyboardVisible: Boolean,
     /** True when the tree was cut at the node/depth cap. */
     val truncated: Boolean = false,
+    /**
+     * v2 identity counters (see SnapshotTracker): [generation] bumps
+     * when the meaningful screen changes, [revision] on content
+     * refresh inside the same screen. 0 = unstamped (tests/legacy).
+     */
+    val generation: Long = 0,
+    val revision: Long = 0,
 ) {
+    val stamp: SnapshotStamp get() = SnapshotStamp(generation, revision)
     fun ageMillis(nowMillis: Long): Long = nowMillis - capturedAtMillis
 
     fun isFresh(nowMillis: Long, maxAgeMillis: Long = FRESH_MILLIS): Boolean =
