@@ -171,7 +171,20 @@ object FastMatch {
             }
             if (node.editable && !includeEditable) return@mapNotNull null
             if (!node.clickable && !node.longClickable && !node.editable) {
-                return@mapNotNull null
+                // Icon-only control: the label lives on a
+                // non-clickable icon (contentDescription "Search")
+                // inside a clickable parent, or the icon itself is
+                // small and labelled. That is a real tap target —
+                // excluding it was why "search dabao" could not find
+                // YouTube's top-right Search. Static text (no
+                // contentDescription, no clickable ancestor, large
+                // bounds) still never matches.
+                val iconOnly = !node.contentDescription.isNullOrBlank() &&
+                    node.bounds.isUsable &&
+                    (snapshot.clickableAncestor(node) != null ||
+                        (node.bounds.width <= snapshot.screenWidth / 4 &&
+                            node.bounds.height <= snapshot.screenHeight / 8))
+                if (!iconOnly) return@mapNotNull null
             }
             val label = nodeLabel(node) ?: return@mapNotNull null
             scoreLabel(query, q, label)?.let { (tier, score) ->

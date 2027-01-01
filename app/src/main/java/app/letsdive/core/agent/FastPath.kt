@@ -18,9 +18,12 @@ data class FastPathPlan(
     val appPackage: String?,
     val query: String?,
     val playFirstMatch: Boolean = false,
+    /** "click the search button": open search, type nothing. */
+    val openSearchOnly: Boolean = false,
 ) {
     val caption: String
         get() = when {
+            openSearchOnly -> "Opening Search in $appLabel"
             query != null && playFirstMatch -> "Playing \"$query\" on $appLabel"
             query != null -> "Searching $appLabel for \"$query\""
             else -> "Opening $appLabel"
@@ -78,6 +81,38 @@ object FastPathParser {
                 val q = clean(m.groupValues[2])
                 if (q.isNotEmpty()) return FastPathPlan(app.first, app.second, q)
             }
+        // open <app> and tap/click/press the search button/icon
+        Regex(
+            """^(?:please )?open (.+?) and (?:tap|click|press) """ +
+                """(?:the )?search(?: button| icon)?$""",
+        ).matchEntire(t)?.let { m ->
+            val appKey = clean(m.groupValues[1])
+            val app = knownApps[appKey] ?: (titleCase(appKey) to null)
+            return FastPathPlan(
+                app.first, app.second, query = "",
+                openSearchOnly = true,
+            )
+        }
+        // tap/click/press the search button/icon on/in <app>
+        Regex(
+            """^(?:please )?(?:tap|click|press) (?:the )?search""" +
+                """(?: button| icon)? (?:on|in) (.+)$""",
+        ).matchEntire(t)?.let { m ->
+            val app = knownApps[clean(m.groupValues[1])] ?: return null
+            return FastPathPlan(
+                app.first, app.second, query = "",
+                openSearchOnly = true,
+            )
+        }
+        // tap/click/press the search button/icon (current app)
+        Regex(
+            """^(?:please )?(?:tap|click|press) (?:the )?search""" +
+                """(?: button| icon)?$""",
+        ).matchEntire(t)?.let {
+            return FastPathPlan(
+                "this app", null, query = "", openSearchOnly = true,
+            )
+        }
         // open <app>
         Regex("""^(?:please )?open (.+)$""").matchEntire(t)?.let { m ->
             val appKey = clean(m.groupValues[1])
@@ -98,27 +133,132 @@ object FastPathParser {
 object ElementFinder {
 
     private fun NodeSnapshot.searchText(): String =
-        listOfNotNull(text, contentDescription, viewId).joinToString(" ").lowercase()
+        listOfNotNull(text, contentDescription, hintText, viewId)
+            .joinToString(" ").lowercase()
 
     fun isLabelled(node: NodeSnapshot): Boolean =
         !node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank() ||
-            !node.viewId.isNullOrBlank()
+            !node.hintText.isNullOrBlank() || !node.viewId.isNullOrBlank()
 
-    /** The Search button/icon: labelled "search", clickable, not the field itself. */
-    fun searchAffordance(snapshot: ScreenSnapshot): NodeSnapshot? =
-        snapshot.nodes
-            .filter { it.visible && it.enabled && !it.editable && !it.password }
-            .filter { node ->
-                val s = node.searchText()
-                "search" in s && (node.clickable || node.longClickable ||
-                    "search" == node.contentDescription?.lowercase() ||
-                    s.contains("search_button") || s.contains("search icon"))
+    /**
+     * Score one node as "the Search control", or null when it is not
+     * one. Icon-only top-bar search is the shape that failed on the
+     * owner's phone, so it is scored explicitly:
+     *
+     *  - exact contentDescription/text "Search" on a small icon —
+     *    clickable or not (its parent may own the click);
+     *  - view ids like `menu_search` / `search_button` /
+     *    `action_search`;
+     *  - top-bar position and a sane icon size raise the score.
+     *
+     * "Voice search" (the mic), search history/suggestions rows and
+     * content whose title merely contains the word "search" are not
+     * the Search button and never score.
+     */
+    private fun searchScore(snapshot: ScreenSnapshot, node: NodeSnapshot): Int? {
+        if (!node.visible || !node.enabled || node.editable || node.password) {
+            return null
+        }
+        if (node.bounds.visibleIntersection(
+                snapshot.screenWidth, snapshot.screenHeight,
+            ) == null
+        ) {
+            return null
+        }
+        val desc = node.contentDescription?.trim()?.lowercase().orEmpty()
+        val text = node.text?.trim()?.lowercase().orEmpty()
+        val viewId = node.viewId?.lowercase().orEmpty()
+        val label = desc.ifBlank { text }
+        // Not the Search button: mic, history, suggestions, settings.
+        if ("voice" in label || "history" in label ||
+            "suggestion" in label || "recent" in label
+        ) {
+            return null
+        }
+        var score = when {
+            desc == "search" || text == "search" -> 100
+            viewId.contains("menu_search") || viewId.contains("search_button") ||
+                viewId.contains("action_search") ||
+                viewId.contains("search_icon") -> 90
+            desc.startsWith("search ") && desc.length <= 24 -> 70
+            text.startsWith("search ") && text.length <= 24 -> 60
+            // A labelled row/bar that says Search, short label only:
+            // long titles containing "search" are content, not chrome.
+            "search" in label && label.length <= 24 &&
+                (node.clickable || node.longClickable) -> 50
+            else -> return null
+        }
+        if (node.clickable) score += 20
+        if (node.longClickable) score += 5
+        if (!node.clickable && snapshot.clickableAncestor(node) != null) {
+            score += 15
+        }
+        // Top bar: search lives in the header on YouTube and most apps.
+        val topLimit = (snapshot.screenHeight * 0.16).toInt()
+        if (node.bounds.top in 0..topLimit) score += 25
+        // Icon-sized beats a full-width container with the same label.
+        val widthFrac = node.bounds.width.toFloat() /
+            snapshot.screenWidth.coerceAtLeast(1)
+        when {
+            widthFrac <= 0.22f -> score += 15
+            widthFrac <= 0.5f -> score += 5
+            widthFrac > 0.85f -> score -= 20
+        }
+        // Right side of the top bar (YouTube/Chrome shape), small bonus.
+        if (node.bounds.centerX > snapshot.screenWidth / 2 &&
+            node.bounds.top in 0..topLimit
+        ) {
+            score += 5
+        }
+        return score
+    }
+
+    /**
+     * Ordered Search tap targets, best first, deduplicated to one
+     * entry per control cluster. A non-clickable icon resolves to
+     * its clickable ancestor when the snapshot knows the parent —
+     * that ancestor is the node ACTION_CLICK must land on.
+     */
+    fun searchAffordanceCandidates(
+        snapshot: ScreenSnapshot,
+    ): List<NodeSnapshot> {
+        val scored = snapshot.nodes.mapNotNull { node ->
+            searchScore(snapshot, node)?.let { node to it }
+        }.sortedWith(
+            compareByDescending<Pair<NodeSnapshot, Int>> { it.second }
+                .thenBy { it.first.bounds.top }
+                .thenBy { it.first.bounds.left }
+                .thenBy { it.first.index },
+        )
+        val result = mutableListOf<NodeSnapshot>()
+        val seenCenters = mutableListOf<Pair<Int, Int>>()
+        for ((node, _) in scored) {
+            val target = if (node.clickable || node.longClickable) {
+                node
+            } else {
+                snapshot.clickableAncestor(node) ?: node
             }
-            .sortedWith(
-                compareByDescending<NodeSnapshot> { it.clickable }
-                    .thenBy { it.bounds.top },
-            )
-            .firstOrNull()
+            val center = target.bounds.clampedCenter(
+                snapshot.screenWidth, snapshot.screenHeight,
+            ) ?: continue
+            // Parent + icon child of one button = one candidate.
+            if (seenCenters.any {
+                    kotlin.math.abs(it.first - center.first) <= 48 &&
+                        kotlin.math.abs(it.second - center.second) <= 48
+                }
+            ) {
+                continue
+            }
+            if (result.any { it.index == target.index }) continue
+            seenCenters += center
+            result += target
+        }
+        return result
+    }
+
+    /** The Search button/icon: best labelled candidate, or null. */
+    fun searchAffordance(snapshot: ScreenSnapshot): NodeSnapshot? =
+        searchAffordanceCandidates(snapshot).firstOrNull()
 
     /**
      * The editable SEARCH field to type a query into. Positive
@@ -162,14 +302,23 @@ object ElementFinder {
         }
     }
 
-    /** A labelled submit/search/go button, if the keyboard key is not enough. */
+    /**
+     * A labelled submit/search/go button, if the keyboard key is not
+     * enough. The top-bar Search icon is NOT a submit button —
+     * tapping it after typing just refocuses search — so a "search"
+     * label only counts in the lower half (keyboard/action area);
+     * go/done/enter count anywhere below the header.
+     */
     fun submitButton(snapshot: ScreenSnapshot): NodeSnapshot? =
         snapshot.nodes
             .filter { it.visible && it.enabled && it.clickable && !it.editable }
+            .filter { it.bounds.top > snapshot.screenHeight / 6 }
             .firstOrNull { node ->
-                val label = (node.text ?: node.contentDescription ?: "").trim().lowercase()
-                label in setOf("search", "go", "done", "enter") ||
-                    "search" in node.searchText() && node.bounds.top > snapshot.screenHeight / 2
+                val label = (node.text ?: node.contentDescription ?: "")
+                    .trim().lowercase()
+                label in setOf("go", "done", "enter") ||
+                    (label == "search" &&
+                        node.bounds.top > snapshot.screenHeight / 2)
             }
 
     /** First result whose label shares a meaningful word with the query. */

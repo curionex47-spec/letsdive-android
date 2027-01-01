@@ -804,7 +804,7 @@ private class AndroidAgentDevice(
     private val localAskApprovedCloud: Boolean = false,
 ) : AgentDevice {
 
-    private val executor = AccessibilityActionExecutor()
+    private val executor = AccessibilityActionExecutor(context)
     private val engine = AutomationEngine(
         executor = executor,
         journal = RoomJournalStore(
@@ -814,12 +814,31 @@ private class AndroidAgentDevice(
         verifyPollMillis = 300,
     )
 
+    init {
+        app.letsdive.helper.ShizukuHelper
+            .configure(settings.shizukuHelperEnabled)
+        app.letsdive.overlay.ControlModeController.syncPreferred(
+            app.letsdive.core.control.ControlMode
+                .fromStored(settings.controlMode),
+        )
+    }
+
     override fun observe(): ScreenSnapshot? = executor.observe()
 
     /**
      * Vision grounding is available only while the owner is actively
      * screen-sharing AND a vision-capable provider is keyed/tested.
      */
+    override val helperTapAvailable: Boolean
+        get() = app.letsdive.helper.ShizukuHelper
+            .ladderAvailable(settings.shizukuHelperEnabled)
+
+    override fun onControlStepFailed() =
+        app.letsdive.overlay.ControlModeController.onStepFailed()
+
+    override fun onControlStepFinished() =
+        app.letsdive.overlay.ControlModeController.onStepFinished()
+
     override val visionAvailable: Boolean
         get() = visionProviderReady &&
             app.letsdive.capture.ScreenCaptureController
@@ -902,10 +921,17 @@ private class AndroidAgentDevice(
         val node = action.elementIndex?.let { idx ->
             snapshot.nodes.firstOrNull { it.index == idx }
         }
-        // Cursor ALWAYS travels to the exact target centre before the
-        // click lands — element bounds or vision-grounded point.
+        // Cursor ALWAYS travels to the exact point the tap will land
+        // on before it lands — clamped visible centre, offset rung
+        // point, or vision-grounded point.
         val target = node?.let {
-            Pt(it.bounds.centerX.toFloat(), it.bounds.centerY.toFloat())
+            val point = app.letsdive.core.automation.TapLadder.pointFor(
+                action.tapStrategy
+                    ?: app.letsdive.core.automation.TapStrategy.AUTO,
+                it.bounds, snapshot.screenWidth, snapshot.screenHeight,
+            )
+            point?.let { p -> Pt(p.first.toFloat(), p.second.toFloat()) }
+                ?: Pt(it.bounds.centerX.toFloat(), it.bounds.centerY.toFloat())
         } ?: if (action.targetX != null && action.targetY != null) {
             Pt(action.targetX.toFloat(), action.targetY.toFloat())
         } else {
@@ -931,8 +957,14 @@ private class AndroidAgentDevice(
                 primitive, target, node?.label ?: action.targetLabel,
             )
         }
-        // Let the cursor travel + hover before the action lands.
-        if (!settings.reducedMotion) delay(420)
+        // Cursor mode: let it travel + hover before the action lands.
+        // No-Cursor mode: only a brief ripple beat, work stays snappy.
+        if (!settings.reducedMotion) {
+            val seamless = app.letsdive.overlay.ControlModeController
+                .effective ==
+                app.letsdive.core.control.ControlMode.NO_CURSOR
+            delay(if (seamless) 120 else 420)
+        }
     }
 
     override suspend fun execute(
@@ -959,10 +991,10 @@ private class AndroidAgentDevice(
     ): ExecuteOutcome {
         val service = AccessibilityBridge.service()
             ?: return ExecuteOutcome(false, "Accessibility service not connected")
-        val root = service.rootInActiveWindow
-        val focused = root?.findFocus(
-            android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT,
-        )
+        // Focused field may live in a non-active window (keyboard
+        // window is active while typing); search every app window,
+        // not only rootInActiveWindow.
+        val focused = findFocusedEditable(service)
         val focusedLabel = snapshot.nodes.firstOrNull {
             it.focused && it.editable
         }?.label ?: action.targetLabel
@@ -977,10 +1009,16 @@ private class AndroidAgentDevice(
         if (focused != null && android.os.Build.VERSION.SDK_INT >=
             android.os.Build.VERSION_CODES.R
         ) {
-            val ok = focused.performAction(
-                android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id,
-            )
+            val ok = try {
+                focused.performAction(
+                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id,
+                )
+            } finally {
+                @Suppress("DEPRECATION") focused.recycle()
+            }
             if (ok) return ExecuteOutcome(true, "pressed keyboard search key")
+        } else if (focused != null) {
+            @Suppress("DEPRECATION") focused.recycle()
         }
         val button = app.letsdive.core.agent.ElementFinder.submitButton(snapshot)
         if (button != null) {
@@ -997,6 +1035,38 @@ private class AndroidAgentDevice(
             )
         }
         return ExecuteOutcome(false, "no keyboard search key or Search button found")
+    }
+
+    /** Focused editable node across all application windows. */
+    private fun findFocusedEditable(
+        service: AccessibilityService,
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        val roots = mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
+        runCatching { service.windows }.getOrDefault(emptyList())
+            .filter {
+                it.type == android.view.accessibility.AccessibilityWindowInfo
+                    .TYPE_APPLICATION
+            }
+            .forEach { window ->
+                runCatching { window.root }.getOrNull()?.let { root ->
+                    if (roots.none { it === root }) roots += root
+                    else @Suppress("DEPRECATION") root.recycle()
+                }
+            }
+        service.rootInActiveWindow?.let { root ->
+            if (roots.none { it === root }) roots += root
+            else @Suppress("DEPRECATION") root.recycle()
+        }
+        var found: android.view.accessibility.AccessibilityNodeInfo? = null
+        for (root in roots) {
+            if (found == null) {
+                found = root.findFocus(
+                    android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT,
+                )?.takeIf { it.isEditable && !it.isPassword }
+            }
+            @Suppress("DEPRECATION") root.recycle()
+        }
+        return found
     }
 
     private fun global(actionId: Int, name: String): ExecuteOutcome {
@@ -1138,8 +1208,30 @@ private class AndroidAgentDevice(
         //     scrolls and "play the short / next video" swipes).
         val selector: Selector
         val visionGrounded: Boolean
+        var labelGroundedCoordinate = false
+        val tapStrategy = action.tapStrategy
+            ?: app.letsdive.core.automation.TapStrategy.AUTO
         when {
+            node != null &&
+                (tapStrategy ==
+                    app.letsdive.core.automation.TapStrategy.GESTURE_CENTER ||
+                    tapStrategy ==
+                    app.letsdive.core.automation.TapStrategy.GESTURE_OFFSET ||
+                    tapStrategy ==
+                    app.letsdive.core.automation.TapStrategy.SHIZUKU_INJECT) -> {
+                // Gesture rung: coordinates from the labelled node's
+                // bounds only. Re-resolving by label here is what
+                // used to die as "ambiguous" (parent + icon child
+                // both "Search") before any tap was dispatched.
+                selector = Selector(coordinates = node.bounds)
+                visionGrounded = false
+                labelGroundedCoordinate = true
+            }
             node != null -> {
+                // Semantic rung: strongest identity plus the bounds
+                // hint of the exact node picked, so a same-label
+                // parent/icon pair resolves to this control cluster
+                // instead of refusing as ambiguous.
                 selector = Selector(
                     viewId = node.viewId,
                     contentDescription = node.contentDescription,
@@ -1254,12 +1346,15 @@ private class AndroidAgentDevice(
                 },
                 allowHighRiskWithConfirmation = reviewed,
                 visionGrounded = visionGrounded,
+                tapStrategy = tapStrategy,
+                labelGroundedCoordinate = labelGroundedCoordinate,
             ),
             confirm = { _, _ -> reviewed },
         )
         return ExecuteOutcome(
             success = report.outcome == ActionOutcome.COMPLETED,
-            detail = "${report.outcome}: ${report.detail}",
+            detail = "${report.outcome} via ${tapStrategy.name}: " +
+                "${report.detail} [${report.verification}]",
         )
     }
 

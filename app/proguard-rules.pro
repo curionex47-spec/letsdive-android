@@ -13,3 +13,10 @@
 -keepnames class app.letsdive.accessibility.LetsdiveAccessibilityService
 -keepnames class app.letsdive.agent.BootReceiver
 -keepnames class app.letsdive.agent.WatchdogReceiver
+
+# v1.7.0 Shizuku UserService: the shell-identity helper process
+# instantiates this class by name and calls it over AIDL, so its name
+# and constructor must survive R8 exactly.
+-keep class app.letsdive.helper.LetsdiveHelperService { *; }
+-keep class app.letsdive.helper.ILetsdiveHelper { *; }
+-keep class app.letsdive.helper.ILetsdiveHelper$* { *; }

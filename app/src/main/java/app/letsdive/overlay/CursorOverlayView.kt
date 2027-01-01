@@ -48,6 +48,8 @@ class CursorOverlayView(context: Context) : View(context) {
     private var caption = CaptionState()
     private var bubbleAnchor: Pt? = null
     private var demoMode: Boolean = true
+    /** No-Cursor mode: ripple/ink at target, no travelling cursor. */
+    private var seamless: Boolean = false
     private var demoSteps: List<DemoStep>? = null
     private var demoIndex: Int = 0
     var onDemoFinished: (() -> Unit)? = null
@@ -90,7 +92,7 @@ class CursorOverlayView(context: Context) : View(context) {
     }
     private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(235, 0x16, 0x18, 0x1E) // charcoal glass chip
+        color = Color.argb(242, 0x17, 0x1B, 0x1F) // surface/3 bubble
     }
     private val chipText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -116,9 +118,17 @@ class CursorOverlayView(context: Context) : View(context) {
         targetPx: Pt? = null,
         label: String? = null,
         demo: Boolean = true,
+        seamless: Boolean = false,
     ) {
         demoSteps = null
+        this.seamless = seamless
         startPrimitive(next, reducedMotion, targetPx, label, demo)
+    }
+
+    /** Bubble without a cursor (No-Cursor mode between actions). */
+    fun setSeamlessCaptionMode(value: Boolean) {
+        seamless = value
+        invalidate()
     }
 
     /** Freehand API: draw an arbitrary smooth path; cursor follows pen tip. */
@@ -242,7 +252,9 @@ class CursorOverlayView(context: Context) : View(context) {
             // Talking bubble rides the cursor even between actions
             // (conversational replies: "hey" -> cursor + "Hi there!").
             val anchor = bubbleAnchor ?: Pt(width * 0.72f, height * 0.30f)
-            if (caption.visible) drawCursor(canvas, anchor, 1f, 255)
+            if (caption.visible && !seamless) {
+                drawCursor(canvas, anchor, 1f, 255)
+            }
             drawCaption(canvas, 1f)
             return
         }
@@ -263,9 +275,14 @@ class CursorOverlayView(context: Context) : View(context) {
         val cx = target?.x ?: width * 0.5f
         val cy = target?.y ?: height * 0.42f
         val unit = min(width, height).toFloat()
-        val travelT = if (reducedMotion) 1f else (progress / 0.35f).coerceIn(0f, 1f)
-        val actionT = if (reducedMotion) 0.6f
-            else ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+        // Seamless: no travel phase; the ripple/ink starts at once.
+        val travelT = if (reducedMotion || seamless) 1f
+            else (progress / 0.35f).coerceIn(0f, 1f)
+        val actionT = when {
+            reducedMotion -> 0.6f
+            seamless -> progress.coerceIn(0f, 1f)
+            else -> ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+        }
         val from = cursorFrom ?: Pt(cx - unit * 0.28f, cy + unit * 0.22f)
         var cursorPos = CursorTravel.positionAt(from, Pt(cx, cy), travelT, reducedMotion)
         var pressScale = 1f
@@ -338,9 +355,9 @@ class CursorOverlayView(context: Context) : View(context) {
             }
         }
 
-        drawCursor(canvas, cursorPos, pressScale, alpha)
+        if (!seamless) drawCursor(canvas, cursorPos, pressScale, alpha)
         lastCursor = cursorPos
-        bubbleAnchor = cursorPos
+        bubbleAnchor = if (seamless) Pt(cx, cy) else cursorPos
         if (demoMode) drawDemoTag(canvas, cursorPos, alpha)
         drawCaption(canvas, fade)
         postInvalidateOnAnimation()
@@ -553,7 +570,7 @@ class CursorOverlayView(context: Context) : View(context) {
         chipPaint.alpha = (242 * fade).toInt()
         canvas.drawPath(path, chipPaint)
         canvas.drawRoundRect(rect, radius, radius, chipPaint)
-        strokePaint.color = Color.rgb(0x8B, 0x5C, 0xF6) // restrained violet edge
+        strokePaint.color = Color.argb(38, 255, 255, 255) // hairline edge
         strokePaint.alpha = (160 * fade).toInt()
         strokePaint.strokeWidth = 1.2f * density
         canvas.drawRoundRect(rect, radius, radius, strokePaint)

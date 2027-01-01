@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/curionex47-spec/letsdive-android/releases"><img src="https://img.shields.io/badge/release-v1.6.0-2DD4BF?style=flat-square" alt="Release v1.6.0"></a>
+  <a href="https://github.com/curionex47-spec/letsdive-android/releases"><img src="https://img.shields.io/badge/release-v1.7.0-2DD4BF?style=flat-square" alt="Release v1.7.0"></a>
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-0C2B33?style=flat-square" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Kotlin-100%25-6D5DF6?style=flat-square" alt="Kotlin">
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/unit%20tests-435%20passing-2E7D32?style=flat-square" alt="435 unit tests passing">
+  <img src="https://img.shields.io/badge/unit%20tests-465%20passing-2E7D32?style=flat-square" alt="465 unit tests passing">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-35B6C2?style=flat-square" alt="MIT licence"></a>
 </p>
 
@@ -16,17 +16,18 @@
 **An autonomous assistant that actually operates your Android phone.**
 
 You say what you want done — by voice or text — and LETSDIVE plans it,
-opens the right apps, moves a visible cursor to the real target, taps,
-types, searches, checks the result, and keeps going until the assignment
-is finished or it hits a boundary that genuinely needs you. It works
-silently: no voice replies, no chatter, just a small control pill, a
-travelling cursor, and a short text bubble under the cursor saying what
-it is doing.
+opens the right apps, taps, types, searches, checks the result, and
+keeps going until the assignment is finished or it hits a boundary
+that genuinely needs you. By default it works seamlessly with **no
+cursor** — just a small control pill and a short text bubble saying
+what it is doing. Prefer to watch? Turn on Cursor mode and a cursor
+travels to each target before the tap lands. If a no-cursor step
+fails, the cursor appears for that one retry, then goes away.
 
-**New in v1.6.0:** a beautiful black-gradient look, an auto-chosen
-model team (best reasoning + best vision + voice, synced on one task),
-streaming Deepgram voice with Quiet/Voice modes, no app request
-limiter, and a much faster deterministic fast path.
+**New in v1.7.0:** seamless tap fixing (the YouTube Search-button
+failure class), the calm black "Quiet Obsidian" redesign, No-Cursor /
+Cursor control modes, and an optional Shizuku tap helper (off by
+default) for buttons that ignore normal taps.
 
 LETSDIVE is bring-your-own-key. It routes across free AI provider tiers
 with automatic failover, and a hard zero-spend rule means it can never
@@ -81,9 +82,9 @@ are never lost because an API said "429".
 | **Model team** | Enter any API key and LETSDIVE fetches its models, auto-chooses the best reasoning + vision pair (tested before switching), and syncs them on one shared task state. One stops, the next continues from the same step. |
 | **Fast by design** | Deterministic on-device matching first (including Hinglish), screen-tree reuse, millisecond latency budgets recorded per step — the model is the last resort, not the first. |
 | **Voice that listens first** | Tap the mic once and it stays open. It hears the *whole* command before acting — never jumps in on a half-finished sentence. Say "stop" and it stops immediately. |
-| **Quiet or Voice** | Quiet (default): silent text bubble below the cursor. Voice: natural spoken replies, sentence-streamed, interrupt any time by speaking or saying "stop". |
-| **Real grounding** | Targets are found in the accessibility tree first; if a screen is too thin to read (video feeds, splash screens), a consented screen frame goes to a vision model that returns exact coordinates. The cursor travels to the target centre, taps, then re-observes to verify. |
-| **Human-like app opening** | It finds the app icon, moves the cursor onto it and taps — like you would. Direct launch is only a fallback, and it says so. |
+| **Quiet or Voice** | Quiet (default): silent text bubble. Voice: natural spoken replies, sentence-streamed, interrupt any time by speaking or saying "stop". |
+| **Real grounding** | Targets are found in the accessibility tree first; if a screen is too thin to read (video feeds, splash screens), a consented screen frame goes to a vision model that returns exact coordinates. It taps the target centre (cursor travels there in Cursor mode), then re-observes to verify. Tap ladder: the button's own click, centre tap, offset tap, optional helper tap, then vision. |
+| **Human-like app opening** | It finds the app icon and taps it — like you would. Direct launch is only a fallback, and it says so. |
 | **82 built-in skills** | Real guidance skills (search, messaging, files, research, forms, media and more), auto-selected with recorded reasons and combined into dependency-aware multi-skill plans. |
 | **Skill import** | Import skills from a ZIP archive or a GitHub link. Everything is inspected (traversal, archive bombs, executables, licence) and quarantined until you explicitly trust it. |
 | **Provider ecosystem** | A researched catalogue of 51 providers with honest free/trial/unknown status, a quality-first free fallback chain, health-aware routing, no app-imposed request cap. |
@@ -145,7 +146,7 @@ OpenRouter) to power the agent.
    for green, then **Save**. Keys are stored in the Android Keystore and
    never leave the phone except to that provider.
 3. **Start autopilot.** One tap: allow screen sharing, and LETSDIVE
-   minimises to its pill and cursor on your home screen.
+   minimises to its pill on your home screen.
 
 ## Usage examples
 
@@ -213,7 +214,7 @@ Details: [SECURITY.md](SECURITY.md) ·
 | | Typical assistant | LETSDIVE |
 | --- | --- | --- |
 | Answers questions | Yes | Yes |
-| Operates apps for you | Rarely | Yes — visible cursor, verified taps |
+| Operates apps for you | Rarely | Yes — verified taps, cursor optional |
 | Works on free tiers | Usually paid | Yes — zero-spend routing, no app request cap |
 | Provider limit mid-task | Task dies | Switches model, continues same step |
 | Voice | Chat only | Quiet/Voice, streaming, interruptible |
@@ -295,7 +296,7 @@ passing tests are never presented as a device pass.
 - [Skills system](docs/SKILLS_SYSTEM_ARCHITECTURE.md) and [built-in catalogue](docs/BUILT_IN_SKILL_CATALOGUE.md)
 - [Activity History](docs/ACTIVITY_HISTORY_AND_EVENT_SCHEMA.md) and [workflow recovery](docs/AUTONOMOUS_WORKFLOW_RECOVERY.md)
 - [Security model](docs/SECURITY_MODEL.md) · [Permissions](docs/ANDROID_PERMISSIONS.md) · [Signing](docs/SIGNING.md)
-- [Changelog](CHANGELOG.md) · [Release notes](RELEASE_NOTES_v1.6.0.md)
+- [Changelog](CHANGELOG.md) · [Release notes](RELEASE_NOTES_v1.7.0.md)
 
 </details>
 

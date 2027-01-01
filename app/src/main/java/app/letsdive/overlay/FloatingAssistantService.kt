@@ -91,6 +91,7 @@ class FloatingAssistantService : Service() {
     private var statusDot: View? = null
     private var pauseIcon: PillIconView? = null
     private var micIcon: PillIconView? = null
+    private var modeLabel: TextView? = null
     private var listening: Boolean = false
     /** Commands spoken/typed while busy; stop jumps the queue. */
     private val commandQueue = VoiceEndpointing.CommandQueue()
@@ -105,6 +106,7 @@ class FloatingAssistantService : Service() {
     private var pendingAttachments: List<AttachmentRef> = emptyList()
     private var reviewView: LinearLayout? = null
     private var windowsAdded = false
+    private var pillPassThroughRestore: Runnable? = null
     private var latestTaskText: String = "Ready"
 
     private val permissionWatch = object : Runnable {
@@ -124,6 +126,15 @@ class FloatingAssistantService : Service() {
         windowManager = getSystemService(WindowManager::class.java)
         settingsRepository = SettingsRepository(applicationContext)
         createNotificationChannel()
+        ControlModeController.onChanged = {
+            handler.post {
+                cursorView?.setSeamlessCaptionMode(
+                    ControlModeController.effective ==
+                        app.letsdive.core.control.ControlMode.NO_CURSOR,
+                )
+                updatePillUi()
+            }
+        }
         observeState()
         registerAgentHooks()
         app.letsdive.agent.AutoResumeManager.trigger(
@@ -183,6 +194,7 @@ class FloatingAssistantService : Service() {
 
     /** One unified stop: agent + bubble + pill + service + setting. */
     private fun stopFloating() {
+        ControlModeController.resetToPreferred()
         AgentRunner.stop()
         runState = PillStopMachine.onStopped(runState)
         cursorView?.stop()
@@ -210,7 +222,18 @@ class FloatingAssistantService : Service() {
                     AgentRunner.resume()
                 }
                 if (!updated.captionEnabled) cursorView?.setCaption(null)
-                if (!updated.cursorEnabled) cursorView?.stop()
+                // v1.7.0: remembered control mode + helper opt-in.
+                ControlModeController.syncPreferred(
+                    app.letsdive.core.control.ControlMode
+                        .fromStored(updated.controlMode),
+                )
+                app.letsdive.helper.ShizukuHelper
+                    .configure(updated.shizukuHelperEnabled)
+                cursorView?.setSeamlessCaptionMode(
+                    ControlModeController.effective ==
+                        app.letsdive.core.control.ControlMode.NO_CURSOR,
+                )
+                updatePillUi()
                 if (!updated.floatingEnabled && windowsAdded && pillVisible) {
                     // Pill off (incl. pill Stop): hide pill, keep the
                     // bring-back notification. Explicit service stop is
@@ -293,8 +316,8 @@ class FloatingAssistantService : Service() {
             cornerRadius = dp(radiusDp).toFloat()
             // Charcoal glass matching the in-app black-gradient cards
             // (was navy with an indigo stroke).
-            setColor(Color.argb(alpha, 0x16, 0x18, 0x1E))
-            setStroke(dp(1), Color.argb(38, 255, 255, 255))
+            setColor(Color.argb(alpha, 0x11, 0x14, 0x17))
+            setStroke(dp(1), Color.argb(26, 255, 255, 255))
         }
 
     private fun buildPill() {
@@ -336,6 +359,20 @@ class FloatingAssistantService : Service() {
                     marginEnd = dp(8)
                 },
             )
+            modeLabel = TextView(this@FloatingAssistantService).apply {
+                text = ControlModeController.pillLabel()
+                setTextColor(Color.rgb(0xA7, 0xB0, 0xB8))
+                textSize = 11f
+                contentDescription = "Control mode"
+                setPadding(0, 0, dp(4), 0)
+            }
+            addView(
+                modeLabel,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
             addView(askButton, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(micIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(pauseIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -348,6 +385,7 @@ class FloatingAssistantService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START }
@@ -358,7 +396,7 @@ class FloatingAssistantService : Service() {
     private fun placePill() {
         val params = pillParams ?: return
         val (screenW, screenH) = screenSize()
-        val pillW = dp(232)
+        val pillW = dp(300)
         val pillH = dp(56)
         params.x = ((screenW - pillW) * settings.pillXFraction).toInt()
             .coerceIn(dp(8), (screenW - pillW - dp(8)).coerceAtLeast(dp(8)))
@@ -386,8 +424,9 @@ class FloatingAssistantService : Service() {
             "Talk to LETSDIVE — tap once, listening stays open"
         }
         micIcon?.invalidate()
+        modeLabel?.text = ControlModeController.pillLabel()
         composerTalkChip?.text =
-            if (listening) "● Listening — tap to stop" else "🎤 Talk"
+            if (listening) "● Listening — tap to stop" else "Talk"
     }
 
     private fun showPill() {
@@ -428,6 +467,10 @@ class FloatingAssistantService : Service() {
                 cursorView?.setCaption(plan.reply)
             }
             plan.dispatchTask != null -> {
+                // The composer scrim is a full-screen touchable
+                // window; it must never stay up while the agent taps
+                // the app underneath (it would eat the gesture).
+                hideComposer()
                 if (AgentRunner.isRunning) {
                     // Busy: queue it; listening stays open meanwhile.
                     commandQueue.offer(plan.dispatchTask)
@@ -787,7 +830,7 @@ class FloatingAssistantService : Service() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 composerTalkChip = chip(
-                    if (listening) "● Listening — tap to stop" else "🎤 Talk",
+                    if (listening) "● Listening — tap to stop" else "Talk",
                     gradient = false,
                 ) { toggleVoice() }
                 addView(composerTalkChip)
@@ -855,7 +898,7 @@ class FloatingAssistantService : Service() {
                 attachLabel?.apply {
                     visibility = View.VISIBLE
                     text = pendingAttachments.joinToString("  ·  ") {
-                        "📎 ${it.displayName}"
+                        it.displayName
                     }
                 }
                 composerSendChip?.alpha = 1f
@@ -904,19 +947,43 @@ class FloatingAssistantService : Service() {
     private fun registerAgentHooks() {
         AgentRunner.visualiseHook = { primitive, target, label ->
             handler.post {
-                // "Show action cursor" off = no cursor during real tasks.
-                if (settings.cursorEnabled && !settings.floatingPaused) {
-                    ensureWindows()
-                    cursorView?.play(primitive, settings.reducedMotion, target, label, demo = false)
+                // Overlay pass-through: the cursor layer is already
+                // FLAG_NOT_TOUCHABLE. The composer scrim (full-screen,
+                // touchable) comes down, and if the pill happens to
+                // cover the tap target it goes non-touchable until
+                // the tap has landed, then owner controls return.
+                if (composerView?.visibility == View.VISIBLE) {
+                    hideComposer()
+                }
+                if (target != null) {
+                    passThroughPillIfCovering(target)
+                }
+                // Control modes (v1.7.0): No-Cursor (default) = bubble
+                // + landing ripple, ink only when explaining; Cursor =
+                // travelling cursor. Borrowed cursor after a failed
+                // step shows here automatically via the controller.
+                if (!settings.floatingPaused) {
+                    val seamless = ControlModeController.effective ==
+                        app.letsdive.core.control.ControlMode.NO_CURSOR
+                    if (seamless || settings.cursorEnabled) {
+                        ensureWindows()
+                        cursorView?.play(
+                            primitive, settings.reducedMotion, target,
+                            label, demo = false, seamless = seamless,
+                        )
+                    }
                 }
             }
         }
         AgentRunner.captionHook = { text ->
             handler.post {
-                // "Talking bubble" off = no captions; cursor still works.
-                if (windowsAdded && settings.captionEnabled &&
-                    settings.cursorEnabled
-                ) {
+                // Bubble shows in both modes (it is the voice of
+                // No-Cursor mode); only its own toggle silences it.
+                if (windowsAdded && settings.captionEnabled) {
+                    cursorView?.setSeamlessCaptionMode(
+                        ControlModeController.effective ==
+                            app.letsdive.core.control.ControlMode.NO_CURSOR,
+                    )
                     cursorView?.setCaption(text)
                 }
             }
@@ -933,6 +1000,37 @@ class FloatingAssistantService : Service() {
         AgentRunner.reviewHook = { summary, deferred ->
             handler.post { showReviewCard(summary, deferred) }
         }
+    }
+
+    /**
+     * If the pill window covers [target], make it non-touchable for
+     * the duration of the tap so an injected gesture reaches the app
+     * underneath instead of LETSDIVE's own buttons. Restored shortly
+     * after; pause/stop remain available from the notification.
+     */
+    private fun passThroughPillIfCovering(target: Pt) {
+        val view = pillView ?: return
+        val params = pillParams ?: return
+        if (view.visibility != View.VISIBLE) return
+        val pillW = if (view.width > 0) view.width else dp(232)
+        val pillH = if (view.height > 0) view.height else dp(56)
+        val covering = target.x >= params.x && target.x <= params.x + pillW &&
+            target.y >= params.y && target.y <= params.y + pillH
+        if (!covering) return
+        pillPassThroughRestore?.let { handler.removeCallbacks(it) }
+        params.flags = params.flags or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { windowManager.updateViewLayout(view, params) }
+        val restore = Runnable {
+            params.flags = params.flags and
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            pillView?.let {
+                runCatching { windowManager.updateViewLayout(it, params) }
+            }
+            pillPassThroughRestore = null
+        }
+        pillPassThroughRestore = restore
+        handler.postDelayed(restore, 1_600)
     }
 
     private fun playDemoCursor(primitive: CursorPrimitive) {

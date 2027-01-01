@@ -2,6 +2,8 @@ package app.letsdive.core.agent
 
 import app.letsdive.core.automation.ScreenCapability
 import app.letsdive.core.automation.ScreenSnapshot
+import app.letsdive.core.automation.TapLadder
+import app.letsdive.core.automation.TapStrategy
 import app.letsdive.core.provider.Redactor
 
 /**
@@ -85,6 +87,23 @@ interface AgentDevice {
         task: String,
         history: List<String>,
     ): Grounding.VisionTarget? = null
+
+    /**
+     * v1.7.0: true only when the owner opted in to the Shizuku
+     * helper AND it is granted/ready right now. The tap ladder then
+     * tries helper injection after accessibility gestures, before
+     * vision. False (default) = ladder skips it silently.
+     */
+    val helperTapAvailable: Boolean get() = false
+
+    /**
+     * v1.7.0 control modes: a step failed in No-Cursor mode, so the
+     * cursor may appear for the retry of that step. Default no-op.
+     */
+    fun onControlStepFailed() {}
+
+    /** The borrowed-cursor step finished: switch back. Default no-op. */
+    fun onControlStepFinished() {}
 }
 
 data class ExecuteOutcome(val success: Boolean, val detail: String)
@@ -227,6 +246,16 @@ class AgentLoop(
 
         var visionStalls = 0
         var visionBackUsed = false
+        // Tap ladder state for the whole run: strategies that already
+        // failed on each target, and points already tapped. A retry
+        // must change strategy and coordinates, never repeat either.
+        val failedTapStrategies =
+            mutableMapOf<String, MutableSet<TapStrategy>>()
+        val triedTapPoints =
+            mutableMapOf<String, MutableList<Pair<Int, Int>>>()
+        val triedVisionPoints = mutableListOf<Pair<Int, Int>>()
+        var exhaustedTapRepeats = 0
+        val visionTriedTapKeys = mutableSetOf<String>()
 
         if (task.isBlank() && attachmentContext.isBlank()) {
             return finish(AgentState.FAILED, "Empty task — nothing to do.")
@@ -240,6 +269,7 @@ class AgentLoop(
             val fast = runFastPath(
                 plan, { ++step }, ::record, ::waitIfPaused, history,
                 ::observeStable, task,
+                failedTapStrategies, triedTapPoints,
             )
             when (fast) {
                 is FastOutcome.Done -> return finish(AgentState.DONE, fast.summary)
@@ -275,15 +305,27 @@ class AgentLoop(
                     device.caption("Looking at the shared screen…")
                     val target = device.visionGround(task, history)
                     if (controls.stopRequested) return stopped()
-                    if (target != null) {
+                    // Never tap the same vision point twice: if the
+                    // model returns the point that already failed,
+                    // nudge to a distinct nearby point instead.
+                    val visionPoint = target?.let {
+                        TapLadder.avoidRepeat(
+                            it.x to it.y,
+                            snapshot.screenWidth, snapshot.screenHeight,
+                            triedVisionPoints,
+                        )
+                    }
+                    if (target != null && visionPoint != null) {
+                        triedVisionPoints += visionPoint
                         val tap = AgentAction(
                             AgentActionType.TAP,
                             caption = "Tapping ${target.label}…",
                             reason = "vision-grounded on a screen with " +
                                 "no readable elements",
-                            targetX = target.x,
-                            targetY = target.y,
+                            targetX = visionPoint.first,
+                            targetY = visionPoint.second,
                             targetLabel = target.label,
+                            tapStrategy = TapStrategy.GESTURE_CENTER,
                         )
                         var visionTap = tap
                         if (ConfirmationPolicy.requiresReview(
@@ -454,7 +496,163 @@ class AgentLoop(
                 }
                 if (controls.stopRequested) return stopped()
             }
-            val act = action
+            var act = action
+
+            // Tap ladder: if this exact target already failed, the
+            // retry must change strategy and coordinates. The first
+            // model tap runs AUTO (semantic, then gesture centre in
+            // the executor), so the retry goes straight to an offset
+            // gesture — the centre is never tapped twice. When every
+            // rung has failed, the identical tap is refused and the
+            // model must choose a different approach.
+            var tapKey: String? = null
+            if (act.type == AgentActionType.TAP) {
+                val node = act.elementIndex?.let { idx ->
+                    snapshot.nodes.firstOrNull { it.index == idx }
+                }
+                tapKey = when {
+                    node != null -> TapLadder.targetKey(snapshot, node)
+                    act.hasCoordinateTarget -> TapLadder.targetKey(
+                        snapshot.packageName, act.targetLabel,
+                        act.targetX!!, act.targetY!!,
+                    )
+                    else -> null
+                }
+                val tried = tapKey?.let { failedTapStrategies[it] }.orEmpty()
+                if (tapKey != null && tried.isNotEmpty()) {
+                    if (TapStrategy.GESTURE_OFFSET in tried &&
+                        TapStrategy.SHIZUKU_INJECT !in tried &&
+                        device.helperTapAvailable
+                    ) {
+                        // Helper rung: after gestures, before vision.
+                        // Same target, new mechanism, offset point so
+                        // no earlier coordinate repeats.
+                        act = act.copy(
+                            tapStrategy = TapStrategy.SHIZUKU_INJECT,
+                        )
+                        history += "Tap retry via the optional helper " +
+                            "(injected tap) — accessibility gestures " +
+                            "already failed on '${act.caption}'."
+                        device.caption(
+                            "That didn't land — trying the helper tap",
+                        )
+                    } else if (TapStrategy.GESTURE_OFFSET in tried) {
+                        // Last rung: vision grounding on the shared
+                        // frame, once per target, point nudged away
+                        // from every point already tapped. Only then
+                        // is the identical tap refused.
+                        if (device.visionAvailable &&
+                            visionTriedTapKeys.add(tapKey)
+                        ) {
+                            device.caption("Looking at the shared screen…")
+                            val visionTarget =
+                                device.visionGround(task, history)
+                            val visionPoint = visionTarget?.let {
+                                TapLadder.avoidRepeat(
+                                    it.x to it.y,
+                                    snapshot.screenWidth,
+                                    snapshot.screenHeight,
+                                    triedTapPoints[tapKey].orEmpty(),
+                                )
+                            }
+                            if (visionTarget != null && visionPoint != null) {
+                                val visionTap = AgentAction(
+                                    AgentActionType.TAP,
+                                    caption = "Tapping ${visionTarget.label}…",
+                                    targetX = visionPoint.first,
+                                    targetY = visionPoint.second,
+                                    targetLabel = visionTarget.label,
+                                    tapStrategy = TapStrategy.GESTURE_CENTER,
+                                )
+                                device.visualise(visionTap, snapshot)
+                                val beforeVision = fingerprint(snapshot)
+                                val visionOutcome =
+                                    device.execute(visionTap, snapshot)
+                                record(
+                                    visionTap, visionOutcome.detail,
+                                    modelMillis,
+                                )
+                                sleeper(SETTLE_MILLIS)
+                                val afterVision = device.observe()
+                                if (visionOutcome.success && afterVision != null &&
+                                    fingerprint(afterVision) != beforeVision
+                                ) {
+                                    failedTapStrategies.remove(tapKey)
+                                    triedTapPoints.remove(tapKey)
+                                    history += "Vision tap on " +
+                                        "${visionTarget.label} worked after " +
+                                        "the semantic tap ladder failed."
+                                    continue
+                                }
+                                history += "Vision tap on " +
+                                    "${visionTarget.label} also did not " +
+                                    "change the screen."
+                            }
+                        }
+                        exhaustedTapRepeats++
+                        record(
+                            act,
+                            "tap ladder exhausted for this target; " +
+                                "identical tap refused",
+                            modelMillis,
+                        )
+                        history += "TAP LADDER EXHAUSTED: semantic click, " +
+                            "centre gesture and offset gesture all failed " +
+                            "on '${act.caption}'. Do NOT tap it again. " +
+                            "Choose a different element, scroll, go back, " +
+                            "or fail with a plain reason."
+                        device.caption("That button isn't responding — trying another way")
+                        if (exhaustedTapRepeats >= 3) {
+                            return finish(
+                                AgentState.FAILED,
+                                "I tried that control three different ways " +
+                                    "(its own click, a centre tap and an " +
+                                    "offset tap) and it still isn't " +
+                                    "responding, so I stopped instead of " +
+                                    "tapping the same spot again.",
+                            )
+                        }
+                        continue
+                    }
+                    val offsetPoint = when {
+                        act.tapStrategy == TapStrategy.SHIZUKU_INJECT -> null
+                        node != null -> TapLadder.pointFor(
+                            TapStrategy.GESTURE_OFFSET, node.bounds,
+                            snapshot.screenWidth, snapshot.screenHeight,
+                            triedTapPoints[tapKey].orEmpty(),
+                        )
+                        act.hasCoordinateTarget -> TapLadder.avoidRepeat(
+                            act.targetX!! to act.targetY!!,
+                            snapshot.screenWidth, snapshot.screenHeight,
+                            triedTapPoints[tapKey].orEmpty(),
+                        )
+                        else -> null
+                    }
+                    act = if (act.tapStrategy ==
+                        TapStrategy.SHIZUKU_INJECT
+                    ) {
+                        act
+                    } else if (node != null) {
+                        act.copy(tapStrategy = TapStrategy.GESTURE_OFFSET)
+                    } else if (offsetPoint != null) {
+                        act.copy(
+                            tapStrategy = TapStrategy.GESTURE_OFFSET,
+                            targetX = offsetPoint.first,
+                            targetY = offsetPoint.second,
+                        )
+                    } else {
+                        act.copy(tapStrategy = TapStrategy.GESTURE_OFFSET)
+                    }
+                    if (act.tapStrategy != TapStrategy.SHIZUKU_INJECT) {
+                        history += "Tap retry with a different strategy " +
+                            "(offset gesture, new coordinates) — the " +
+                            "previous attempt on '${act.caption}' failed."
+                        device.caption(
+                            "That didn't land — trying a different spot on it",
+                        )
+                    }
+                }
+            }
 
             // Loop detection -> switch strategy, explain, keep going.
             if (act.signature == lastSignature &&
@@ -637,9 +835,40 @@ class AgentLoop(
             val outcome = device.execute(effectiveAction, snapshot)
             val executeMillis = (clock() - execStarted).coerceAtLeast(0)
             record(effectiveAction, outcome.detail, modelMillis, executeMillis)
+            if (tapKey != null) {
+                if (outcome.success) {
+                    failedTapStrategies.remove(tapKey)
+                    triedTapPoints.remove(tapKey)
+                } else {
+                    val used = effectiveAction.tapStrategy
+                        ?: if (effectiveAction.hasCoordinateTarget) {
+                            TapStrategy.GESTURE_CENTER
+                        } else {
+                            TapStrategy.AUTO
+                        }
+                    failedTapStrategies.getOrPut(tapKey) { mutableSetOf() } += used
+                    val point = when {
+                        effectiveAction.hasCoordinateTarget ->
+                            effectiveAction.targetX!! to effectiveAction.targetY!!
+                        targetNode != null -> TapLadder.pointFor(
+                            used, targetNode.bounds,
+                            snapshot.screenWidth, snapshot.screenHeight,
+                        )
+                        else -> null
+                    }
+                    if (point != null) {
+                        triedTapPoints.getOrPut(tapKey) { mutableListOf() } += point
+                    }
+                }
+            }
             if (!outcome.success) {
+                // No-Cursor step failed: cursor appears for the retry.
+                device.onControlStepFailed()
                 history += "That action failed: ${outcome.detail}. " +
                     "Re-find the control by label or try another approach."
+            } else {
+                // Borrowed-cursor step done: back to owner's mode.
+                device.onControlStepFinished()
             }
             sleeper(SETTLE_MILLIS)
 
@@ -728,6 +957,8 @@ class AgentLoop(
         history: MutableList<String>,
         observeStable: suspend () -> ScreenSnapshot?,
         task: String,
+        failedTapStrategies: MutableMap<String, MutableSet<TapStrategy>>,
+        triedTapPoints: MutableMap<String, MutableList<Pair<Int, Int>>>,
     ): FastOutcome {
         suspend fun act(
             rawAction: AgentAction,
@@ -773,8 +1004,11 @@ class AgentLoop(
         var snapshot = device.observe()
             ?: return FastOutcome.HandOver("screen not readable yet")
 
-        // Open the app unless it is already in front.
-        val inApp = plan.appPackage != null && snapshot.packageName == plan.appPackage
+        // Open the app unless it is already in front. A bare
+        // "click the search button" has no app: act on the current
+        // screen instead of trying to open "this app".
+        val inApp = (plan.openSearchOnly && plan.appPackage == null) ||
+            (plan.appPackage != null && snapshot.packageName == plan.appPackage)
         if (!inApp) {
             if (waitIfPaused()) return FastOutcome.Stopped
             val outcome = act(
@@ -811,62 +1045,169 @@ class AgentLoop(
         }
         val query = plan.query ?: return FastOutcome.Done("Opened ${plan.appLabel}.")
 
-        // Find the search field: tap labelled Search, or type if already there.
+        // Find the search field. Opening search is a tap ladder,
+        // never the same attempt twice (owner failure: YouTube's
+        // top-right Search icon was tapped identically, then the
+        // task gave up):
+        //   1. ACTION_CLICK on the icon / its clickable ancestor
+        //   2. gesture at the clamped visible centre
+        //   3. gesture at an offset point inside the bounds
+        //   4. second Search candidate, semantic then centre
+        //   5. scroll to reveal a hidden header, ladder again
+        //      (attempt keys skip anything already tried there)
+        //   6. vision grounding on the shared frame, point nudged
+        //      away from every point already tapped
+        // Each rung re-observes and verifies the search box actually
+        // appeared before the next rung is tried.
         var field = ElementFinder.queryField(snapshot)
-        if (field == null || !field.focused) {
-            val search = ElementFinder.searchAffordance(snapshot)
-            if (search != null) {
-                if (waitIfPaused()) return FastOutcome.Stopped
-                act(
+        val triedSearchAttempts = mutableSetOf<String>()
+        val triedSearchPoints = mutableListOf<Pair<Int, Int>>()
+        var searchStopped = false
+        var searchScreenLost = false
+
+        suspend fun runSearchAttempts(): Boolean {
+            val attempts = buildList {
+                add(0 to TapStrategy.SEMANTIC_CLICK)
+                add(0 to TapStrategy.GESTURE_CENTER)
+                add(0 to TapStrategy.GESTURE_OFFSET)
+                // Helper rung: after gestures, before vision/second
+                // candidate. Only when owner opted in and ready.
+                if (device.helperTapAvailable) {
+                    add(0 to TapStrategy.SHIZUKU_INJECT)
+                }
+                add(1 to TapStrategy.SEMANTIC_CLICK)
+                add(1 to TapStrategy.GESTURE_CENTER)
+            }
+            for ((rank, strategy) in attempts) {
+                if (field != null) return true
+                val candidates =
+                    ElementFinder.searchAffordanceCandidates(snapshot)
+                val candidate = candidates.getOrNull(rank) ?: continue
+                val center = candidate.bounds.clampedCenter(
+                    snapshot.screenWidth, snapshot.screenHeight,
+                ) ?: continue
+                val attemptKey = "${strategy.name}|" +
+                    "${center.first / 48},${center.second / 48}"
+                if (!triedSearchAttempts.add(attemptKey)) continue
+                if (waitIfPaused()) {
+                    searchStopped = true
+                    return false
+                }
+                val point = TapLadder.pointFor(
+                    strategy, candidate.bounds,
+                    snapshot.screenWidth, snapshot.screenHeight,
+                    triedSearchPoints,
+                )
+                if (point != null) triedSearchPoints += point
+                val targetKey = TapLadder.targetKey(snapshot, candidate)
+                device.caption(
+                    when (strategy) {
+                        TapStrategy.SEMANTIC_CLICK -> "Opening search…"
+                        TapStrategy.GESTURE_CENTER ->
+                            "Search didn't open — tapping it directly…"
+                        TapStrategy.SHIZUKU_INJECT ->
+                            "Search didn't open — trying the helper tap…"
+                        else -> "Trying a different spot on Search…"
+                    },
+                )
+                val outcome = act(
                     AgentAction(
-                        AgentActionType.TAP, elementIndex = search.index,
+                        AgentActionType.TAP, elementIndex = candidate.index,
                         caption = "Opening search…",
+                        targetLabel = "Search",
+                        tapStrategy = strategy,
                     ),
                     snapshot,
                 )
-                snapshot = device.observe()
-                    ?: return FastOutcome.HandOver("screen lost after tapping Search")
+                snapshot = observeStable() ?: run {
+                    searchScreenLost = true
+                    return false
+                }
                 field = ElementFinder.queryField(snapshot)
+                if (field != null) {
+                    device.onControlStepFinished()
+                    failedTapStrategies.remove(targetKey)
+                    triedTapPoints.remove(targetKey)
+                    history += "Search opened via ${strategy.name}."
+                    return true
+                }
+                device.onControlStepFailed()
+                failedTapStrategies.getOrPut(targetKey) { mutableSetOf() } +=
+                    strategy
+                if (point != null) {
+                    triedTapPoints.getOrPut(targetKey) { mutableListOf() } +=
+                        point
+                }
+                history += "Search tap via ${strategy.name} at " +
+                    "${center.first},${center.second} did not open the " +
+                    "search box (${outcome.detail}); escalating to a " +
+                    "different strategy/point, not repeating it."
+            }
+            return field != null
+        }
+
+        if (field == null) {
+            runSearchAttempts()
+            if (searchStopped) return FastOutcome.Stopped
+            if (searchScreenLost) {
+                return FastOutcome.HandOver("screen lost after tapping Search")
             }
         }
         if (field == null) {
-            // One scroll to reveal a hidden header, then look again.
+            // One scroll to reveal a hidden header, then the ladder
+            // again — attempt keys make identical retries impossible
+            // if the icon is exactly where it was.
+            if (waitIfPaused()) return FastOutcome.Stopped
             act(
                 AgentAction(
-                    AgentActionType.SCROLL, direction = "up", caption = "Looking for search…",
+                    // Executor "down" = finger down / scroll
+                    // backward, which reveals a hidden header.
+                    AgentActionType.SCROLL, direction = "down",
+                    caption = "Looking for search…",
                 ),
                 snapshot,
             )
-            snapshot = device.observe()
-                ?: return FastOutcome.HandOver("screen lost while looking for search")
-            ElementFinder.searchAffordance(snapshot)?.let { search ->
-                act(
-                    AgentAction(
-                        AgentActionType.TAP, elementIndex = search.index,
-                        caption = "Opening search…",
-                    ),
-                    snapshot,
+            snapshot = observeStable()
+                ?: return FastOutcome.HandOver(
+                    "screen lost while looking for search",
                 )
-                snapshot = device.observe()
-                    ?: return FastOutcome.HandOver("screen lost after tapping Search")
-            }
             field = ElementFinder.queryField(snapshot)
+            if (field == null) {
+                runSearchAttempts()
+                if (searchStopped) return FastOutcome.Stopped
+                if (searchScreenLost) {
+                    return FastOutcome.HandOver(
+                        "screen lost after tapping Search",
+                    )
+                }
+            }
         }
         if (field == null && device.visionAvailable) {
             // Sparse tree (e.g. YouTube Shorts): the Search icon is
             // visible in the shared frame even when no element is.
+            // Vision is the last rung, after the semantic ladder.
             device.caption("Looking for Search on the shared screen…")
             val target = device.visionGround(
                 "Tap the Search icon to search for \"$query\"",
                 history,
             )
-            if (target != null) {
+            val visionPoint = target?.let {
+                TapLadder.avoidRepeat(
+                    it.x to it.y,
+                    snapshot.screenWidth, snapshot.screenHeight,
+                    triedSearchPoints,
+                )
+            }
+            if (target != null && visionPoint != null) {
+                if (waitIfPaused()) return FastOutcome.Stopped
                 act(
                     AgentAction(
                         AgentActionType.TAP,
                         caption = "Tapping ${target.label}…",
-                        targetX = target.x, targetY = target.y,
+                        targetX = visionPoint.first,
+                        targetY = visionPoint.second,
                         targetLabel = target.label,
+                        tapStrategy = TapStrategy.GESTURE_CENTER,
                     ),
                     snapshot,
                 )
@@ -875,10 +1216,25 @@ class AgentLoop(
                         "screen lost after vision Search tap",
                     )
                 field = ElementFinder.queryField(snapshot)
+                if (field == null) {
+                    history += "Vision Search tap at " +
+                        "${visionPoint.first},${visionPoint.second} " +
+                        "also did not open the search box."
+                }
             }
         }
         val targetField = field
-            ?: return FastOutcome.HandOver("no search box found in ${plan.appLabel}")
+            ?: return FastOutcome.HandOver(
+                "tried Search by its own click, a centre tap and an " +
+                    "offset tap in ${plan.appLabel} and the search box " +
+                    "still did not open; do not repeat those taps",
+            )
+        if (plan.openSearchOnly) {
+            return FastOutcome.Done(
+                "Search is open in ${plan.appLabel} — the search box " +
+                    "is ready.",
+            )
+        }
 
         // Type the exact query and verify it landed.
         if (waitIfPaused()) return FastOutcome.Stopped

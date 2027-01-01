@@ -115,6 +115,19 @@ data class ActionRequest(
      * screen; every other invariant (risk, journal, verify) stands.
      */
     val visionGrounded: Boolean = false,
+    /**
+     * Tap-ladder rung for this attempt. A retry after a failed tap
+     * must use a different rung (and, for gestures, different
+     * coordinates) — never the identical attempt again.
+     */
+    val tapStrategy: TapStrategy = TapStrategy.AUTO,
+    /**
+     * Coordinate selector whose point came from a labelled node's
+     * bounds on a fresh snapshot (gesture rung of the tap ladder).
+     * Like [visionGrounded], it may proceed on a thin tree; the
+     * point is validated on-screen either way.
+     */
+    val labelGroundedCoordinate: Boolean = false,
 )
 
 /** Result of one dispatch attempt. [dispatched] alone proves nothing. */
@@ -280,7 +293,7 @@ class AutomationEngine(
         }
         targetPackage = snapshot.packageName
         if (snapshot.capability == ScreenCapability.UNSUPPORTED &&
-            !(request.visionGrounded &&
+            !((request.visionGrounded || request.labelGroundedCoordinate) &&
                 request.selector.strategy == Selector.Strategy.COORDINATES)
         ) {
             move(AutomationState.BLOCKED)

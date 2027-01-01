@@ -61,20 +61,22 @@ import kotlin.math.sin
 object DiveGradient {
     // Legacy names kept for API compatibility; values retuned to the
     // restrained teal/violet accent pair.
-    val Indigo = Color(0xFF5B4BC4)
-    val Violet = Color(0xFF7C3AED) // white text on this stop ~5.7:1
-    val Teal = Color(0xFF0F766E)   // white text on this stop ~5.5:1
+    // Legacy names kept; values are the one teal family now.
+    val Indigo = Color(0xFF0F766E)
+    val Violet = Color(0xFF115E59)
+    val Teal = Color(0xFF0F766E)   // white text on this ~5.5:1
     val Cyan = Color(0xFF2DD4BF)
     val TealBright = Color(0xFF2DD4BF)
-    val VioletBright = Color(0xFFA78BFA)
+    val VioletBright = Color(0xFF5EEAD4)
 
-    /** Accent for filled surfaces carrying white text (both themes). */
+    /** Selected/filled accent carrying white text (both themes). */
     val signature: Brush = Brush.linearGradient(listOf(Teal, Violet))
     val signatureSoft: Brush = Brush.linearGradient(
         listOf(Teal.copy(alpha = 0.88f), Violet.copy(alpha = 0.88f)),
     )
-    /** Accent for text/marks on black, where the deep stops lack contrast. */
-    val signatureBright: Brush = Brush.linearGradient(listOf(TealBright, VioletBright))
+    /** Accent text/marks on black (live/agent state only). */
+    val signatureBright: Brush =
+        Brush.linearGradient(listOf(TealBright, VioletBright))
 }
 
 val LocalIsDark = staticCompositionLocalOf { true }
@@ -99,56 +101,41 @@ val LocalIsDark = staticCompositionLocalOf { true }
 @Composable
 fun GradientBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val dark = LocalIsDark.current
-    val reduced = LocalMotionTokens.current.standardMillis == 0
-    val drift = if (reduced) null else rememberInfiniteTransition(label = "mesh")
-        .animateFloat(
-            initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 36_000),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "meshDrift",
-        )
-    // Grain positions are fixed once (seeded), never regenerated per frame.
-    val grain = remember {
-        val rnd = kotlin.random.Random(11)
-        List(90) { rnd.nextFloat() to rnd.nextFloat() }
-    }
+    // Static backdrop (v1.7.0 performance): drawn once, no infinite
+    // drift animation, no grain pass. The black gradient lives in the
+    // top 40% and eases into flat bg/base, so lists/forms sit on a
+    // calm flat canvas; one faint teal glow marks the hero area.
     Box(modifier = modifier.fillMaxSize()) {
-        Canvas(
-            Modifier.fillMaxSize().graphicsLayer {
-                scaleX = 1.18f; scaleY = 1.18f
-                val phase = drift?.value ?: 0f
-                translationX = sin(phase.toDouble()).toFloat() * 26f
-                translationY = sin(phase.toDouble() * 0.7 + 1.3).toFloat() * 20f
-            },
-        ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(
+                color = if (dark) DiveColors.Black else DiveColors.Paper,
+            )
+            val topH = size.height * 0.40f
             drawRect(
                 brush = Brush.verticalGradient(
-                    // Dark: true black at the top easing into charcoal.
-                    // Light: white into neutral grey (no colour cast).
-                    if (dark) listOf(DiveColors.Black, Color(0xFF0B0C0F), DiveColors.Charcoal)
-                    else listOf(Color(0xFFFFFFFF), DiveColors.Paper, Color(0xFFECEEF2)),
+                    colors = if (dark) {
+                        listOf(DiveColors.Charcoal, DiveColors.Black)
+                    } else {
+                        listOf(Color.White, DiveColors.Paper)
+                    },
+                    startY = 0f,
+                    endY = topH,
                 ),
+                size = androidx.compose.ui.geometry.Size(size.width, topH),
             )
-            // Accent glow is a whisper, not a wash: cards and white text
-            // carry the screen, teal/violet only tint the corners.
-            val orbAlpha = if (dark) 0.12f else 0.10f
-            fun orb(center: Offset, radius: Float, color: Color) {
+            if (dark) {
+                val glowCenter = Offset(size.width * 0.5f, size.height * 0.10f)
+                val glowRadius = size.width * 0.70f
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(color.copy(alpha = orbAlpha), Color.Transparent),
-                        center = center, radius = radius,
+                        listOf(
+                            DiveGradient.TealBright.copy(alpha = 0.10f),
+                            Color.Transparent,
+                        ),
+                        center = glowCenter, radius = glowRadius,
                     ),
-                    radius = radius, center = center,
+                    radius = glowRadius, center = glowCenter,
                 )
-            }
-            orb(Offset(size.width * 0.95f, size.height * 0.02f), size.width * 0.70f, DiveGradient.Teal)
-            orb(Offset(size.width * 0.02f, size.height * 0.98f), size.width * 0.70f, DiveGradient.Violet)
-            val grainColor = if (dark) Color.White.copy(alpha = 0.03f)
-                else DiveColors.Ink.copy(alpha = 0.03f)
-            grain.forEach { (fx, fy) ->
-                drawCircle(grainColor, radius = 1.4f, center = Offset(size.width * fx, size.height * fy))
             }
         }
         content()
@@ -161,10 +148,11 @@ fun GradientBackground(modifier: Modifier = Modifier, content: @Composable () ->
  * light. Hairline border does the separating, not shadow or saturation.
  */
 fun glassFill(dark: Boolean): Color =
-    if (dark) DiveColors.CardDark.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.85f)
+    if (dark) DiveColors.CardDark else Color.White
 
 fun glassBorder(dark: Boolean): Color =
-    if (dark) Color.White.copy(alpha = 0.10f) else DiveColors.Ink.copy(alpha = 0.08f)
+    if (dark) Color.White.copy(alpha = 0.08f)
+    else DiveColors.Ink.copy(alpha = 0.10f)
 
 /**
  * Theme-aware status hues. The bright variants read on black (6.4-9.5:1
@@ -173,13 +161,13 @@ fun glassBorder(dark: Boolean): Color =
  * text and dots instead of hardcoding the bright hexes.
  */
 fun diveGreen(dark: Boolean): Color = if (dark) Color(0xFF34D399) else DiveColors.Green
-fun diveAmber(dark: Boolean): Color = if (dark) Color(0xFFF59E0B) else DiveColors.Amber
+fun diveAmber(dark: Boolean): Color = if (dark) Color(0xFFFBBF24) else DiveColors.Amber
 fun diveRed(dark: Boolean): Color = if (dark) Color(0xFFF87171) else DiveColors.Red
-fun diveIndigo(dark: Boolean): Color = if (dark) Color(0xFF818CF8) else Color(0xFF4F46E5)
-fun diveGrey(dark: Boolean): Color = if (dark) Color(0xFF94A3B8) else Color(0xFF5B6472)
+fun diveIndigo(dark: Boolean): Color = if (dark) Color(0xFF93C5FD) else DiveColors.Blue
+fun diveGrey(dark: Boolean): Color = if (dark) Color(0xFF7C868F) else Color(0xFF5B6472)
 
-val GlassShape = RoundedCornerShape(20.dp)
-val GlassShapeSmall = RoundedCornerShape(14.dp)
+val GlassShape = RoundedCornerShape(16.dp)
+val GlassShapeSmall = RoundedCornerShape(12.dp)
 
 /** Frosted glass card. No elevation shadow (see GradientBackground note):
  *  border + fill only, so nothing shows through as an inner rectangle. */
@@ -188,7 +176,7 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = GlassShape,
     onClick: (() -> Unit)? = null,
-    contentPadding: Dp = 18.dp,
+    contentPadding: Dp = 16.dp,
     content: @Composable () -> Unit,
 ) {
     val dark = LocalIsDark.current
@@ -216,18 +204,18 @@ fun GradientButton(
     enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(50)
+    val dark = LocalIsDark.current
     Box(
         modifier = modifier
-            .shadow(if (enabled) 2.dp else 0.dp, shape, clip = false)
             .clip(shape)
             .background(
-                if (enabled) DiveGradient.signature
-                else Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceVariant,
-                        MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                ),
+                // White acts (dark) / ink acts (light): the one
+                // primary action per screen, never a colour wash.
+                when {
+                    !enabled -> MaterialTheme.colorScheme.surfaceVariant
+                    dark -> Color(0xFFF4F6F8)
+                    else -> Color(0xFF101417)
+                },
                 shape,
             )
             .clickable(enabled = enabled, role = Role.Button) { onClick() }
@@ -238,8 +226,11 @@ fun GradientButton(
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            color = if (enabled) Color.White
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                dark -> Color(0xFF050607)
+                else -> Color(0xFFF7F8F9)
+            },
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -331,7 +322,7 @@ fun Entrance(index: Int = 0, content: @Composable () -> Unit) {
     Box(
         Modifier.graphicsLayer {
             alpha = progress
-            translationY = (1f - progress) * 36f
+            translationY = (1f - progress) * 16f
         },
     ) { content() }
 }
@@ -390,10 +381,13 @@ fun BackChip(label: String = "Back", onBack: () -> Unit, modifier: Modifier = Mo
     ) {
         Box(
             Modifier.size(44.dp).clip(CircleShape)
-                .background(DiveGradient.signature, CircleShape),
+                .background(
+                    MaterialTheme.colorScheme.surfaceContainerHighest,
+                    CircleShape,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Text("←", color = Color.White, style = MaterialTheme.typography.titleLarge,
+            Text("←", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold)
         }
         Text(

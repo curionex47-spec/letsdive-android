@@ -194,7 +194,7 @@ fun LocalIntelligenceScreen(
             }
 
             item {
-                GlassSectionTitle("✦  How work is processed")
+                GlassSectionTitle("How work is processed")
                 GlassCard(Modifier.fillMaxWidth()) {
                     ProcessingMode.entries.forEach { mode ->
                         Row(
@@ -319,7 +319,7 @@ fun LocalIntelligenceScreen(
             }
 
             item {
-                GlassSectionTitle("🗂  Model manager")
+                GlassSectionTitle("Model manager")
                 GlassCard(Modifier.fillMaxWidth()) {
                     val installedBytes =
                         LocalModelCatalogue.installedBytes(records)

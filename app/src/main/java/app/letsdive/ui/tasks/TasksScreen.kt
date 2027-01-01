@@ -261,7 +261,7 @@ fun TaskDetailScreen(
                                 contentPadding = 14.dp,
                             ) {
                                 Text(
-                                    "📎  ${a.displayName}",
+                                    a.displayName,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium,
                                 )

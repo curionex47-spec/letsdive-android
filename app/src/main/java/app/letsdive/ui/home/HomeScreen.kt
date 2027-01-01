@@ -273,7 +273,7 @@ fun submit(run: Boolean) {
                     text = when {
                         agentStatus.running -> "Autopilot is working…"
                         pillRunning -> "Start autopilot again"
-                        else -> "▶  Start autopilot"
+                        else -> "Start autopilot"
                     },
                     onClick = { startAutopilot() },
                     enabled = !agentStatus.running,
@@ -281,7 +281,7 @@ fun submit(run: Boolean) {
                 )
                 Text(
                     "One tap: allow screen sharing, then LETSDIVE goes to " +
-                        "your home screen with its pill and cursor ready.",
+                        "your home screen with its pill ready.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
@@ -327,7 +327,7 @@ fun submit(run: Boolean) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "📎 ${attachment.displayName}",
+                            attachment.displayName,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
@@ -356,7 +356,7 @@ fun submit(run: Boolean) {
                 ) {
                     GlassButton(
                         text = if (listening) "● Listening — tap to stop"
-                        else "🎤 Talk",
+                        else "Talk",
                         onClick = {
                             if (listening) {
                                 stopListening()
@@ -454,7 +454,7 @@ fun submit(run: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             GlassCard(Modifier.weight(1f), onClick = onOpenProjects) {
-                Text("🗂  Projects", style = MaterialTheme.typography.titleMedium,
+                Text("Projects", style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
                 Text(
                     "Bigger jobs, researched & checked",
@@ -463,7 +463,7 @@ fun submit(run: Boolean) {
                 )
             }
             GlassCard(Modifier.weight(1f), onClick = onOpenSkills) {
-                Text("✦  Skills", style = MaterialTheme.typography.titleMedium,
+                Text("Skills", style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
                 Text(
                     "What I've learned to do",
