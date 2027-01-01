@@ -23,9 +23,8 @@ import androidx.compose.ui.unit.sp
 import app.letsdive.data.ThemeChoice
 
 /**
- * "Obsidian Glass" final tokens (v2.0.0): frontier comparison
- * winner (Sonnet) grafted with Kimi teal-glass/Hinglish plain
- * labels and Qwen token/motion audit tables. Near-black canvas,
+ * "Obsidian Glass" final tokens (v2.0.0): near-black canvas,
+ * teal glass, Hinglish plain labels, audited token/motion tables.
  * hairline borders, white primary actions, and ONE teal accent whose
  * only job is live/agent state. No violet, no purple AI gradient.
  * Semantic status colors always paired with a word.

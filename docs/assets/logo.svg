@@ -1,6 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="LETSDIVE logo">
-  <rect width="108" height="108" rx="24" fill="#0C2B33"/>
-  <path d="M38 40 L56 40 C66 40 66 50 66 58" fill="none" stroke="#F7F5F0" stroke-width="7" stroke-linecap="round"/>
-  <circle cx="38" cy="40" r="4.4" fill="#2DD4BF"/>
-  <circle cx="66" cy="69.5" r="8" fill="none" stroke="#2DD4BF" stroke-width="6.4"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="LETSDIVE logo"><defs>
+<radialGradient id="mesh1" cx="0.15" cy="0.1" r="0.9"><stop offset="0" stop-color="#0F302E"/><stop offset="1" stop-color="#07090D" stop-opacity="0"/></radialGradient>
+<radialGradient id="mesh2" cx="0.9" cy="0.9" r="0.9"><stop offset="0" stop-color="#1B2A36"/><stop offset="1" stop-color="#07090D" stop-opacity="0"/></radialGradient>
+<linearGradient id="acc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3EE6C4"/><stop offset="1" stop-color="#59E6CF"/></linearGradient>
+</defs><rect width="512" height="512" fill="#07090D"/><rect width="512" height="512" fill="url(#mesh1)"/><rect width="512" height="512" fill="url(#mesh2)"/><g transform="translate(106,86) scale(2.78)">
+<rect width="108" height="108" rx="28" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.20"/>
+<path d="M30 34 C48 34 52 48 58 60" fill="none" stroke="#F1F5F6" stroke-width="7" stroke-linecap="round"/>
+<circle cx="30" cy="34" r="5" fill="#3EE6C4"/>
+<circle cx="64" cy="72" r="13" fill="none" stroke="#3EE6C4" stroke-width="3" opacity="0.45"/>
+<circle cx="64" cy="72" r="7.5" fill="none" stroke="#3EE6C4" stroke-width="5"/>
+</g><text x="256" y="470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="34" font-weight="700" fill="#F1F5F6" text-anchor="middle" letter-spacing="8">LETSDIVE</text></svg>

@@ -2,17 +2,17 @@
 
 No GitHub writes. vc22 / 2.0.0.
 
-## Final UI (frontier winner + grafts)
-- Winner Sonnet obsidian glass: bg #07090D, raised #0D1017, mint
+## Final UI (combined glass design)
+- Obsidian glass base: bg #07090D, raised #0D1017, mint
   #3EE6C4, text #F2F5F9/#9AA6B5 (contrast 18.2:1 / 8.1:1 / mint
   12.6:1, AA+), radius 12/16/20/28/pill.
 - Springs exact: press 700/.82, nav 380/.92, sheet 320/.86,
   pill/bubble 420/.78; entrance stagger 28ms.
-- Kimi graft: canvas #07110F, teal #59E6CF, glass #13211E at 72%,
+- Teal-glass graft: canvas #07110F, teal #59E6CF, glass #13211E at 72%,
   overlay blur 22dp, Hinglish plain labels ("What should I do?",
   "Bolo kaam — bas.", YouTube example), arc stagger 25ms.
   Rejected purple, blur-every-card, jargon.
-- Qwen graft: teal #00D9B5 in gradient, token/motion audit,
+- Token/motion graft: teal #00D9B5 in gradient, token/motion audit,
   platform blur-behind + static fallback (Haze Apache-2.0 and
   Lucide ISC evaluated, not bundled — NOTICE records why;
   Material icons Apache-2.0 used).

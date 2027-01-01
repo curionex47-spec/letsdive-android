@@ -36,6 +36,24 @@
 - **Phone check + Used today**: live-probe self-check rows and a
   real on-phone usage ledger (reported vs estimated labelled, no
   invented cost, no limiter).
+- **4 seeing routes, auto-switching**: accessibility tree normally;
+  live vision on the background virtual screen switches on by itself
+  when a step needs a real look, then back to the tree — repeatable,
+  no manual screen sharing, no interruption. Optional Shizuku helper
+  powers the virtual screen and display-targeted input; unavailable
+  routes fall back plainly. Auto fallback + retry across provider,
+  model role, voice, seeing route and tap method.
+- **Mic tap-once**: one listening session stays open for the whole
+  command; the repeated mic-opening beep (recognizer restart per
+  utterance) is fixed with beep suppression and idle backoff.
+- **Permissions checklist**: guided, live-detected, deep-linked,
+  least-privilege (overlay, accessibility, mic, notifications,
+  per-session capture, full-screen call, optional default assistant /
+  battery / helper), graceful refusal on every row.
+- **Repository presentation**: fresh glass-design banner, poster,
+  logo, architecture diagram, demo storyboard and animated demo GIF
+  (all labelled illustrations, no fake screenshots); README expanded
+  with seeing-routes/modes/permissions tables and honest NOT RUN list.
 - Everything from v1.7.0 stays: seamless tap ladder, No-Cursor /
   Cursor modes, optional Shizuku helper (off by default), model
   team, Deepgram Quiet/Voice, no request limiter, zero-spend.

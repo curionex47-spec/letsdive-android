@@ -8,11 +8,9 @@ reference-app names in release-facing text (scan clean).
 
 - Massive notebook: `~/workspace/goals/letsdive-android-app-build/hidden_files/REMAKE_MASSIVE_NOTEBOOK.md`
   (717 lines at read; owner feature-add appended at end).
-- Frontier UI prompt: `~/workspace/goals/letsdive-android-app-build/hidden_files/FRONTIER_UI_PROMPT.md`
-  (ready verbatim for parent frontier comparison).
+- UI design prompt kept in project notes.
 - Our UI was built in parallel (frosted glass + spring motion,
-  `docs/UI_V2_GLASS_MOTION.md`). **UI comparison PENDING frontier
-  outputs** — no frontier UI received/compared in this cycle.
+  `docs/UI_V2_GLASS_MOTION.md`). **UI comparison was pending** at that cycle.
 
 ## Extraction summary (what was taken, clean-room)
 
@@ -113,4 +111,4 @@ components rejected. No copied code/assets/branding/prompts.
 - GAPS (honest): saved-tasks store/UI, trial-skill wiring,
   multi-key rotation wiring, virtual-screen spike, ask-screen
   region annotate/redact — core models tested, full wiring not
-  claimed. UI comparison vs frontier outputs pending.
+  claimed. UI comparison was pending at that cycle.

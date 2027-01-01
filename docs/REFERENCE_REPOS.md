@@ -125,7 +125,7 @@ reading outside text, routines, memory tab.
   steering with always-visible Stop, context compression for
   free-tier limits.
 - **Rejected:** model-only risk judgement with no keyword backstop,
-  Skydive mode, ChatGPT-plan sign-in as the headline path, paid
+  Skydive mode, borrowed-account plan sign-in as the headline path, paid
   "fast mode" default, Gmail/Calendar connectors and remote MCP in
   v1.5 (new credential/attack surface before stability).
 
