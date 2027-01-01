@@ -663,6 +663,7 @@ private fun CapabilityCard(
                 RoutingPolicy.entries.forEach { policy ->
                     Row(
                         modifier = Modifier.fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
                             .clickable(role = Role.RadioButton) {
                                 onSavePrefs(
                                     prefs.withCapability(

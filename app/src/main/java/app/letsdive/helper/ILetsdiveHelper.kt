@@ -33,6 +33,14 @@ interface ILetsdiveHelper : IInterface {
     /** Main-display screenshot, or null when blocked (e.g. secure). */
     fun screenshot(): Bitmap?
     fun launchApp(packageName: String): Boolean
+    /** Create background virtual display; returns displayId or -1. */
+    fun createVirtualDisplay(width: Int, height: Int, densityDpi: Int): Int
+    fun releaseVirtualDisplay(): Boolean
+    fun injectTapOnDisplay(displayId: Int, x: Int, y: Int, w: Int, h: Int): Boolean
+    fun injectSwipeOnDisplay(displayId: Int, fx: Int, fy: Int, tx: Int, ty: Int, durationMillis: Int, w: Int, h: Int): Boolean
+    fun launchAppOnDisplay(packageName: String, displayId: Int): Boolean
+    /** Latest virtual-display frame, or null (secure/not ready). */
+    fun virtualScreenshot(): Bitmap?
 
     abstract class Stub : Binder(), ILetsdiveHelper {
         init {
@@ -113,6 +121,53 @@ interface ILetsdiveHelper : IInterface {
                     reply?.writeNoException()
                     reply?.writeInt(if (result) 1 else 0)
                     return true
+                }
+                TRANSACTION_createVirtualDisplay -> {
+                    data.enforceInterface(DESCRIPTOR)
+                    val result = createVirtualDisplay(
+                        data.readInt(), data.readInt(), data.readInt(),
+                    )
+                    reply?.writeNoException(); reply?.writeInt(result)
+                    return true
+                }
+                TRANSACTION_releaseVirtualDisplay -> {
+                    data.enforceInterface(DESCRIPTOR)
+                    val result = releaseVirtualDisplay()
+                    reply?.writeNoException()
+                    reply?.writeInt(if (result) 1 else 0); return true
+                }
+                TRANSACTION_injectTapOnDisplay -> {
+                    data.enforceInterface(DESCRIPTOR)
+                    val result = injectTapOnDisplay(
+                        data.readInt(), data.readInt(), data.readInt(),
+                        data.readInt(), data.readInt(),
+                    )
+                    reply?.writeNoException()
+                    reply?.writeInt(if (result) 1 else 0); return true
+                }
+                TRANSACTION_injectSwipeOnDisplay -> {
+                    data.enforceInterface(DESCRIPTOR)
+                    val result = injectSwipeOnDisplay(
+                        data.readInt(), data.readInt(), data.readInt(),
+                        data.readInt(), data.readInt(), data.readInt(),
+                        data.readInt(), data.readInt(),
+                    )
+                    reply?.writeNoException()
+                    reply?.writeInt(if (result) 1 else 0); return true
+                }
+                TRANSACTION_launchAppOnDisplay -> {
+                    data.enforceInterface(DESCRIPTOR)
+                    val result = launchAppOnDisplay(
+                        data.readString().orEmpty(), data.readInt(),
+                    )
+                    reply?.writeNoException()
+                    reply?.writeInt(if (result) 1 else 0); return true
+                }
+                TRANSACTION_virtualScreenshot -> {
+                    data.enforceInterface(DESCRIPTOR)
+                    val result = virtualScreenshot()
+                    reply?.writeNoException()
+                    reply?.writeParcelable(result, 0); return true
                 }
                 else -> return super.onTransact(code, data, reply, flags)
             }
@@ -219,6 +274,42 @@ interface ILetsdiveHelper : IInterface {
 
         override fun launchApp(packageName: String): Boolean =
             boolCall(TRANSACTION_launchApp) { it.writeString(packageName) }
+
+        override fun createVirtualDisplay(width: Int, height: Int, densityDpi: Int): Int {
+            val reply = transact(TRANSACTION_createVirtualDisplay) {
+                it.writeInt(width); it.writeInt(height); it.writeInt(densityDpi)
+            }
+            try { return reply.readInt() } finally { reply.recycle() }
+        }
+
+        override fun releaseVirtualDisplay(): Boolean =
+            boolCall(TRANSACTION_releaseVirtualDisplay) {}
+
+        override fun injectTapOnDisplay(displayId: Int, x: Int, y: Int, w: Int, h: Int): Boolean =
+            boolCall(TRANSACTION_injectTapOnDisplay) {
+                it.writeInt(displayId); it.writeInt(x); it.writeInt(y)
+                it.writeInt(w); it.writeInt(h)
+            }
+
+        override fun injectSwipeOnDisplay(displayId: Int, fx: Int, fy: Int, tx: Int, ty: Int, durationMillis: Int, w: Int, h: Int): Boolean =
+            boolCall(TRANSACTION_injectSwipeOnDisplay) {
+                it.writeInt(displayId); it.writeInt(fx); it.writeInt(fy)
+                it.writeInt(tx); it.writeInt(ty); it.writeInt(durationMillis)
+                it.writeInt(w); it.writeInt(h)
+            }
+
+        override fun launchAppOnDisplay(packageName: String, displayId: Int): Boolean =
+            boolCall(TRANSACTION_launchAppOnDisplay) {
+                it.writeString(packageName); it.writeInt(displayId)
+            }
+
+        @Suppress("DEPRECATION")
+        override fun virtualScreenshot(): Bitmap? {
+            val reply = transact(TRANSACTION_virtualScreenshot) {}
+            try {
+                return reply.readParcelable(Bitmap::class.java.classLoader)
+            } finally { reply.recycle() }
+        }
     }
 
     companion object {
@@ -233,5 +324,11 @@ interface ILetsdiveHelper : IInterface {
         const val TRANSACTION_injectKey = IBinder.FIRST_CALL_TRANSACTION + 4
         const val TRANSACTION_screenshot = IBinder.FIRST_CALL_TRANSACTION + 5
         const val TRANSACTION_launchApp = IBinder.FIRST_CALL_TRANSACTION + 6
+        const val TRANSACTION_createVirtualDisplay = IBinder.FIRST_CALL_TRANSACTION + 7
+        const val TRANSACTION_releaseVirtualDisplay = IBinder.FIRST_CALL_TRANSACTION + 8
+        const val TRANSACTION_injectTapOnDisplay = IBinder.FIRST_CALL_TRANSACTION + 9
+        const val TRANSACTION_injectSwipeOnDisplay = IBinder.FIRST_CALL_TRANSACTION + 10
+        const val TRANSACTION_launchAppOnDisplay = IBinder.FIRST_CALL_TRANSACTION + 11
+        const val TRANSACTION_virtualScreenshot = IBinder.FIRST_CALL_TRANSACTION + 12
     }
 }

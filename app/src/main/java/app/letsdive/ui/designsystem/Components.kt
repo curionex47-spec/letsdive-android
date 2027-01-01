@@ -12,11 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,11 +47,21 @@ fun StatusPill(status: TaskStatus, modifier: Modifier = Modifier) {
         TaskStatus.DRAFT, TaskStatus.CANCELLED ->
             MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Surface(modifier = modifier, color = bg, shape = RoundedCornerShape(50)) {
+    val animatedBg by androidx.compose.animation.animateColorAsState(
+        targetValue = bg,
+        animationSpec = DiveMotion.effects(rememberReducedMotion()),
+        label = "statusPillBg",
+    )
+    val animatedFg by androidx.compose.animation.animateColorAsState(
+        targetValue = fg,
+        animationSpec = DiveMotion.effects(rememberReducedMotion()),
+        label = "statusPillFg",
+    )
+    Surface(modifier = modifier, color = animatedBg, shape = RoundedCornerShape(50)) {
         Text(
             text = status.label,
             style = MaterialTheme.typography.labelMedium,
-            color = fg,
+            color = animatedFg,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = DiveSpacing.sm, vertical = DiveSpacing.xs),
         )
@@ -116,7 +126,7 @@ fun LoadingState(modifier: Modifier = Modifier, label: String = "Loading…") {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+        WorkingDots()
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,

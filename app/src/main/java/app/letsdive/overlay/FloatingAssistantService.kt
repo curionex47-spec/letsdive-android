@@ -1,5 +1,8 @@
 package app.letsdive.overlay
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -27,6 +30,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -39,6 +44,10 @@ import app.letsdive.R
 import app.letsdive.agent.AgentRunner
 import app.letsdive.core.agent.AgentState
 import app.letsdive.core.agent.ReviewDecision
+import app.letsdive.core.agent.CommandMode
+import app.letsdive.core.agent.CommandRoute
+import app.letsdive.core.overlay.CapsuleConfig
+import app.letsdive.core.overlay.CapsuleShortcut
 import app.letsdive.core.overlay.CursorPrimitive
 import app.letsdive.core.overlay.PillState
 import app.letsdive.core.overlay.Pt
@@ -105,6 +114,12 @@ class FloatingAssistantService : Service() {
     private var composerSendChip: TextView? = null
     private var pendingAttachments: List<AttachmentRef> = emptyList()
     private var reviewView: LinearLayout? = null
+    private var arcView: android.widget.FrameLayout? = null
+    private var composerTitle: TextView? = null
+    /** Composer is asking about the screen underneath (capsule arc). */
+    private var askScreenMode: Boolean = false
+    private var statusPulse: ObjectAnimator? = null
+    private var pillAnimator: ValueAnimator? = null
     private var windowsAdded = false
     private var pillPassThroughRestore: Runnable? = null
     private var latestTaskText: String = "Ready"
@@ -294,7 +309,11 @@ class FloatingAssistantService : Service() {
         pillView?.let { runCatching { windowManager.removeView(it) } }
         composerView?.let { runCatching { windowManager.removeView(it) } }
         reviewView?.let { runCatching { windowManager.removeView(it) } }
+        arcView?.let { runCatching { windowManager.removeView(it) } }
+        statusPulse?.cancel(); statusPulse = null
+        pillAnimator?.cancel(); pillAnimator = null
         pillView = null
+        arcView = null
         composerView = null
         reviewView = null
         windowsAdded = false
@@ -311,14 +330,83 @@ class FloatingAssistantService : Service() {
 
     // ---- control pill --------------------------------------------------------
 
-    private fun glassBg(radiusDp: Int, alpha: Int = 232): GradientDrawable =
-        GradientDrawable().apply {
+    /**
+     * Frosted glass over other apps. The fill is translucent charcoal
+     * with a top sheen; where Android 12+ cross-window blur is
+     * available the window also blurs what is behind it (real frost).
+     * Static fallback — older Android, blur disabled by the device /
+     * battery saver, or a low-RAM phone — raises the fill alpha so
+     * text contrast never depends on the app underneath.
+     */
+    private val lowRamDevice: Boolean by lazy {
+        getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    }
+
+    private fun blurBehindAvailable(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !lowRamDevice &&
+            runCatching { windowManager.isCrossWindowBlurEnabled }
+                .getOrDefault(false)
+
+    private fun glassBg(radiusDp: Int, alpha: Int = 205): GradientDrawable {
+        val effectiveAlpha = if (blurBehindAvailable()) alpha
+        else maxOf(alpha, 238)
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.argb(effectiveAlpha, 0x22, 0x2A, 0x31),
+                Color.argb(effectiveAlpha, 0x0E, 0x12, 0x16),
+            ),
+        ).apply {
             cornerRadius = dp(radiusDp).toFloat()
-            // Charcoal glass matching the in-app black-gradient cards
-            // (was navy with an indigo stroke).
-            setColor(Color.argb(alpha, 0x11, 0x14, 0x17))
-            setStroke(dp(1), Color.argb(26, 255, 255, 255))
+            setStroke(dp(1), Color.argb(52, 255, 255, 255))
         }
+    }
+
+    /** Ask Android to blur behind this overlay window (API 31+). */
+    private fun applyBlurBehind(
+        params: WindowManager.LayoutParams,
+        radiusDp: Int = 28,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            blurBehindAvailable()
+        ) {
+            params.flags = params.flags or
+                WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            params.blurBehindRadius = dp(radiusDp)
+        }
+    }
+
+    /**
+     * Springy entrance for floating surfaces: rise + fade + slight
+     * scale with a soft overshoot. Instant under reduced motion.
+     * Animates view properties only — no layout, no redraw storms.
+     */
+    private fun animateIn(view: View, riseDp: Int = 14) {
+        if (settings.reducedMotion) {
+            view.alpha = 1f; view.translationY = 0f
+            view.scaleX = 1f; view.scaleY = 1f
+            return
+        }
+        view.alpha = 0f
+        view.translationY = dp(riseDp).toFloat()
+        view.scaleX = 0.96f; view.scaleY = 0.96f
+        view.animate()
+            .alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setDuration(300)
+            .setInterpolator(OvershootInterpolator(0.85f))
+            .start()
+    }
+
+    private fun animateOut(view: View, end: () -> Unit) {
+        if (settings.reducedMotion) { end(); return }
+        view.animate()
+            .alpha(0f).translationY(dp(8).toFloat())
+            .scaleX(0.97f).scaleY(0.97f)
+            .setDuration(160)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction(end)
+            .start()
+    }
 
     private fun buildPill() {
         statusDot = View(this).apply {
@@ -360,17 +448,23 @@ class FloatingAssistantService : Service() {
                 },
             )
             modeLabel = TextView(this@FloatingAssistantService).apply {
-                text = ControlModeController.pillLabel()
-                setTextColor(Color.rgb(0xA7, 0xB0, 0xB8))
-                textSize = 11f
-                contentDescription = "Control mode"
-                setPadding(0, 0, dp(4), 0)
+                text = "Cmd · " + ControlModeController.pillLabel()
+                setTextColor(Color.rgb(0xC3, 0xCD, 0xD4))
+                textSize = 12f
+                gravity = Gravity.CENTER
+                // Tapping the mode word opens the capsule arc of
+                // shortcuts. Full 48dp target, simple words.
+                contentDescription = "More shortcuts"
+                minHeight = dp(48)
+                minWidth = dp(48)
+                setPadding(dp(4), 0, dp(6), 0)
+                setOnClickListener { toggleArc() }
             }
             addView(
                 modeLabel,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(48),
                 ),
             )
             addView(askButton, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -389,6 +483,7 @@ class FloatingAssistantService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START }
+        applyBlurBehind(pillParams!!, radiusDp = 32)
         windowManager.addView(pillView, pillParams)
         placePill()
     }
@@ -424,9 +519,28 @@ class FloatingAssistantService : Service() {
             "Talk to LETSDIVE — tap once, listening stays open"
         }
         micIcon?.invalidate()
-        modeLabel?.text = ControlModeController.pillLabel()
+        modeLabel?.text = "Cmd · " + ControlModeController.pillLabel()
         composerTalkChip?.text =
             if (listening) "● Listening — tap to stop" else "Talk"
+        // Breathing status dot while the AI is working/listening.
+        // One small property animator; cancelled the moment it is
+        // idle, and never started under reduced motion.
+        val live = runState == PillRunState.RUNNING || listening
+        if (live && !settings.reducedMotion && statusPulse == null) {
+            statusDot?.let { dot ->
+                statusPulse = ObjectAnimator.ofFloat(dot, "alpha", 1f, 0.45f)
+                    .apply {
+                        duration = 820
+                        repeatMode = ValueAnimator.REVERSE
+                        repeatCount = ValueAnimator.INFINITE
+                        interpolator = DecelerateInterpolator()
+                        start()
+                    }
+            }
+        } else if ((!live || settings.reducedMotion) && statusPulse != null) {
+            statusPulse?.cancel(); statusPulse = null
+            statusDot?.alpha = 1f
+        }
     }
 
     private fun showPill() {
@@ -434,6 +548,7 @@ class FloatingAssistantService : Service() {
         pillState = pillState.show()
         pillVisible = true
         pillView?.visibility = View.VISIBLE
+        pillView?.let { animateIn(it, riseDp = 10) }
         scope.launch { settingsRepository.setFloatingEnabled(true) }
         updatePillUi()
         updateNotification()
@@ -442,7 +557,10 @@ class FloatingAssistantService : Service() {
     private fun hidePill() {
         pillState = pillState.hide()
         pillVisible = false
-        pillView?.visibility = View.GONE
+        hideArc()
+        pillView?.let { view ->
+            animateOut(view) { view.visibility = View.GONE }
+        }
         hideComposer()
         updateNotification()
     }
@@ -456,6 +574,29 @@ class FloatingAssistantService : Service() {
         text: String,
         attachments: List<AttachmentRef> = emptyList(),
     ) {
+        // Command mode: route locally first (measured). Control
+        // words act instantly with no model wait.
+        val decision = CommandMode.routeTimed(text, AgentRunner.isRunning)
+        if (decision.route == CommandRoute.LOCAL_CONTROL) {
+            val t = text.trim().lowercase().trimEnd('.', '!')
+            when (t) {
+                "pause" -> pauseAgent()
+                "resume", "continue" -> resumeAgent()
+                "progress", "status", "what are you doing" ->
+                    cursorView?.setCaption(
+                        if (AgentRunner.isRunning) latestTaskText
+                        else "Nothing running right now.",
+                    )
+                else -> { commandQueue.clear(); stopTask() }
+            }
+            if (decision.reply.isNotBlank()) {
+                cursorView?.setCaption(
+                    decision.reply + " (" + decision.timingLine() + ")",
+                )
+            }
+            updatePillUi()
+            return
+        }
         val plan = ConversationalDispatch.plan(text, AgentRunner.isRunning)
         when {
             plan.stopRequested -> {
@@ -623,7 +764,10 @@ class FloatingAssistantService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (!dragging && abs(dx) + abs(dy) > slop * 1.6f) dragging = true
+                    if (!dragging && abs(dx) + abs(dy) > slop * 1.6f) {
+                        dragging = true
+                        hideArc()
+                    }
                     if (dragging) {
                         val (screenW, screenH) = screenSize()
                         params.x = (startX + dx.toInt())
@@ -637,8 +781,41 @@ class FloatingAssistantService : Service() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (dragging) {
                         val (screenW, screenH) = screenSize()
-                        val xFrac = params.x.toFloat() / (screenW - dp(196)).coerceAtLeast(1)
-                        val yFrac = params.y.toFloat() / (screenH - dp(56)).coerceAtLeast(1)
+                        // Spring to the nearest edge so the pill never
+                        // floats over the middle of the owner's app.
+                        val pillW = pillView?.width?.takeIf { it > 0 } ?: dp(300)
+                        val targetX = if (params.x + pillW / 2 < screenW / 2) {
+                            dp(8)
+                        } else {
+                            (screenW - pillW - dp(8)).coerceAtLeast(dp(8))
+                        }
+                        val startX = params.x
+                        pillAnimator?.cancel()
+                        if (settings.reducedMotion || startX == targetX) {
+                            params.x = targetX
+                            runCatching {
+                                windowManager.updateViewLayout(pillView, params)
+                            }
+                        } else {
+                            pillAnimator = ValueAnimator.ofInt(startX, targetX)
+                                .apply {
+                                    duration = 340
+                                    interpolator = OvershootInterpolator(0.7f)
+                                    addUpdateListener { anim ->
+                                        params.x = anim.animatedValue as Int
+                                        runCatching {
+                                            windowManager.updateViewLayout(
+                                                pillView, params,
+                                            )
+                                        }
+                                    }
+                                    start()
+                                }
+                        }
+                        val xFrac = targetX.toFloat() /
+                            (screenW - dp(196)).coerceAtLeast(1)
+                        val yFrac = params.y.toFloat() /
+                            (screenH - dp(56)).coerceAtLeast(1)
                         scope.launch {
                             settingsRepository.setPillPosition(xFrac, yFrac)
                         }
@@ -649,6 +826,148 @@ class FloatingAssistantService : Service() {
             }
             return false
         }
+    }
+
+
+    // ---- capsule arc ---------------------------------------------------------
+    // Tap the mode word on the pill: shortcuts fan out in an arc above
+    // the pill with a staggered spring. Every shortcut is a real,
+    // existing action in simple words — nothing decorative, nothing
+    // that needs data LETSDIVE does not have yet (saved tasks land
+    // here when the saved-tasks store exists).
+    private fun toggleArc() {
+        if (arcView?.visibility == View.VISIBLE) hideArc() else showArc()
+    }
+
+    private fun hideArc() {
+        arcView?.let { view ->
+            if (view.visibility == View.VISIBLE) {
+                animateOut(view) { view.visibility = View.GONE }
+            }
+        }
+    }
+
+    private fun showArc() {
+        ensureWindows()
+        if (arcView == null) buildArc()
+        val view = arcView ?: return
+        // Sit just above the pill, clamped on screen.
+        val params = view.layoutParams as? WindowManager.LayoutParams
+        val pill = pillParams
+        if (params != null && pill != null) {
+            val (screenW, _) = screenSize()
+            params.x = (pill.x - dp(30)).coerceIn(
+                dp(8), (screenW - dp(320)).coerceAtLeast(dp(8)),
+            )
+            params.y = (pill.y - dp(118)).coerceAtLeast(dp(24))
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
+        view.visibility = View.VISIBLE
+        // Staggered fan-out: each chip springs from the pill upward.
+        if (!settings.reducedMotion) {
+            for (i in 0 until view.childCount) {
+                val chip = view.getChildAt(i)
+                chip.alpha = 0f
+                chip.translationY = dp(26).toFloat()
+                chip.scaleX = 0.8f; chip.scaleY = 0.8f
+                chip.animate()
+                    .alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(i * 25L)
+                    .setDuration(320)
+                    .setInterpolator(OvershootInterpolator(1.15f))
+                    .start()
+            }
+        } else {
+            for (i in 0 until view.childCount) {
+                view.getChildAt(i).alpha = 1f
+            }
+        }
+    }
+
+    private fun buildArc() {
+        val frame = android.widget.FrameLayout(this)
+        fun arcChip(
+            label: String,
+            xDp: Int,
+            yDp: Int,
+            onClick: () -> Unit,
+        ): TextView = TextView(this).apply {
+            text = label
+            textSize = 13.5f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            contentDescription = label
+            background = glassBg(50, alpha = 218)
+            elevation = dp(10).toFloat()
+            minHeight = dp(48)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener { hideArc(); onClick() }
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                dp(48),
+            ).apply {
+                leftMargin = dp(xDp)
+                topMargin = dp(yDp)
+            }
+        }
+        // Single source of truth: shortcut set/order comes from the
+        // tested core CapsuleConfig; this service only maps each
+        // shortcut to its real action and fan position. Positions
+        // are fixed offsets inside a 320x112dp window — cheap, no
+        // per-frame layout. SAVED_TASKS joins when its store exists
+        // (no fake shortcut); NEW_TASK/OPEN_APP are not defaults.
+        val positions = mapOf(
+            CapsuleShortcut.ASK_SCREEN to (0 to 58),
+            CapsuleShortcut.TALK to (118 to 6),
+            CapsuleShortcut.TYPE to (196 to 6),
+            CapsuleShortcut.PROGRESS to (96 to 58),
+            CapsuleShortcut.HIDE to (216 to 58),
+        )
+        val labels = mapOf(
+            CapsuleShortcut.ASK_SCREEN to "Ask screen",
+            CapsuleShortcut.PROGRESS to "Progress",
+        )
+        for (shortcut in CapsuleConfig.DEFAULT_SHORTCUTS) {
+            val (x, y) = positions[shortcut] ?: continue
+            val action: () -> Unit = when (shortcut) {
+                CapsuleShortcut.ASK_SCREEN -> {
+                    { askScreenMode = true; showComposer() }
+                }
+                CapsuleShortcut.TALK -> { { toggleVoice() } }
+                CapsuleShortcut.TYPE -> {
+                    { askScreenMode = false; showComposer() }
+                }
+                CapsuleShortcut.PROGRESS -> {
+                    {
+                        cursorView?.setCaption(
+                            if (AgentRunner.isRunning) latestTaskText
+                            else "Nothing running right now.",
+                        )
+                        handler.postDelayed(
+                            { cursorView?.setCaption(null) }, 4200,
+                        )
+                    }
+                }
+                CapsuleShortcut.HIDE -> { { hidePill() } }
+                else -> continue
+            }
+            frame.addView(
+                arcChip(labels[shortcut] ?: shortcut.plainWords, x, y, action),
+            )
+        }
+        frame.visibility = View.GONE
+        arcView = frame
+        val params = WindowManager.LayoutParams(
+            dp(320), dp(112),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        applyBlurBehind(params, radiusDp = 22)
+        windowManager.addView(frame, params)
     }
 
     // ---- agent control -------------------------------------------------------
@@ -705,9 +1024,21 @@ class FloatingAssistantService : Service() {
     private fun showComposer() {
         ensureWindows()
         if (composerView == null) buildComposer()
+        hideArc()
+        composerTitle?.text = if (askScreenMode) {
+            "Ask about this screen"
+        } else {
+            "Ask LETSDIVE"
+        }
+        composerInput?.hint = if (askScreenMode) {
+            "What do you want to know about this screen?"
+        } else {
+            "Ask anything…"
+        }
         scrimView?.visibility = View.VISIBLE
         composerTalkChip?.visibility = View.VISIBLE
         composerView?.visibility = View.VISIBLE
+        composerView?.let { animateIn(it, riseDp = 22) }
         composerInput?.requestFocus()
         // Ask Android to show the keyboard for the composer.
         composerInput?.post {
@@ -722,7 +1053,11 @@ class FloatingAssistantService : Service() {
     }
 
     private fun hideComposer() {
-        composerView?.visibility = View.GONE
+        composerView?.let { view ->
+            if (view.visibility == View.VISIBLE) {
+                animateOut(view) { view.visibility = View.GONE }
+            }
+        }
         scrimView?.visibility = View.GONE
         val imm = getSystemService(
             android.view.inputmethod.InputMethodManager::class.java,
@@ -761,18 +1096,22 @@ class FloatingAssistantService : Service() {
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 contentDescription = label
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    // Signature teal -> violet; white text stays >= 5.4:1
-                    // across the whole gradient.
+                // White acts: the one primary chip is white with dark
+            // text; quiet chips are frosted. No purple anywhere.
+            if (gradient) setTextColor(Color.rgb(0x07, 0x09, 0x0D))
+            background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
                     if (gradient) intArrayOf(
-                        Color.rgb(0x0F, 0x76, 0x6E),
-                        Color.rgb(0x7C, 0x3A, 0xED),
+                        Color.WHITE,
+                        Color.rgb(0xE8, 0xEE, 0xF1),
                     ) else intArrayOf(
-                        Color.argb(60, 255, 255, 255),
-                        Color.argb(60, 255, 255, 255),
+                        Color.argb(52, 255, 255, 255),
+                        Color.argb(34, 255, 255, 255),
                     ),
-                ).apply { cornerRadius = dp(50).toFloat() }
+                ).apply {
+                    cornerRadius = dp(50).toFloat()
+                    setStroke(dp(1), Color.argb(46, 255, 255, 255))
+                }
                 minHeight = dp(48)
                 setPadding(dp(18), dp(12), dp(18), dp(12))
                 setOnClickListener { onClick() }
@@ -810,18 +1149,19 @@ class FloatingAssistantService : Service() {
         }
         composerView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = glassBg(24, alpha = 242)
+            background = glassBg(26, alpha = 218)
             setPadding(dp(16), dp(12), dp(16), dp(14))
             elevation = dp(14).toFloat()
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(TextView(context).apply {
+                composerTitle = TextView(context).apply {
                     text = "Ask LETSDIVE"
                     textSize = 15f
                     setTextColor(Color.WHITE)
                     typeface = Typeface.DEFAULT_BOLD
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                addView(composerTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(closeButton, LinearLayout.LayoutParams(dp(48), dp(48)))
             })
             addView(composerInput)
@@ -877,6 +1217,7 @@ class FloatingAssistantService : Service() {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
         }
+        applyBlurBehind(params, radiusDp = 30)
         windowManager.addView(composerView, params)
         // Rise above the keyboard as it opens/closes.
         composerView?.setOnApplyWindowInsetsListener { view, insets ->
@@ -920,7 +1261,13 @@ class FloatingAssistantService : Service() {
         composerInput?.text = null
         hideComposer()
         showPill()
-        val objective = text.ifEmpty { "Work with the attached files." }
+        val objective = when {
+            askScreenMode && text.isNotEmpty() ->
+                "Look at my screen and answer this: $text"
+            text.isEmpty() -> "Work with the attached files."
+            else -> text
+        }
+        askScreenMode = false
         if (attachments.isEmpty()) {
             // Talk AND do (or smalltalk/chat/stop/correction).
             dispatchCommand(objective)
@@ -1091,10 +1438,10 @@ class FloatingAssistantService : Service() {
             contentDescription = label
             background = if (gradient) {
                 GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    GradientDrawable.Orientation.TOP_BOTTOM,
                     intArrayOf(
-                        Color.rgb(0x0F, 0x76, 0x6E),
-                        Color.rgb(0x7C, 0x3A, 0xED),
+                        Color.rgb(0x14, 0x8A, 0x7D),
+                        Color.rgb(0x0B, 0x5F, 0x56),
                     ),
                 ).apply { cornerRadius = dp(50).toFloat() }
             } else {
@@ -1112,7 +1459,7 @@ class FloatingAssistantService : Service() {
         }
         reviewView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = glassBg(24, alpha = 246)
+            background = glassBg(26, alpha = 228)
             setPadding(dp(18), dp(16), dp(18), dp(16))
             elevation = dp(14).toFloat()
             addView(TextView(context).apply {
@@ -1177,7 +1524,9 @@ class FloatingAssistantService : Service() {
             gravity = Gravity.CENTER
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
+        applyBlurBehind(params, radiusDp = 30)
         windowManager.addView(reviewView, params)
+        reviewView?.let { animateIn(it, riseDp = 16) }
     }
 
     // ---- notification ------------------------------------------------------------
@@ -1273,6 +1622,20 @@ class FloatingAssistantService : Service() {
         init {
             isClickable = true
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            // Springy press: shrink under the finger, overshoot back.
+            // Returns false so the click still lands normally.
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> view.animate()
+                        .scaleX(0.88f).scaleY(0.88f).setDuration(90).start()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        view.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(260)
+                            .setInterpolator(OvershootInterpolator(2.2f))
+                            .start()
+                }
+                false
+            }
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -1284,8 +1647,8 @@ class FloatingAssistantService : Service() {
                     paint.shader = android.graphics.LinearGradient(
                         cx - r, cy - r, cx + r, cy + r,
                         intArrayOf(
+                            Color.rgb(0x3E, 0xE6, 0xC4),
                             Color.rgb(0x0F, 0x76, 0x6E),
-                            Color.rgb(0x7C, 0x3A, 0xED),
                         ), null, android.graphics.Shader.TileMode.CLAMP,
                     )
                     paint.style = Paint.Style.FILL

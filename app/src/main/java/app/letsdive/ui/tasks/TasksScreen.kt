@@ -2,6 +2,7 @@ package app.letsdive.ui.tasks
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +40,7 @@ import app.letsdive.core.ui.taskReason
 import app.letsdive.domain.TaskItem
 import app.letsdive.domain.TaskStatus
 import app.letsdive.ui.designsystem.EmptyState
+import app.letsdive.ui.designsystem.diveAnimateItem
 import app.letsdive.ui.designsystem.Entrance
 import app.letsdive.ui.designsystem.ErrorState
 import app.letsdive.ui.designsystem.GlassButton
@@ -151,7 +153,7 @@ fun TasksScreen(
                             sessions,
                             key = { _, session -> session.sessionId },
                         ) { index, session ->
-                            Entrance(index.coerceAtMost(4)) {
+                            Box(diveAnimateItem()) {
                                 app.letsdive.ui.designsystem.SessionCard(
                                     session = session,
                                     hasApiKey = hasApiKey,

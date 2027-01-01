@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -102,6 +103,7 @@ private fun ModeRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
             .clickable(role = Role.RadioButton) { onSelect() }
             .padding(vertical = 8.dp)
             .semantics { contentDescription = title },
@@ -203,6 +205,28 @@ fun ShizukuHelperSettings(settings: AppSettings) {
                 testResult = null
                 refresh++
             },
+        )
+        SwitchRow(
+            title = "Background screen",
+            detail = "When Autopilot starts and the helper is ready, " +
+                "LETSDIVE tries to work on a second screen in the " +
+                "background, so your main screen stays yours. If " +
+                "this phone does not allow it, LETSDIVE works on " +
+                "your main screen as before. Not yet proved on " +
+                "every phone.",
+            checked = settings.backgroundScreenEnabled,
+            onCheckedChange = { enabled ->
+                scope.launch {
+                    repository.setBackgroundScreenEnabled(enabled)
+                }
+            },
+        )
+        Text(
+            "How LETSDIVE sees, all synced: screen labels + live " +
+                "vision + background screen + helper. One way " +
+                "stops, another continues the same task.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (settings.shizukuHelperEnabled) {
             Row(

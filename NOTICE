@@ -30,3 +30,47 @@ SOFTWARE.
 LETSDIVE links the Shizuku API libraries only. The Shizuku app itself is a
 separate work by RikkaApps, is not bundled with LETSDIVE, and must be
 installed and started by the owner if they choose to use the optional helper.
+
+Clean-room mechanism references (v2 core)
+----------------------------------------
+LETSDIVE v2 core mechanisms were reimplemented from behaviour
+descriptions of the following projects. No code, prompts, assets,
+or branding were copied from any of them; LETSDIVE's implementation
+is original. Attribution is recorded here in good faith:
+
+- OpenPhoneUse (MIT License, Copyright (c) 2026 joungminsung) —
+  concepts: live target re-identification with stale refusal,
+  occlusion-aware tap points, settle policies, speculative settle,
+  batch actions with label targets, steering queue.
+- OpenDroid (Apache License 2.0, Copyright (c) 2026 OpenDroid
+  Contributors) — concepts: session pinning, resume without
+  re-running side effects.
+- Mika (Apache License 2.0, Copyright 2026 wangzan101) —
+  concepts: steering states with withdraw, ask-about-screen
+  regions, saved tasks with blanks, trial skill lifecycle,
+  multi-key rotation, token accounting, compatibility self-check,
+  capsule arc. Mika's bundled GPL/LGPL components (PRoot, talloc,
+  Alpine rootfs) are NOT used by LETSDIVE.
+- Freefall (MIT License, Copyright (c) 2026 Ivan Malison) —
+  concepts: fixed-primitive helper surface, virtual-display lease
+  semantics, route selection with consent.
+- DeepX Jarvis (no licence published; all rights reserved by its
+  authors) — concepts only, from behaviour description: snapshot
+  generation/revision, takeover epoch, execution lease,
+  confidence-ranked target resolution with language aliases.
+  No DeepX code, text, or assets are included.
+
+UI elements (v2.0.0 final polish)
+--------------------------------
+Material Symbols / Material Icons (androidx.compose.material:
+material-icons-core, via Compose BOM) — Apache License 2.0,
+Copyright Google LLC. Used for in-app iconography.
+
+Glass/blur approach evaluated against Haze (dev.chrisbanes.haze,
+Apache License 2.0, Copyright 2024 Chris Banes) and Lucide icons
+(ISC License, Copyright Lucide Icons and Contributors; Feather
+portions MIT, Copyright Cole Bemis). Neither library is bundled:
+LETSDIVE uses Android platform blur-behind (API 31+) with a static
+near-opaque fallback, and Material icons already in the BOM, to
+avoid extra dependency weight and per-frame blur cost on low-end
+devices. No Haze or Lucide code/assets are included.

@@ -2,7 +2,12 @@ package app.letsdive.ui.onboarding
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.app.role.RoleManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -64,11 +69,17 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
         mutableStateOf(AccessibilityBridge.isEnabledInSettings(context))
     }
     var notificationsGranted by remember { mutableStateOf(notificationsGranted(context)) }
+    var micGranted by remember { mutableStateOf(micGranted(context)) }
+    var assistantHeld by remember { mutableStateOf(assistantRoleHeld(context)) }
+    var batteryOk by remember { mutableStateOf(batteryUnrestricted(context)) }
 
     fun refresh() {
         overlayGranted = OverlayPermission.canDraw(context)
         accessibilityGranted = AccessibilityBridge.isEnabledInSettings(context)
         notificationsGranted = notificationsGranted(context)
+        micGranted = micGranted(context)
+        assistantHeld = assistantRoleHeld(context)
+        batteryOk = batteryUnrestricted(context)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -81,6 +92,9 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { refresh() }
+    val micLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { refresh() }
 
@@ -162,6 +176,54 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
                         notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
                         refresh()
+                    }
+                },
+            )
+            PermissionCard(
+                title = "Microphone — tap once, talk",
+                detail = "Only while you tap Talk. Hear whole command first. No audio saved. Skip = typing still works.",
+                granted = micGranted,
+                onEnable = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+            )
+            PermissionCard(
+                title = "Default assistant (optional)",
+                detail = "Lets Android summon LETSDIVE as assistant. Optional; everything works without it.",
+                granted = assistantHeld,
+                onEnable = {
+                    runCatching {
+                        val roles = if (Build.VERSION.SDK_INT >= 29) {
+                            context.getSystemService(RoleManager::class.java)
+                        } else null
+                        if (Build.VERSION.SDK_INT >= 29 && roles != null && roles.isRoleAvailable(RoleManager.ROLE_ASSISTANT) &&
+                            !roles.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+                        ) {
+                            context.startActivity(
+                                roles.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT),
+                            )
+                        } else {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                        }
+                    }
+                },
+            )
+            PermissionCard(
+                title = "Battery — don't kill LETSDIVE (optional)",
+                detail = "Stops Android killing long tasks. Optional; tasks still run, may pause sooner on some phones.",
+                granted = batteryOk,
+                onEnable = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + context.packageName),
+                            ),
+                        )
+                    }.onFailure {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                            )
+                        }
                     }
                 },
             )
@@ -255,3 +317,21 @@ private fun notificationsGranted(context: android.content.Context): Boolean =
         ContextCompat.checkSelfPermission(
             context, Manifest.permission.POST_NOTIFICATIONS,
         ) == PackageManager.PERMISSION_GRANTED
+
+
+private fun micGranted(context: android.content.Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context, Manifest.permission.RECORD_AUDIO,
+    ) == PackageManager.PERMISSION_GRANTED
+
+private fun assistantRoleHeld(context: android.content.Context): Boolean =
+    if (Build.VERSION.SDK_INT < 29) false else runCatching {
+        context.getSystemService(RoleManager::class.java)
+            ?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+    }.getOrDefault(false)
+
+private fun batteryUnrestricted(context: android.content.Context): Boolean =
+    runCatching {
+        context.getSystemService(PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }.getOrDefault(false)

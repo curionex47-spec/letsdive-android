@@ -58,6 +58,7 @@ class LetsdiveAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        AccessibilityBridge.markScreenChanged()
         // Invalidate + debounced refresh. Event contents are not read.
         refreshJob?.cancel()
         refreshJob = scope.launch {
@@ -85,8 +86,7 @@ class LetsdiveAccessibilityService : AccessibilityService() {
     /** Capture + publish a fresh redacted snapshot. */
     fun refreshSnapshot(): ScreenSnapshot? {
         val snapshot = NodeSnapshotter.capture(this) ?: return null
-        AccessibilityBridge.publish(snapshot, packageName)
-        return snapshot
+        return AccessibilityBridge.publish(snapshot, packageName)
     }
 
     fun captureSnapshot(): ScreenSnapshot? = refreshSnapshot()

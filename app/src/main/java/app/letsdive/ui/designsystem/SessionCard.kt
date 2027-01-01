@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,14 +91,37 @@ fun SessionCard(
                     session.needsAttention -> diveAmber(LocalIsDark.current)
                     else -> diveIndigo(LocalIsDark.current)
                 },
+                live = session.runningCount > 0,
+            )
+            val chevron = androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (expanded) 90f else 0f,
+                animationSpec = DiveMotion.spatial(rememberReducedMotion()),
+                label = "sessionChevron",
             )
             Text(
-                if (expanded) "▾" else "▸",
+                "▸",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .graphicsLayer {
+                        rotationZ = chevron.value
+                    },
             )
         }
-        if (expanded) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = expanded,
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = DiveMotion.spatial(rememberReducedMotion()),
+            ) + androidx.compose.animation.fadeIn(
+                DiveMotion.effects(rememberReducedMotion()),
+            ),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = DiveMotion.spatial(rememberReducedMotion()),
+            ) + androidx.compose.animation.fadeOut(
+                DiveMotion.effects(rememberReducedMotion(), 140),
+            ),
+        ) {
+          Column {
             Spacer(Modifier.height(10.dp))
             session.tasks.forEach { task ->
                 SessionCommandLine(
@@ -108,6 +132,7 @@ fun SessionCard(
                     onDelete = { onDeleteTask(task) },
                 )
             }
+          }
         }
     }
 }

@@ -119,6 +119,12 @@ data class AppSettings(
     val controlMode: String = "NO_CURSOR",
     /** v1.7.0 optional Shizuku helper. Default OFF, owner opt-in only. */
     val shizukuHelperEnabled: Boolean = false,
+    /** Background virtual screen: auto-create on Autopilot when helper ready. */
+    val backgroundScreenEnabled: Boolean = true,
+    /** v2 task-complete call popup. Default ON; Quiet mode gets a
+     *  silent banner instead when [completionCallQuietBanner]. */
+    val completionCallEnabled: Boolean = true,
+    val completionCallQuietBanner: Boolean = true,
     val overlayEdge: String = "RIGHT",
     val overlayYFraction: Float = 0.35f,
     /** Phase 10 control-pill position (fractions of screen). */
@@ -170,6 +176,10 @@ class SettingsRepository(private val context: Context) {
         val cursorEnabled = booleanPreferencesKey("cursor_enabled")
         val controlMode = stringPreferencesKey("control_mode")
         val shizukuHelper = booleanPreferencesKey("shizuku_helper_enabled")
+        val backgroundScreen = booleanPreferencesKey("background_screen_enabled")
+        val completionCall = booleanPreferencesKey("completion_call_enabled")
+        val completionCallQuietBanner =
+            booleanPreferencesKey("completion_call_quiet_banner")
         val overlayEdge = stringPreferencesKey("overlay_edge")
         val overlayYFraction = floatPreferencesKey("overlay_y_fraction")
         val pillXFraction = floatPreferencesKey("pill_x_fraction")
@@ -216,6 +226,10 @@ class SettingsRepository(private val context: Context) {
             cursorEnabled = prefs[Keys.cursorEnabled] ?: true,
             controlMode = prefs[Keys.controlMode] ?: "NO_CURSOR",
             shizukuHelperEnabled = prefs[Keys.shizukuHelper] ?: false,
+            backgroundScreenEnabled = prefs[Keys.backgroundScreen] ?: true,
+            completionCallEnabled = prefs[Keys.completionCall] ?: true,
+            completionCallQuietBanner =
+                prefs[Keys.completionCallQuietBanner] ?: true,
             overlayEdge = prefs[Keys.overlayEdge] ?: "RIGHT",
             overlayYFraction = prefs[Keys.overlayYFraction] ?: 0.35f,
             pillXFraction = prefs[Keys.pillXFraction] ?: 0.5f,
@@ -294,6 +308,15 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setShizukuHelperEnabled(value: Boolean) =
         context.dataStore.edit { it[Keys.shizukuHelper] = value }
+
+    suspend fun setBackgroundScreenEnabled(value: Boolean) =
+        context.dataStore.edit { it[Keys.backgroundScreen] = value }
+
+    suspend fun setCompletionCallEnabled(value: Boolean) =
+        context.dataStore.edit { it[Keys.completionCall] = value }
+
+    suspend fun setCompletionCallQuietBanner(value: Boolean) =
+        context.dataStore.edit { it[Keys.completionCallQuietBanner] = value }
 
     suspend fun setSelectedRoute(providerId: String, modelId: String) =
         context.dataStore.edit {

@@ -6,11 +6,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
+import android.media.AudioManager
 import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
+import app.letsdive.core.voice.MicSessionPolicy
 import app.letsdive.core.voice.VoiceEndpointing
 import java.util.Locale
 
@@ -43,6 +45,8 @@ class VoiceController(private val context: Context) {
     private var onProblem: ((String) -> Unit)? = null
     private var onStateChange: ((Boolean) -> Unit)? = null
     private var consecutiveErrors = 0
+    private var idleRestarts = 0
+    private var mutedByUs = false
     private var deepgram: DeepgramVoiceEngine? = null
     @Volatile private var usingDeepgram = false
 
@@ -149,6 +153,7 @@ class VoiceController(private val context: Context) {
         deepgram = null
         handler.removeCallbacksAndMessages(null)
         accumulator.clear()
+        restoreAudio()
         releaseRecognizer()
         onStateChange?.invoke(false)
     }
@@ -174,7 +179,16 @@ class VoiceController(private val context: Context) {
 
     private fun startRecognizer() {
         if (!isListening) return
-        releaseRecognizer()
+        // ONE recognizer for the whole tap-once session. Destroying
+        // and recreating it per utterance caused the repeated
+        // mic-opening beep; reuse + beep suppression fixes that.
+        recognizer?.let { existing ->
+            suppressBeep()
+            runCatching { existing.cancel() }
+            runCatching { existing.startListening(recognizerIntent()) }
+                .onFailure { restartAfter(MicSessionPolicy.restartDelayMillis(++idleRestarts)) }
+            return
+        }
         val sr = runCatching {
             SpeechRecognizer.createSpeechRecognizer(context)
         }.getOrNull() ?: run {
@@ -186,7 +200,7 @@ class VoiceController(private val context: Context) {
         }
         recognizer = sr
         sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onReadyForSpeech(params: Bundle?) { restoreAudio() }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -202,7 +216,9 @@ class VoiceController(private val context: Context) {
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
                     SpeechRecognizer.ERROR_CLIENT,
-                    -> restartAfter(VoiceEndpointing.RESTART_DELAY_MILLIS)
+                    -> restartAfter(
+                        MicSessionPolicy.restartDelayMillis(++idleRestarts),
+                    )
 
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                         onProblem?.invoke(
@@ -251,7 +267,8 @@ class VoiceController(private val context: Context) {
                         onLiveText?.invoke(accumulator.liveText)
                     }
                 }
-                restartAfter(VoiceEndpointing.RESTART_DELAY_MILLIS)
+                idleRestarts = 0
+                restartAfter(MicSessionPolicy.restartDelayMillis(0))
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -270,7 +287,15 @@ class VoiceController(private val context: Context) {
 
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        suppressBeep()
+        runCatching { sr.startListening(recognizerIntent()) }.onFailure {
+            restoreAudio()
+            restartAfter(VoiceEndpointing.ERROR_BACKOFF_MILLIS)
+        }
+    }
+
+    private fun recognizerIntent(): Intent =
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .apply {
                 putExtra(
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -286,15 +311,57 @@ class VoiceController(private val context: Context) {
                 // Give the owner time to finish the whole command.
                 putExtra(
                     RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
-                    1_500L,
+                    MicSessionPolicy.COMPLETE_SILENCE_MILLIS,
                 )
                 putExtra(
                     RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
-                    1_200L,
+                    MicSessionPolicy.POSSIBLY_COMPLETE_SILENCE_MILLIS,
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                    MicSessionPolicy.MIN_LISTEN_MILLIS,
                 )
             }
-        runCatching { sr.startListening(intent) }.onFailure {
-            restartAfter(VoiceEndpointing.ERROR_BACKOFF_MILLIS)
+
+    /**
+     * Silence the recognizer's start beep: mute music/notification
+     * streams only around startListening, restore on ready (or
+     * after the suppress window). Only unmutes what we muted.
+     */
+    private fun suppressBeep() {
+        val audio = context.getSystemService(AudioManager::class.java)
+            ?: return
+        if (audio.isStreamMute(AudioManager.STREAM_MUSIC)) return
+        runCatching {
+            audio.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_MUTE, 0,
+            )
+            audio.adjustStreamVolume(
+                AudioManager.STREAM_NOTIFICATION,
+                AudioManager.ADJUST_MUTE, 0,
+            )
+            mutedByUs = true
+        }
+        handler.postDelayed(
+            { restoreAudio() }, MicSessionPolicy.BEEP_SUPPRESS_MILLIS,
+        )
+    }
+
+    private fun restoreAudio() {
+        if (!mutedByUs) return
+        mutedByUs = false
+        val audio = context.getSystemService(AudioManager::class.java)
+            ?: return
+        runCatching {
+            audio.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_UNMUTE, 0,
+            )
+            audio.adjustStreamVolume(
+                AudioManager.STREAM_NOTIFICATION,
+                AudioManager.ADJUST_UNMUTE, 0,
+            )
         }
     }
 

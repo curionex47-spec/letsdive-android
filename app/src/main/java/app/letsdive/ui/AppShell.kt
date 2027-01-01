@@ -1,8 +1,16 @@
 package app.letsdive.ui
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -53,10 +63,12 @@ import app.letsdive.domain.AttachmentRef
 import app.letsdive.domain.TaskItem
 import app.letsdive.domain.TaskStatus
 import app.letsdive.ui.automation.SelfTestScreen
-import app.letsdive.ui.designsystem.DiveGradient
+import app.letsdive.ui.designsystem.DiveMotion
 import app.letsdive.ui.designsystem.LocalIsDark
 import app.letsdive.ui.designsystem.LocalMotionTokens
-import app.letsdive.ui.designsystem.glassBorder
+import app.letsdive.ui.designsystem.glassSurface
+import app.letsdive.ui.designsystem.pressScale
+import app.letsdive.ui.designsystem.rememberReducedMotion
 import app.letsdive.ui.home.HomeScreen
 import app.letsdive.ui.local.LocalIntelligenceScreen
 import app.letsdive.ui.memory.MemoryScreen
@@ -194,30 +206,70 @@ fun AppShell(
             .padding(bottom = if (navVisible) 96.dp else 0.dp),
       ) {
         val taskId = openTaskId
+        // Every screen change moves the same way: a soft spring slide
+        // + fade, direction-aware for tabs, rise for sub-screens.
+        // Interruptible — tapping another tab mid-flight retargets
+        // the spring instead of jumping. Instant under reduced motion.
+        val route = overlay ?: taskId?.let { "task-$it" } ?: destination.name
+        val reducedMotion = rememberReducedMotion()
+        AnimatedContent(
+            targetState = route,
+            transitionSpec = {
+                val tabOrder = Destination.entries.map { it.name }
+                val fromTab = tabOrder.indexOf(initialState)
+                val toTab = tabOrder.indexOf(targetState)
+                if (fromTab >= 0 && toTab >= 0 && fromTab != toTab) {
+                    val dir = if (toTab > fromTab) 1 else -1
+                    (slideInHorizontally(
+                        animationSpec = DiveMotion.spatial(reducedMotion),
+                    ) { width -> dir * width / 6 } +
+                        fadeIn(DiveMotion.effects(reducedMotion, 220)))
+                        .togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = DiveMotion.spatial(reducedMotion),
+                            ) { width -> -dir * width / 6 } +
+                                fadeOut(DiveMotion.effects(reducedMotion, 160)),
+                        )
+                } else {
+                    (fadeIn(DiveMotion.effects(reducedMotion, 240)) +
+                        scaleIn(
+                            animationSpec = DiveMotion.spatial(reducedMotion),
+                            initialScale = 0.985f,
+                        )).togetherWith(
+                        fadeOut(DiveMotion.effects(reducedMotion, 160)) +
+                            scaleOut(
+                                animationSpec = DiveMotion.spatial(reducedMotion),
+                                targetScale = 0.99f,
+                            ),
+                    )
+                }
+            },
+            label = "screen",
+        ) { currentRoute ->
         when {
-            overlay == "providers" -> ProviderCenterScreen(
+            currentRoute == "providers" -> ProviderCenterScreen(
                 settings = settings,
                 onBack = { overlay = null },
             )
-            overlay == "projects" -> Column(Modifier.fillMaxSize()) {
+            currentRoute == "projects" -> Column(Modifier.fillMaxSize()) {
                 BackRow("Projects") { overlay = null }
                 ProjectsScreen()
             }
-            overlay == "skills" -> Column(Modifier.fillMaxSize()) {
+            currentRoute == "skills" -> Column(Modifier.fillMaxSize()) {
                 BackRow("Skills") { overlay = null }
                 SkillsScreen()
             }
-            overlay == "activity" -> Column(Modifier.fillMaxSize()) {
+            currentRoute == "activity" -> Column(Modifier.fillMaxSize()) {
                 BackRow("Activity") { overlay = null }
                 ActivityScreen()
             }
-            overlay == "local" -> LocalIntelligenceScreen(
+            currentRoute == "local" -> LocalIntelligenceScreen(
                 settings = settings,
                 onBack = { overlay = null },
             )
-            overlay == "observation" -> ObservationScreen(onBack = { overlay = null })
-            overlay == "selftest" -> SelfTestScreen(onBack = { overlay = null })
-            taskId != null -> {
+            currentRoute == "observation" -> ObservationScreen(onBack = { overlay = null })
+            currentRoute == "selftest" -> SelfTestScreen(onBack = { overlay = null })
+            currentRoute.startsWith("task-") -> {
                 val task = tasks?.firstOrNull { it.id == taskId }
                 TaskDetailScreen(
                     task = task,
@@ -230,12 +282,7 @@ fun AppShell(
                     onOpenProviders = { overlay = "providers" },
                 )
             }
-            else -> Crossfade(
-                targetState = destination,
-                animationSpec = tween(durationMillis = motion.standardMillis),
-                label = "destination",
-            ) { dest ->
-                when (dest) {
+            else -> when (destination) {
                     Destination.HOME -> HomeScreen(
                         tasks = tasks.orEmpty(),
                         hasApiKey = hasApiKey,
@@ -275,17 +322,29 @@ fun AppShell(
                         onOpenSkills = { overlay = "skills" },
                         onOpenLocal = { overlay = "local" },
                     )
-                }
             }
+        }
         }
 
       }
-        if (overlay == null && openTaskId == null) {
+        AnimatedVisibility(
+            visible = overlay == null && openTaskId == null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(DiveMotion.effects(rememberReducedMotion(), 220)) +
+                scaleIn(
+                    animationSpec = DiveMotion.spatial(rememberReducedMotion()),
+                    initialScale = 0.92f,
+                ),
+            exit = fadeOut(DiveMotion.effects(rememberReducedMotion(), 150)) +
+                scaleOut(
+                    animationSpec = DiveMotion.spatial(rememberReducedMotion()),
+                    targetScale = 0.94f,
+                ),
+        ) {
             GlassNavBar(
                 destination = destination,
                 onSelect = { destination = it },
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = 22.dp, vertical = 18.dp),
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
             )
         }
     }
@@ -310,56 +369,72 @@ private fun BackRow(title: String, onBack: () -> Unit) {
     }
 }
 
-/** Floating glass pill navigation with gradient active indicator. */
+/** Floating frosted-glass pill navigation; spring indicator + press. */
 @Composable
 private fun GlassNavBar(
     destination: Destination,
     onSelect: (Destination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dark = LocalIsDark.current
     val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(
-                // Charcoal glass, matching the black-gradient cards
-                // (was an off-palette navy).
-                if (dark) Color(0xFF050607).copy(alpha = 0.92f)
-                else Color.White.copy(alpha = 0.92f),
-                shape,
-            )
-            .border(1.dp, glassBorder(dark), shape)
+            .glassSurface(shape, floating = true)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Destination.entries.forEach { dest ->
             val selected = destination == dest
+            val reduced = rememberReducedMotion()
             val tint by animateColorAsState(
                 targetValue = if (selected) {
                     MaterialTheme.colorScheme.onSurface
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                animationSpec = tween(LocalMotionTokens.current.standardMillis),
+                animationSpec = DiveMotion.effects(reduced),
                 label = "navTint",
             )
-            // Equal quarters: fixed 18dp side padding per item overflowed
-            // 360dp screens and squeezed the labels.
+            // Indicator springs in/out; value read in layer phase only.
+            val indicator = animateFloatAsState(
+                targetValue = if (selected) 1f else 0f,
+                animationSpec = DiveMotion.nav(reduced),
+                label = "navIndicator",
+            )
+            val indicatorColor = if (LocalIsDark.current) {
+                Color(0xFF1E3A34)
+            } else {
+                Color(0xFFD8DEE3)
+            }
+            val interaction = androidx.compose.runtime.remember {
+                androidx.compose.foundation.interaction.MutableInteractionSource()
+            }
+            // Equal quarters: fixed side padding overflowed 360dp screens.
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .pressScale(interaction, pressedScale = 0.94f)
                     .clip(RoundedCornerShape(50))
-                    .then(
-                        if (selected) Modifier.background(
-                            MaterialTheme.colorScheme.surfaceContainerHighest,
-                            RoundedCornerShape(50),
-                        )
-                        else Modifier,
-                    )
-                    .clickable(role = Role.Tab) { onSelect(dest) }
-                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                    .drawBehind {
+                        // Deferred read: indicator springs without
+                        // recomposing the nav item.
+                        val a = indicator.value.coerceIn(0f, 1f)
+                        if (a > 0f) {
+                            drawRoundRect(
+                                color = indicatorColor
+                                    .copy(alpha = 0.9f * a),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                                    size.height / 2f, size.height / 2f,
+                                ),
+                            )
+                        }
+                    }
+                    .clickable(
+                        interactionSource = interaction, indication = null,
+                        role = Role.Tab,
+                    ) { onSelect(dest) }
+                    .padding(horizontal = 4.dp, vertical = 9.dp)
                     .semantics { contentDescription = dest.label },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -367,7 +442,12 @@ private fun GlassNavBar(
                     dest.icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(23.dp),
+                    modifier = Modifier.size(23.dp)
+                        .graphicsLayer {
+                            val s = 0.92f + 0.08f * indicator.value
+                            scaleX = s
+                            scaleY = s
+                        },
                 )
                 Text(
                     dest.label,

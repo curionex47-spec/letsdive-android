@@ -1,3 +1,45 @@
+## 2.0.0 (versionCode 22) — Glass, command mode, task-complete call
+
+- **Task-complete call**: when a task finishes (or honestly cannot),
+  LETSDIVE rings like an incoming call — full-screen where Android
+  allows the full-screen intent, heads-up/silent banner otherwise.
+  Answer to talk about what it did and didn't do, grounded in the
+  real task summary, steps and journal (nothing invented);
+  conversation uses Deepgram voice when connected with on-device
+  fallback and barge-in, typing always works. Decline, or Snooze
+  5 minutes. Settings: call popup on/off, and Quiet mode = silent
+  banner (default) or ring silently until you Answer. Owner
+  stop/pause never rings.
+- **Intelligent command mode**: commands route on the phone first —
+  stop/pause/resume/progress and clear open/search/play shapes act
+  instantly with no AI wait; corrections amend the running task;
+  only open-ended work waits for a model. Local routing time is
+  measured and shown; pill and Home show command-mode state.
+  Snapshot reuse only inside a 400 ms freshness window with no
+  screen change or action since — stale screens are re-read.
+- **Frosted-glass UI + spring motion**: translucent glass over a
+  static colour mesh (real blur behind overlay windows on
+  Android 12+), white primary buttons, one teal live accent,
+  direction-aware transitions, reduced-motion support, static
+  fallback for low-RAM / older Android / blur-disabled. Simple
+  words, 48dp targets, computed AA contrast.
+- **Shortcut arc**: tap the pill mode word — Ask screen / Talk /
+  Type / Progress / Hide fan out with a staggered spring, driven
+  by one tested core shortcut model.
+- **Steadier core**: snapshot generation/revision stamps with
+  stale-action refusal, Stop takeover epoch invalidating queued
+  taps, confidence target resolution (English/Hindi/Hinglish
+  aliases, ambiguous = ask, covered = refuse/re-aim), settle
+  policies, batch actions that re-ground every step, steering
+  states with withdraw, saved-tasks/trial-skill/key-rotation/
+  token-accounting models with unit tests.
+- **Phone check + Used today**: live-probe self-check rows and a
+  real on-phone usage ledger (reported vs estimated labelled, no
+  invented cost, no limiter).
+- Everything from v1.7.0 stays: seamless tap ladder, No-Cursor /
+  Cursor modes, optional Shizuku helper (off by default), model
+  team, Deepgram Quiet/Voice, no request limiter, zero-spend.
+
 ## 1.7.0 (versionCode 21) — Seamless taps, calm new look, optional helper
 
 - **Tap fixing**: icon-only buttons (like YouTube's top-right Search)

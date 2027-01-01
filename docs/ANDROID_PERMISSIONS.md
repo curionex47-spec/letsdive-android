@@ -14,6 +14,7 @@ live, and keep the app fully usable when access is denied or revoked.
 | `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Required type permission for the `mediaProjection` foreground service that hosts a consented screen-capture session on Android 14+ / targetSdk 36 (§4.2, Phase 4) | Manifest declaration; the service itself starts only after the owner grants Android's per-session screen-capture consent | n/a (install-time). No consent = no service, no capture. |
 | `INTERNET` | HTTPS calls to pinned official provider hosts only (`openrouter.ai`; `api.groq.com` adapter present but firewall-blocked until verified), with the owner's own free API key, behind the Zero-Spend Firewall pre-flight on every request (Phase 5). Cleartext disabled app-wide (`usesCleartextTraffic=false` + network security config); redirects with auth headers are refused; Phase 13: one downscaled frame may go to the owner's keyed vision provider while sharing is active and the tree is empty (never password screens, never stored). Semantic screen summaries go to the provider only while an agent task runs. | Manifest declaration; no call happens until the owner saves a key in Provider Center and runs a test/task | Revoke by deleting the key in Provider Center and/or in the provider console; quota exhaustion pauses work — there is no paid fallback. |
 | `RECEIVE_BOOT_COMPLETED` | Auto-resume interrupted RUNNING agent/project tasks after reboot or app update (owner directive, Phase 7). Owner-paused/stopped tasks never auto-resume; tasks older than the configurable window (default 24 h) are marked stale and notified. Android 12+ background FGS restrictions may block direct restart — then a high-priority 'Tap to resume task' notification is posted instead. | Manifest declaration; receivers only evaluate the persisted checkpoint and grants | Force-stop blocks this (and every auto-start) until manual launch — Android rule, documented honestly; auto-resume then fires on launch. Disable via auto-resume setting. |
+| `USE_FULL_SCREEN_INTENT` | Task-complete call (v2): show the incoming-call style screen when a task finishes, with Answer/Decline/Snooze | Manifest declaration; Android 14+ may require the owner to grant it in Android Settings (in-app Settings links there). LETSDIVE checks `canUseFullScreenIntent()` live. | Silent/head-up banner instead of full-screen; Answer still opens the same conversation. Setting can turn the call off; Quiet mode defaults to silent banner. |
 | `POST_NOTIFICATIONS` | Show the ongoing foreground-service notification with Pause/Resume and Stop while the icon is on screen | Runtime request (Android 13+) at the moment the owner enables the icon, with the reason stated in Settings copy | Icon still works; Android may hide the ongoing notification from the drawer (it remains in the foreground-service task manager). Pause/Stop stay available in the panel and Settings. |
 
 | Accessibility service (`LetsdiveAccessibilityService`, bound only by the system via `BIND_ACCESSIBILITY_SERVICE`) | Read the semantic UI tree of the foreground app and perform policy-approved taps/long-presses/swipes/scrolls/text entry (Prompt Phase 3, §4) | Owner enables "LETSDIVE automation" in Android Settings → Accessibility, reached only after the in-app disclosure (Settings → Full Autopilot readiness). Android shows its own warning; LETSDIVE cannot enable it programmatically. | Automation refuses honestly (service-unavailable/blocked states, journalled); inspect/self-test report BLOCKED; every other feature works. Revocation is detected live (enabled-list check + service unbind) and automation stops immediately. |
@@ -111,3 +112,15 @@ never on password/OTP/CAPTCHA/security screens. LETSDIVE never
 starts Shizuku, grants itself permissions, or enables accessibility.
 Turning the helper off, stopping Shizuku, or revoking LETSDIVE in
 Shizuku returns tapping to the normal accessibility path silently.
+
+## Guided checklist (v2.0.0 final)
+Onboarding checklist detects live grants and deep-links each flow,
+plain words, skip-any, degrade gracefully: overlay (pill/cursor),
+accessibility (read/tap, passwords never read), notifications
+(pause/stop), microphone tap-once talk (typing fallback),
+screen capture per-session only, default assistant role (optional,
+RoleManager request / default-apps settings), battery unrestricted
+(optional, long tasks). Least-privilege: no contacts/SMS/location/
+storage/call-log permissions are declared; features needing them
+are not present. FOREGROUND_SERVICE_MICROPHONE is declared for
+voice while the pill foreground service runs (Android 14+ type).

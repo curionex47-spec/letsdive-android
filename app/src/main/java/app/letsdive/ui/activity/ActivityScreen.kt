@@ -25,6 +25,7 @@ import app.letsdive.data.ActivityRepository
 import app.letsdive.data.LetsdiveDatabase
 import app.letsdive.data.toDomain
 import app.letsdive.ui.designsystem.DangerButton
+import app.letsdive.ui.designsystem.diveAnimateItem
 import app.letsdive.ui.designsystem.DiveSpacing
 import app.letsdive.ui.designsystem.GlassButton
 import app.letsdive.ui.designsystem.GlassCard
@@ -140,7 +141,7 @@ fun ActivityScreen(modifier: Modifier = Modifier) {
             }
         }
         items(shown, key = { it.id }) { event ->
-            GlassCard(Modifier.fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
+            GlassCard(diveAnimateItem().fillMaxWidth().padding(vertical = DiveSpacing.xs)) {
                 Text(event.title, style = MaterialTheme.typography.titleSmall)
                 if (event.detail.isNotBlank()) {
                     Text(

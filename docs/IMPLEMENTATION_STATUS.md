@@ -1,6 +1,32 @@
 # LETSDIVE Implementation Status
 
-## Current state — v1.6.0, 2026-12-30
+## Current state — v2.0.0 (versionCode 22), 2027-01-01
+
+- **Version:** 2.0.0 (versionCode 22), stable-signed (cert SHA-256
+  `c7e67f52…f8`); updates install in place over v1.7.0.
+- **v2.0.0 remake:** frosted-glass UI + spring motion (static
+  fallback, reduced motion), capsule shortcut arc driven by the
+  tested core model, snapshot generation/revision + stale refusal,
+  Stop takeover epoch, confidence target resolver with
+  English/Hindi/Hinglish aliases and occlusion-aware taps, settle
+  policies, re-grounded batch actions, steering states, Phone
+  check live probes, Used-today ledger. Saved-tasks, trial-skill,
+  key-rotation and token-accounting are tested core models; their
+  full store/UI wiring is partial (see report NOT RUN/gaps).
+- **Owner add (v2):** task-complete call (full-screen intent where
+  Android allows, silent banner in Quiet mode by default, Answer
+  conversation grounded in task summary/steps/journal via
+  Deepgram-or-phone voice with barge-in, Decline/Snooze 5 min,
+  Settings on/off + quiet-banner option) and intelligent
+  low-latency command mode (local-first routing, measured routing
+  time, pill/Home state, 400 ms snapshot-reuse window).
+- **Evidence:** 518/525 unit tests PASS (48 classes, JUnitCore), lintRelease 0 errors (52 warnings, 6 hints), assembleRelease PASS, APK 2,048,908 bytes SHA-256 `1300844b788f4537770cd0c51fde5ef639bb107c09dd3d8b776ffabd4cf60532`, apksigner cert `c7e67f52…f8`, secret + reference-name scans clean — see `reports/(latest) V2_0_0_REMAKE_REPORT.md`.
+- **NOT RUN:** device visual/feel, full-screen-intent grant and
+  ringing on the owner's phone, Deepgram live call conversation,
+  YouTube Search retest, helper pairing. Unit tests are not a
+  device pass.
+
+## Previous state — v1.6.0, 2026-12-30 (history)
 
 - **Version:** 1.6.0 (versionCode 20), stable-signed (cert SHA-256
   `c7e67f52…f8`); updates install in place over v1.5.1/v1.5.0.

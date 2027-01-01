@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.sp
 import app.letsdive.data.ThemeChoice
 
 /**
- * "Quiet Obsidian Dive" tokens (v1.7.0, from the UI/UX research —
- * concepts only; the UI/UX Pro Max skill itself was NOT installed,
- * pending owner approval). Calm near-black canvas, tonal depth,
+ * "Obsidian Glass" final tokens (v2.0.0): frontier comparison
+ * winner (Sonnet) grafted with Kimi teal-glass/Hinglish plain
+ * labels and Qwen token/motion audit tables. Near-black canvas,
  * hairline borders, white primary actions, and ONE teal accent whose
  * only job is live/agent state. No violet, no purple AI gradient.
  * Semantic status colors always paired with a word.
@@ -35,12 +35,12 @@ object DiveColors {
     val InkSoft = Color(0xFF1E2328)
     val Paper = Color(0xFFF7F8F9)       // light-theme background
     val PaperSurface = Color(0xFFFFFFFF)
-    val Black = Color(0xFF050607)       // bg/base canvas
-    val Charcoal = Color(0xFF0B0E10)    // bg/gradient-top
+    val Black = Color(0xFF07090D)       // obsidian canvas (winner)
+    val Charcoal = Color(0xFF07110F)    // teal-black canvas graft
     val CharcoalSoft = Color(0xFF171B1F)
-    val CardDark = Color(0xFF111417)    // surface/2 card fill
+    val CardDark = Color(0xFF0D1017)    // raised surface
     val Teal = Color(0xFF0F766E)        // signature accent (light; white text ~5.5:1)
-    val TealBright = Color(0xFF2DD4BF)  // signature accent (dark; ~11.3:1 on black)
+    val TealBright = Color(0xFF3EE6C4)  // mint live accent (>10:1 on obsidian)
     val Violet = Color(0xFF4A545E)      // legacy name: neutral grey now
     val VioletBright = Color(0xFFA7B0B8) // legacy name: text/secondary
     val Amber = Color(0xFF92400E)       // warning, used sparingly
@@ -91,26 +91,26 @@ private val DarkScheme: ColorScheme = darkColorScheme(
     primaryContainer = Color(0xFF0B2E2A),
     onPrimaryContainer = Color(0xFF5EEAD4),
     secondary = Color(0xFFA7B0B8),
-    onSecondary = Color(0xFF050607),
+    onSecondary = Color(0xFF07090D),
     secondaryContainer = Color(0xFF1E2328),
     onSecondaryContainer = Color(0xFFF4F6F8),
     tertiary = Color(0xFF93C5FD),
-    onTertiary = Color(0xFF050607),
+    onTertiary = Color(0xFF07090D),
     tertiaryContainer = Color(0xFF17263B),
     onTertiaryContainer = Color(0xFF93C5FD),
     background = DiveColors.Black,
-    onBackground = Color(0xFFF4F6F8),
-    surface = Color(0xFF0D1013),
-    onSurface = Color(0xFFF4F6F8),
+    onBackground = Color(0xFFF2F5F9),
+    surface = Color(0xFF0D1017),
+    onSurface = Color(0xFFF2F5F9),
     surfaceVariant = Color(0xFF171B1F),
-    onSurfaceVariant = Color(0xFFA7B0B8),
-    surfaceContainerLowest = Color(0xFF050607),
-    surfaceContainerLow = Color(0xFF0D1013),
-    surfaceContainer = Color(0xFF111417),
+    onSurfaceVariant = Color(0xFF9AA6B5),
+    surfaceContainerLowest = Color(0xFF07090D),
+    surfaceContainerLow = Color(0xFF0D1017),
+    surfaceContainer = Color(0xFF13211E),
     surfaceContainerHigh = Color(0xFF171B1F),
     surfaceContainerHighest = Color(0xFF1E2328),
     outline = Color(0xFF3A424B),
-    outlineVariant = Color(0xFF23282E),
+    outlineVariant = Color(0xFF1E2A27),
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF4A1512),
@@ -157,6 +157,7 @@ data class MotionTokens(
     val standardMillis: Int,
     val emphasizedMillis: Int,
     val settleMillis: Int,
+    val reducedMotion: Boolean = false,
 )
 
 val LocalMotionTokens = staticCompositionLocalOf {
@@ -175,21 +176,41 @@ fun LetsdiveTheme(
         ThemeChoice.DARK -> true
     }
     val motion = if (reducedMotion) {
-        MotionTokens(0, 0, 0, 0)
+        MotionTokens(0, 0, 0, 0, reducedMotion = true)
     } else {
         MotionTokens(fastMillis = 120, standardMillis = 200, emphasizedMillis = 280, settleMillis = 240)
     }
-    CompositionLocalProvider(LocalMotionTokens provides motion, LocalIsDark provides dark) {
+    // Frost quality: low-RAM devices get the static fallback (near-
+    // opaque glass, no continuous animation) so frames stay smooth;
+    // everyone else gets full translucent frost over the mesh.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val glassQuality = androidx.compose.runtime.remember(context) {
+        val activityManager = context.getSystemService(
+            android.app.ActivityManager::class.java,
+        )
+        if (activityManager?.isLowRamDevice == true) {
+            GlassQuality.STATIC
+        } else {
+            GlassQuality.FULL
+        }
+    }
+    CompositionLocalProvider(
+        LocalMotionTokens provides motion,
+        LocalIsDark provides dark,
+        LocalGlassQuality provides glassQuality,
+    ) {
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,
             typography = DiveTypography,
             // One radius family: 8 / 12 / 16 / 24 / full-pill buttons.
+            // One soft radius family (v2 glass): 10 / 14 / 20 / 28 / 32,
+            // full-pill buttons. Radius grows with surface size.
             shapes = Shapes(
-                extraSmall = RoundedCornerShape(8.dp),
-                small = RoundedCornerShape(12.dp),
-                medium = RoundedCornerShape(16.dp),
-                large = RoundedCornerShape(24.dp),
-                extraLarge = RoundedCornerShape(28.dp),
+                extraSmall = RoundedCornerShape(12.dp),
+                small = RoundedCornerShape(16.dp),
+                medium = RoundedCornerShape(20.dp),
+                large = RoundedCornerShape(28.dp),
+                extraLarge = RoundedCornerShape(32.dp),
             ),
         ) {
             // Root Surface: correct background + content color in both
