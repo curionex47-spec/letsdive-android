@@ -91,3 +91,23 @@ battery-exemption permission and never requests exemption directly; it
 opens Android's battery-optimisation settings list for the owner to
 decide. Cloud backup/device transfer are disabled
 (`allowBackup=false`); see docs/RELEASE.md.
+
+
+## Optional Shizuku helper (v1.7.0)
+
+LETSDIVE declares the Shizuku provider
+(`rikka.shizuku.ShizukuProvider`, authority
+`${applicationId}.shizuku`, protected by
+`INTERACT_ACROSS_USERS_FULL`) and package visibility for
+`moe.shizuku.privileged.api` so the setup card can tell whether
+Shizuku is installed. That is all: no new Android permission is
+requested. The helper is **off by default**; it only runs when the
+owner installs Shizuku themselves, starts it (wireless debugging),
+turns the helper on in LETSDIVE Settings, and grants LETSDIVE in
+Shizuku's own dialog. It then exposes fixed primitives only
+(tap/long-press/swipe/allowlisted keys/screenshot/app launch) over
+AIDL — no shell commands, no text injection, no settings changes,
+never on password/OTP/CAPTCHA/security screens. LETSDIVE never
+starts Shizuku, grants itself permissions, or enables accessibility.
+Turning the helper off, stopping Shizuku, or revoking LETSDIVE in
+Shizuku returns tapping to the normal accessibility path silently.

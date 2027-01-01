@@ -336,7 +336,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 )
             }
 
-            GlassSectionTitle("✦  Learned from your work (${learned.size})")
+            GlassSectionTitle("Learned from your work (${learned.size})")
             Text(
                 "After every task — finished or not — I note what " +
                     "worked, which app patterns held, and what went " +
@@ -369,7 +369,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Text(
-                            "✦ learned from your work · " +
+                            "Learned from your work · " +
                                 app.letsdive.core.ui.humanTime(
                                     entry.updatedAtMillis,
                                     System.currentTimeMillis(),
@@ -395,7 +395,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                 }
             }
 
-            GlassSectionTitle("✦  What I remember (${entries.size})")
+            GlassSectionTitle("What I remember (${entries.size})")
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text("Search memory") },
@@ -424,7 +424,7 @@ fun MemoryScreen(tasks: List<TaskItem>, modifier: Modifier = Modifier) {
                     Text(entry.title, style = MaterialTheme.typography.titleSmall)
                     Text(entry.body, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        (if (entry.provenance == "agent-task") "✦ learned automatically"
+                        (if (entry.provenance == "agent-task") "Learned automatically"
                          else if (entry.userConfirmed) "✓ added by you" else "inferred") +
                             (if (entry.project.isNotBlank()) " · ${entry.project}" else "") +
                             " · " + app.letsdive.core.ui.humanTime(

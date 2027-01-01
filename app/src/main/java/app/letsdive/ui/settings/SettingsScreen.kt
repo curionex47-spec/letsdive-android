@@ -82,7 +82,7 @@ fun SettingsScreen(
         item {
             Entrance(1) {
                 Column {
-                    GlassSectionTitle("✦  AI providers")
+                    GlassSectionTitle("AI providers")
                     GlassCard(Modifier.fillMaxWidth(), onClick = onOpenProviders) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -135,11 +135,11 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         GlassCard(Modifier.weight(1f), onClick = onOpenProjects) {
-                            Text("🗂  Projects", fontWeight = FontWeight.SemiBold,
+                            Text("Projects", fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyLarge)
                         }
                         GlassCard(Modifier.weight(1f), onClick = onOpenSkills) {
-                            Text("✦  Skills", fontWeight = FontWeight.SemiBold,
+                            Text("Skills", fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyLarge)
                         }
                     }
@@ -155,6 +155,10 @@ fun SettingsScreen(
                 onIconOpacity = onIconOpacity,
                 onCursorEnabled = onCursorEnabled,
             )
+        }
+        item {
+            ControlModeSettings(settings = settings)
+            ShizukuHelperSettings(settings = settings)
         }
         item {
             GlassSectionTitle("Advanced")
@@ -195,8 +199,8 @@ fun SettingsScreen(
                 Text(
                     "Tap the mic once — listening stays open until " +
                         "you tap it again. I hear your whole command " +
-                        "first, then work. Replies are text under " +
-                        "the cursor; there are no voice replies and " +
+                        "first, then work. Replies are text in the " +
+                        "bubble; Quiet is the default and " +
                         "no modes to switch.",
                     style = MaterialTheme.typography.bodyMedium,
                 )

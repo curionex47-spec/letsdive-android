@@ -136,11 +136,20 @@ fun AppShell(
     var destination by remember { mutableStateOf(Destination.HOME) }
     var openTaskId by remember { mutableStateOf<Long?>(null) }
     var overlay by remember { mutableStateOf<String?>(null) } // providers/projects/skills/selftest/observation
-    val hasApiKey = remember(destination, overlay, settings.selectedProviderId) {
-        // Any keyed provider counts (fallback decides order).
-        runCatching {
-            app.letsdive.agent.AgentRunner.hasKey(context, settings)
-        }.getOrDefault(false)
+    // Key check touches disk for every provider: keep it off the
+    // composition/main thread so first launch and tab switches
+    // never jank (v1.7.0 performance).
+    var hasApiKey by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(
+        destination, overlay, settings.selectedProviderId,
+    ) {
+        hasApiKey = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.IO,
+        ) {
+            runCatching {
+                app.letsdive.agent.AgentRunner.hasKey(context, settings)
+            }.getOrDefault(false)
+        }
     }
     val motion = LocalMotionTokens.current
     var lastHomeBackAt by remember { mutableStateOf<Long?>(null) }
@@ -317,7 +326,7 @@ private fun GlassNavBar(
             .background(
                 // Charcoal glass, matching the black-gradient cards
                 // (was an off-palette navy).
-                if (dark) Color(0xFF16181E).copy(alpha = 0.96f)
+                if (dark) Color(0xFF050607).copy(alpha = 0.92f)
                 else Color.White.copy(alpha = 0.92f),
                 shape,
             )
@@ -328,8 +337,11 @@ private fun GlassNavBar(
         Destination.entries.forEach { dest ->
             val selected = destination == dest
             val tint by animateColorAsState(
-                targetValue = if (selected) Color.White
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                targetValue = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 animationSpec = tween(LocalMotionTokens.current.standardMillis),
                 label = "navTint",
             )
@@ -340,7 +352,10 @@ private fun GlassNavBar(
                     .weight(1f)
                     .clip(RoundedCornerShape(50))
                     .then(
-                        if (selected) Modifier.background(DiveGradient.signature, RoundedCornerShape(50))
+                        if (selected) Modifier.background(
+                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                            RoundedCornerShape(50),
+                        )
                         else Modifier,
                     )
                     .clickable(role = Role.Tab) { onSelect(dest) }

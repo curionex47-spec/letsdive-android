@@ -98,10 +98,48 @@ class LetsdiveAccessibilityService : AccessibilityService() {
      * falls back to a bounds-validated gesture or refuses.
      */
     internal fun findLiveNode(target: NodeSnapshot): AccessibilityNodeInfo? {
-        val root = rootInActiveWindow ?: return null
+        // Search every application window, not only the active one:
+        // the snapshot merges windows, and the active window is
+        // often the keyboard, a video surface or our own overlay
+        // while the real control (YouTube Search) lives in another
+        // window. Searching only the active window silently lost
+        // the semantic click and forced a gesture every time.
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        runCatching { windows }.getOrDefault(emptyList())
+            .filter {
+                it.type ==
+                    android.view.accessibility.AccessibilityWindowInfo
+                        .TYPE_APPLICATION
+            }
+            .forEach { window ->
+                runCatching { window.root }.getOrNull()?.let { root ->
+                    if (roots.none { it === root }) {
+                        roots += root
+                    } else {
+                        @Suppress("DEPRECATION") root.recycle()
+                    }
+                }
+            }
+        rootInActiveWindow?.let { root ->
+            if (roots.none { it === root }) {
+                roots += root
+            } else {
+                @Suppress("DEPRECATION") root.recycle()
+            }
+        }
+        if (roots.isEmpty()) return null
+        // Never resolve to LETSDIVE's own overlay when a real app
+        // window exists.
+        val externalRoots = roots.filter {
+            it.packageName?.toString() != packageName
+        }
+        val searchRoots = externalRoots.ifEmpty { roots }
+        roots.filter { it !in searchRoots }.forEach {
+            @Suppress("DEPRECATION") it.recycle()
+        }
         val candidates = mutableListOf<AccessibilityNodeInfo>()
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
-            if (depth > NodeSnapshotter.MAX_DEPTH || candidates.size > 8) return
+            if (depth > NodeSnapshotter.MAX_DEPTH || candidates.size > 24) return
             if (matches(node, target)) candidates += AccessibilityNodeInfo.obtain(node)
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
@@ -109,26 +147,94 @@ class LetsdiveAccessibilityService : AccessibilityService() {
                 @Suppress("DEPRECATION") child.recycle()
             }
         }
-        walk(root, 0)
-        @Suppress("DEPRECATION") root.recycle()
-        val chosen = candidates.singleOrNull()
-        candidates.forEach { if (it !== chosen) @Suppress("DEPRECATION") it.recycle() }
+        for (root in searchRoots) {
+            walk(root, 0)
+            @Suppress("DEPRECATION") root.recycle()
+        }
+        // Dedupe identical nodes seen in two window trees.
+        val distinct = mutableListOf<AccessibilityNodeInfo>()
+        for (candidate in candidates) {
+            val rect = Rect()
+            candidate.getBoundsInScreen(rect)
+            val duplicate = distinct.any { kept ->
+                val keptRect = Rect()
+                kept.getBoundsInScreen(keptRect)
+                keptRect == rect &&
+                    kept.viewIdResourceName == candidate.viewIdResourceName &&
+                    kept.contentDescription?.toString() ==
+                        candidate.contentDescription?.toString() &&
+                    kept.text?.toString() == candidate.text?.toString() &&
+                    kept.className?.toString() ==
+                        candidate.className?.toString()
+            }
+            if (duplicate) {
+                @Suppress("DEPRECATION") candidate.recycle()
+            } else {
+                distinct += candidate
+            }
+        }
+        // Same identity in several places (parent + icon child both
+        // "Search", repeated view ids): the bounds of the exact node
+        // the caller picked identify the cluster. Prefer a clickable
+        // candidate containing the target centre; otherwise the
+        // smallest containing candidate. No overlap = no identity.
+        val centerX = target.bounds.centerX
+        val centerY = target.bounds.centerY
+        fun containsCenter(node: AccessibilityNodeInfo): Boolean {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            return centerX in rect.left..rect.right &&
+                centerY in rect.top..rect.bottom
+        }
+        fun area(node: AccessibilityNodeInfo): Long {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            return rect.width().toLong() * rect.height()
+        }
+        val chosen = when {
+            distinct.size == 1 -> distinct.single()
+            distinct.isEmpty() -> null
+            else -> {
+                val containing = distinct.filter { containsCenter(it) }
+                val clickable = containing.filter { it.isClickable }
+                (clickable.ifEmpty { containing })
+                    .minByOrNull { area(it) }
+            }
+        }
+        distinct.forEach {
+            if (it !== chosen) @Suppress("DEPRECATION") it.recycle()
+        }
         return chosen
     }
 
     private fun matches(node: AccessibilityNodeInfo, target: NodeSnapshot): Boolean {
         if (node.isPassword != target.password) return false
-        if (!target.viewId.isNullOrBlank()) {
-            return node.viewIdResourceName == target.viewId
-        }
         val rect = Rect()
         node.getBoundsInScreen(rect)
-        val sameBounds = rect.left == target.bounds.left && rect.top == target.bounds.top &&
-            rect.right == target.bounds.right && rect.bottom == target.bounds.bottom
-        if (!sameBounds) return false
-        val descMatches = target.contentDescription == null ||
+        val overlapsTarget = target.bounds.isUsable &&
+            rect.left < target.bounds.right &&
+            target.bounds.left < rect.right &&
+            rect.top < target.bounds.bottom &&
+            target.bounds.top < rect.bottom
+        if (!target.viewId.isNullOrBlank()) {
+            // View id alone is not identity: ids repeat across a
+            // tree (menu item + icon). Require bounds overlap too
+            // when the caller picked a concrete node.
+            return node.viewIdResourceName == target.viewId &&
+                (!target.bounds.isUsable || overlapsTarget)
+        }
+        val hasLabel = !target.contentDescription.isNullOrBlank() ||
+            !target.text.isNullOrBlank()
+        if (!hasLabel) {
+            // Coordinate/synthetic target: the node at that place.
+            return overlapsTarget &&
+                target.bounds.centerX in rect.left..rect.right &&
+                target.bounds.centerY in rect.top..rect.bottom
+        }
+        if (!overlapsTarget) return false
+        val descMatches = target.contentDescription.isNullOrBlank() ||
             node.contentDescription?.toString() == target.contentDescription
-        val textMatches = target.password || target.text == null ||
+        val textMatches = target.password || target.text.isNullOrBlank() ||
             node.text?.toString() == target.text
         return descMatches && textMatches
     }

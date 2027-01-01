@@ -115,6 +115,10 @@ data class AppSettings(
     val iconSizeDp: Int = 48,
     val iconOpacity: Float = 0.95f,
     val cursorEnabled: Boolean = true,
+    /** v1.7.0 control mode: NO_CURSOR (default, seamless) or CURSOR. */
+    val controlMode: String = "NO_CURSOR",
+    /** v1.7.0 optional Shizuku helper. Default OFF, owner opt-in only. */
+    val shizukuHelperEnabled: Boolean = false,
     val overlayEdge: String = "RIGHT",
     val overlayYFraction: Float = 0.35f,
     /** Phase 10 control-pill position (fractions of screen). */
@@ -164,6 +168,8 @@ class SettingsRepository(private val context: Context) {
         val iconSizeDp = intPreferencesKey("icon_size_dp")
         val iconOpacity = floatPreferencesKey("icon_opacity")
         val cursorEnabled = booleanPreferencesKey("cursor_enabled")
+        val controlMode = stringPreferencesKey("control_mode")
+        val shizukuHelper = booleanPreferencesKey("shizuku_helper_enabled")
         val overlayEdge = stringPreferencesKey("overlay_edge")
         val overlayYFraction = floatPreferencesKey("overlay_y_fraction")
         val pillXFraction = floatPreferencesKey("pill_x_fraction")
@@ -208,6 +214,8 @@ class SettingsRepository(private val context: Context) {
             iconSizeDp = prefs[Keys.iconSizeDp] ?: 48,
             iconOpacity = prefs[Keys.iconOpacity] ?: 0.95f,
             cursorEnabled = prefs[Keys.cursorEnabled] ?: true,
+            controlMode = prefs[Keys.controlMode] ?: "NO_CURSOR",
+            shizukuHelperEnabled = prefs[Keys.shizukuHelper] ?: false,
             overlayEdge = prefs[Keys.overlayEdge] ?: "RIGHT",
             overlayYFraction = prefs[Keys.overlayYFraction] ?: 0.35f,
             pillXFraction = prefs[Keys.pillXFraction] ?: 0.5f,
@@ -280,6 +288,12 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setCursorEnabled(value: Boolean) =
         context.dataStore.edit { it[Keys.cursorEnabled] = value }
+
+    suspend fun setControlMode(value: String) =
+        context.dataStore.edit { it[Keys.controlMode] = value }
+
+    suspend fun setShizukuHelperEnabled(value: Boolean) =
+        context.dataStore.edit { it[Keys.shizukuHelper] = value }
 
     suspend fun setSelectedRoute(providerId: String, modelId: String) =
         context.dataStore.edit {

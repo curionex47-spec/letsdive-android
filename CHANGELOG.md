@@ -1,3 +1,24 @@
+## 1.7.0 (versionCode 21) — Seamless taps, calm new look, optional helper
+
+- **Tap fixing**: icon-only buttons (like YouTube's top-right Search)
+  are found and tapped reliably — own click, centre tap, offset tap,
+  optional helper tap, then vision. A failed tap is never repeated
+  the same way, and success is verified on the real screen.
+- **Quiet Obsidian look**: calm near-black design, white primary
+  buttons, one teal accent for live state, hairline borders, simple
+  words on every screen. Smoother scrolling (lazy lists) and faster
+  first launch (no heavy work while drawing).
+- **Two control modes**: No cursor (default, seamless; bubble +
+  ripple, drawing only when explaining) and Cursor (travels to each
+  target). Settings toggle, pill shows the mode, choice remembered.
+  A failed no-cursor step borrows the cursor for one retry, then
+  switches back by itself.
+- **Optional Shizuku helper** (off by default): fixed tap/swipe/hold/
+  key/screenshot/app-launch primitives only — no commands, no text
+  typing, never on password/code/security screens. Step-by-step
+  wireless-debugging setup in Settings; without it everything works
+  as before. Shizuku-API is MIT (see NOTICE).
+
 ## 1.6.0 (versionCode 20) — Faster, smarter, beautiful new look
 
 - **Black-gradient look** across app, pill and bubble; dark by default,

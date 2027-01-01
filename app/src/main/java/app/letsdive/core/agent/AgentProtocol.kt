@@ -1,6 +1,7 @@
 package app.letsdive.core.agent
 
 import app.letsdive.core.automation.ScreenSnapshot
+import app.letsdive.core.automation.TapStrategy
 import app.letsdive.core.provider.JsonParser
 
 /**
@@ -55,6 +56,12 @@ data class AgentAction(
      * cannot approve its own external action.
      */
     val ownerApproved: Boolean = false,
+    /**
+     * Tap-ladder rung chosen by LETSDIVE (never parsed from model
+     * output). Null = executor default. A retry after a failed tap
+     * always carries a different rung than the attempt that failed.
+     */
+    val tapStrategy: TapStrategy? = null,
 ) {
     /** True when this action carries a validated coordinate target. */
     val hasCoordinateTarget: Boolean
@@ -65,7 +72,7 @@ data class AgentAction(
     val signature: String
         get() = "${type.name}|${elementIndex ?: ""}|${direction ?: ""}|" +
             "${appPackage ?: appLabel ?: ""}|${text?.take(40) ?: ""}|" +
-            "${targetX ?: ""},${targetY ?: ""}"
+            "${targetX ?: ""},${targetY ?: ""}|${tapStrategy?.name ?: ""}"
 
     /**
      * Point-of-action review is required only for external effects:
@@ -123,6 +130,28 @@ object AgentProtocol {
         if (snapshot.keyboardVisible) sb.append(" | keyboard open")
         sb.append("\nElements:")
         val seen = HashSet<String>()
+        // Tier, then position. A non-clickable icon carrying the
+        // label (YouTube Search) must not sort below every clickable
+        // feed card and fall off the 60-element cap — that hid the
+        // Search control from the model entirely. Labelled chrome
+        // near the top of the screen is listed before feed content.
+        fun tier(node: app.letsdive.core.automation.NodeSnapshot): Int {
+            val labelled = !node.text.isNullOrBlank() ||
+                !node.contentDescription.isNullOrBlank() ||
+                !node.hintText.isNullOrBlank()
+            val inHeader = node.bounds.top in
+                0..(snapshot.screenHeight * 0.16).toInt()
+            return when {
+                node.editable -> 0
+                // Header chrome first, clickable or icon-only: the
+                // Search icon must beat a feed full of clickable cards.
+                labelled && inHeader -> 1
+                labelled && (node.clickable || node.longClickable) -> 2
+                labelled -> 3
+                node.clickable || node.longClickable -> 4
+                else -> 5
+            }
+        }
         val candidates = snapshot.nodes
             .filter { it.visible && it.bounds.isUsable }
             .filter { node ->
@@ -130,19 +159,22 @@ object AgentProtocol {
                     node.editable || node.scrollable
                 val labelled = !node.text.isNullOrBlank() ||
                     !node.contentDescription.isNullOrBlank() ||
+                    !node.hintText.isNullOrBlank() ||
                     !node.viewId.isNullOrBlank()
                 interactive || labelled
             }
             .sortedWith(
-                compareByDescending<app.letsdive.core.automation.NodeSnapshot> {
-                    it.editable || it.clickable
-                }.thenBy { it.bounds.top }.thenBy { it.bounds.left },
+                compareBy<app.letsdive.core.automation.NodeSnapshot> { tier(it) }
+                    .thenBy { it.bounds.top }.thenBy { it.bounds.left },
             )
         var shown = 0
         for (node in candidates) {
             if (shown >= maxElements) break
             val label = node.label.take(64).replace('\n', ' ').trim()
-            val key = label.lowercase() + "|" + node.bounds.left + "," + node.bounds.top
+            // Parent + icon child share a label and a centre: list
+            // the control once (the clickable one sorts first).
+            val key = label.lowercase() + "|" +
+                (node.bounds.centerX / 48) + "," + (node.bounds.centerY / 48)
             if (!seen.add(key)) continue
             sb.append("\n[").append(node.index).append("] ").append(label)
             val traits = mutableListOf<String>()

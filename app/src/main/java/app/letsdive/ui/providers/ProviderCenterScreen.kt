@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
@@ -153,7 +155,9 @@ fun ProviderCenterScreen(
 
     @Composable
     fun card(provider: ProviderProfile, index: Int) {
-        Entrance(index.coerceAtMost(8)) {
+        // No entrance animation per card: in a lazy list it would
+        // replay on scroll and cost frames (v1.7.0 performance).
+        run {
             ProviderCard(
                 health = healthRows.firstOrNull {
                     it.providerId == provider.providerId
@@ -243,9 +247,10 @@ fun ProviderCenterScreen(
         ) {
             BackChip(onBack = onBack)
         }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-        ) {
+        // Lazy list (v1.7.0): only visible provider cards compose,
+        // so scrolling/search stay smooth with the full catalogue.
+        LazyColumn(Modifier.weight(1f)) {
+        item(key = "header") {
         ScreenTitle(
             "Providers",
             "Add a key to connect an AI. Keys stay on this phone.",
@@ -362,9 +367,10 @@ fun ProviderCenterScreen(
             }
             Spacer(Modifier.height(10.dp))
         }
-
+        }
         if (filtering) {
             if (visible.isEmpty()) {
+              item(key = "no-match") {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Text(
                         "Nothing matches. Try a different search.",
@@ -372,19 +378,27 @@ fun ProviderCenterScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+              }
             }
-            visible.forEachIndexed { index, provider -> card(provider, index) }
+            items(visible, key = { it.providerId }) { provider ->
+                card(provider, 0)
+            }
         } else {
             val ready = ProviderRegistry.ALL.filter { isReady(it) }
             val rest = ProviderRegistry.ALL.filter { !isReady(it) }
             if (ready.isNotEmpty()) {
-                GlassSectionTitle("Connected")
-                ready.forEachIndexed { index, provider -> card(provider, index) }
+                item(key = "connected-title") {
+                    GlassSectionTitle("Connected")
+                }
+                items(ready, key = { "ready-" + it.providerId }) { provider ->
+                    card(provider, 0)
+                }
             }
             ProviderCategory.entries.forEach { c ->
                 val inCategory = rest.filter { it.category == c }
                 if (inCategory.isEmpty()) return@forEach
                 val isOpen = c in expanded
+              item(key = "cat-" + c.name) {
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(50))
@@ -410,20 +424,24 @@ fun ProviderCenterScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                AnimatedVisibility(isOpen) {
-                    Column {
-                        inCategory.forEachIndexed { index, provider ->
-                            card(provider, index)
-                        }
+              }
+                if (isOpen) {
+                    items(
+                        inCategory,
+                        key = { "cat-" + c.name + "-" + it.providerId },
+                    ) { provider ->
+                        card(provider, 0)
                     }
                 }
             }
         }
 
         // ---- Custom providers (Phase 13) ----
-        GlassSectionTitle("Your providers")
-        customDefs.forEachIndexed { index, def ->
-            card(def.toProfile(), index)
+        item(key = "custom-title") {
+            GlassSectionTitle("Your providers")
+        }
+        items(customDefs, key = { "custom-" + it.providerId }) { def ->
+            card(def.toProfile(), 0)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -446,6 +464,7 @@ fun ProviderCenterScreen(
             }
             Spacer(Modifier.height(8.dp))
         }
+        item(key = "custom-form") {
         confirmRemoveCustom?.let { def ->
             AlertDialog(
                 onDismissRequest = { confirmRemoveCustom = null },
@@ -492,6 +511,7 @@ fun ProviderCenterScreen(
         )
 
         Spacer(Modifier.height(24.dp))
+        }
         }
     }
 }

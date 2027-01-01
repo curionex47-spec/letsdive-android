@@ -93,7 +93,7 @@ fun TaskCard(
                     buildString {
                         append(humanTime(task.updatedAtMillis, System.currentTimeMillis()))
                         if (task.attachments.isNotEmpty()) {
-                            append("  ·  📎 ${task.attachments.size}")
+                            append("  ·  ${task.attachments.size} attached")
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,

@@ -22,6 +22,8 @@ import app.letsdive.core.automation.ScreenSnapshot
 import app.letsdive.core.automation.SelectorMatcher
 import app.letsdive.core.automation.SelectorResult
 import app.letsdive.core.automation.SwipeDirection
+import app.letsdive.core.automation.TapLadder
+import app.letsdive.core.automation.TapStrategy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -136,23 +138,38 @@ internal object NodeSnapshotter {
         val display = service.resources.displayMetrics
         val ownPackage = service.packageName
         val windows = runCatching { service.windows }.getOrDefault(emptyList())
-        val roots = mutableListOf<AccessibilityNodeInfo>()
-        val rootPackages = mutableListOf<String?>()
-        // Active window first, then other interactive app windows.
-        service.rootInActiveWindow?.let {
-            roots += it
-            rootPackages += it.packageName?.toString()
+        // Collect application-window roots with their packages.
+        // LETSDIVE's own overlay windows (pill/composer) are excluded
+        // whenever a real app window exists: their labels polluted
+        // the merged tree and could shadow the foreground app's
+        // controls. The foreground app's windows come first so the
+        // node cap can never starve its top bar.
+        val collected = mutableListOf<Pair<AccessibilityNodeInfo, String?>>()
+        fun collect(root: AccessibilityNodeInfo?) {
+            if (root == null) return
+            if (collected.any { it.first === root }) {
+                @Suppress("DEPRECATION") root.recycle()
+                return
+            }
+            collected += root to root.packageName?.toString()
         }
         for (window in windows) {
             if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-            val root = runCatching { window.root }.getOrNull() ?: continue
-            if (roots.none { it === root }) {
-                roots += root
-                rootPackages += root.packageName?.toString()
-            } else {
-                @Suppress("DEPRECATION") root.recycle()
-            }
+            collect(runCatching { window.root }.getOrNull())
         }
+        collect(service.rootInActiveWindow)
+        val hasExternal = collected.any {
+            !it.second.isNullOrBlank() && it.second != ownPackage
+        }
+        val ordered = collected
+            .filter { !hasExternal || it.second != ownPackage }
+            .sortedBy { if (it.second == ownPackage) 1 else 0 }
+        // Recycle roots we filtered out.
+        collected.filter { it !in ordered }.forEach {
+            @Suppress("DEPRECATION") it.first.recycle()
+        }
+        val roots = ordered.map { it.first }
+        val rootPackages = ordered.map { it.second }
         if (roots.isEmpty()) {
             return ScreenSnapshot(
                 packageName = null, windowTitle = null, nodes = emptyList(),
@@ -163,12 +180,15 @@ internal object NodeSnapshotter {
             )
         }
         val nodes = mutableListOf<NodeSnapshot>()
-        val seen = HashSet<String>()
+        val seen = HashMap<String, Int>()
         var truncated = false
-        fun walk(node: AccessibilityNodeInfo, depth: Int) {
+        // Returns this node's index in [nodes], or -1 when capped.
+        // Parent links are recorded so an icon-only labelled child
+        // can resolve to its clickable ancestor.
+        fun walk(node: AccessibilityNodeInfo, depth: Int, parentIndex: Int): Int {
             if (nodes.size >= MAX_NODES || depth > MAX_DEPTH) {
                 truncated = true
-                return
+                return -1
             }
             val rect = Rect()
             node.getBoundsInScreen(rect)
@@ -189,6 +209,12 @@ internal object NodeSnapshotter {
                 focused = node.isFocused,
                 password = node.isPassword,
                 visible = node.isVisibleToUser,
+                parentIndex = parentIndex,
+                hintText = if (node.isPassword) {
+                    null
+                } else {
+                    runCatching { node.hintText?.toString() }.getOrNull()
+                },
             ).sanitised()
             // The same control can appear in two window trees; keep one.
             val key = listOf(
@@ -198,17 +224,24 @@ internal object NodeSnapshotter {
                 snapshotNode.className ?: "",
                 "${rect.left},${rect.top},${rect.right},${rect.bottom}",
             ).joinToString("|")
-            if (seen.add(key)) {
-                nodes += snapshotNode.copy(index = nodes.size)
+            val existing = seen[key]
+            val myIndex: Int
+            if (existing != null) {
+                myIndex = existing
+            } else {
+                myIndex = nodes.size
+                seen[key] = myIndex
+                nodes += snapshotNode.copy(index = myIndex)
             }
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
-                walk(child, depth + 1)
+                walk(child, depth + 1, myIndex)
                 @Suppress("DEPRECATION") child.recycle()
             }
+            return myIndex
         }
         for (root in roots) {
-            walk(root, 0)
+            walk(root, 0, -1)
             @Suppress("DEPRECATION") root.recycle()
             if (nodes.size >= MAX_NODES) break
         }
@@ -245,7 +278,9 @@ internal object NodeSnapshotter {
  * (§4.6). Password fields are refused here too, defence in depth behind
  * the engine's own check.
  */
-class AccessibilityActionExecutor : ActionExecutor {
+class AccessibilityActionExecutor(
+    private val appContext: Context? = null,
+) : ActionExecutor {
 
     override fun observe(): ScreenSnapshot? {
         val service = AccessibilityBridge.service() ?: return null
@@ -286,22 +321,89 @@ class AccessibilityActionExecutor : ActionExecutor {
                 detail = "password field; never acted on")
         }
 
-        val liveNode = service.findLiveNode(liveTarget)
-        val semanticResult = liveNode?.let { node ->
-            try {
-                performSemantic(service, node, request)
-            } finally {
-                @Suppress("DEPRECATION") node.recycle()
+        // Tap-ladder rung decides the mechanism. Gesture rungs skip
+        // the semantic click entirely (it already failed, or the
+        // icon is not clickable); the semantic rung never gestures
+        // in the same attempt, so a retry is a genuinely different
+        // attempt at different coordinates.
+        val strategy = request.tapStrategy
+        // Helper rung (v1.7.0): after gestures, before vision. Fixed
+        // primitive through the owner-opted-in Shizuku helper only;
+        // refusal here means nothing was tapped and the ladder moves
+        // on to vision. Never password/security screens (gate inside).
+        if (request.verb == ActionVerb.TAP &&
+            strategy == TapStrategy.SHIZUKU_INJECT
+        ) {
+            val ctx = appContext ?: service.applicationContext
+            val point = TapLadder.pointFor(
+                strategy, liveTarget.bounds,
+                fresh.screenWidth, fresh.screenHeight,
+            ) ?: return PerformResult(
+                false, refusedBeforeEffect = true, method = "bounds",
+                detail = "target bounds fully off-screen; helper refused",
+            )
+            val labels = fresh.nodes.flatMap {
+                listOfNotNull(it.text, it.contentDescription)
+            }
+            val tapped = app.letsdive.helper.ShizukuHelper.tap(
+                context = ctx,
+                x = point.first, y = point.second,
+                screenWidth = fresh.screenWidth,
+                screenHeight = fresh.screenHeight,
+                targetIsPassword = liveTarget.password,
+                screenLabels = labels,
+            )
+            return if (tapped) {
+                PerformResult(true, method = "SHIZUKU_INJECT")
+            } else {
+                PerformResult(
+                    false, refusedBeforeEffect = true,
+                    method = "SHIZUKU_INJECT",
+                    detail = "helper not ready or refused; nothing tapped",
+                )
             }
         }
-        if (semanticResult?.dispatched == true) return semanticResult
-
-        // Gesture fallback: coordinates only with fresh, on-screen bounds.
-        if (!liveTarget.bounds.withinScreen(fresh.screenWidth, fresh.screenHeight)) {
-            return PerformResult(false, refusedBeforeEffect = true, method = "bounds",
-                detail = "target bounds off-screen; gesture refused")
+        val gestureOnly = request.verb == ActionVerb.TAP &&
+            (strategy == TapStrategy.GESTURE_CENTER ||
+                strategy == TapStrategy.GESTURE_OFFSET)
+        if (!gestureOnly) {
+            val liveNode = service.findLiveNode(liveTarget)
+            val semanticResult = liveNode?.let { node ->
+                try {
+                    performSemantic(service, node, request)
+                } finally {
+                    @Suppress("DEPRECATION") node.recycle()
+                }
+            }
+            if (semanticResult?.dispatched == true) return semanticResult
+            if (strategy == TapStrategy.SEMANTIC_CLICK &&
+                request.verb == ActionVerb.TAP
+            ) {
+                return PerformResult(
+                    false, refusedBeforeEffect = true,
+                    method = "ACTION_CLICK",
+                    detail = semanticResult?.detail?.ifBlank { null }
+                        ?: "no clickable node/ancestor for ACTION_CLICK",
+                )
+            }
+            // A refused semantic result with refusedBeforeEffect
+            // (password / not editable) must not fall to a gesture.
+            if (semanticResult?.refusedBeforeEffect == true) {
+                return semanticResult
+            }
         }
-        return dispatchGesture(service, request, liveTarget.bounds)
+
+        // Gesture: point from the visible part of the bounds,
+        // clamped inside the display. Fully off-screen bounds are
+        // refused; partly off-screen top-bar bounds clamp.
+        val point = TapLadder.pointFor(
+            strategy, liveTarget.bounds,
+            fresh.screenWidth, fresh.screenHeight,
+        ) ?: return PerformResult(
+            false, refusedBeforeEffect = true, method = "bounds",
+            detail = "target bounds fully off-screen; gesture refused",
+        )
+        return dispatchGesture(service, request, liveTarget.bounds, point)
     }
 
     private fun performSemantic(
@@ -315,13 +417,46 @@ class AccessibilityActionExecutor : ActionExecutor {
         }
         return when (request.verb) {
             ActionVerb.TAP -> {
-                val target = if (node.isClickable) node else clickableAncestor(node)
-                when {
-                    target == null -> null // gesture fallback
-                    target.performAction(AccessibilityNodeInfo.ACTION_CLICK) ->
-                        PerformResult(true, method = "ACTION_CLICK")
-                    else -> PerformResult(false, method = "ACTION_CLICK",
-                        detail = "platform refused ACTION_CLICK")
+                // Icon-only shapes: click handler may be on the node,
+                // its clickable ancestor (labelled icon in a button),
+                // or a clickable descendant (labelled container, icon
+                // button inside). Try each distinct candidate once.
+                val owned = mutableListOf<AccessibilityNodeInfo>()
+                val candidates = mutableListOf<AccessibilityNodeInfo>()
+                if (node.isClickable) candidates += node
+                clickableAncestor(node)?.let { ancestor ->
+                    if (candidates.none { it === ancestor }) {
+                        candidates += ancestor
+                        owned += ancestor
+                    }
+                }
+                if (candidates.isEmpty()) {
+                    clickableDescendant(node)?.let { descendant ->
+                        candidates += descendant
+                        owned += descendant
+                    }
+                }
+                try {
+                    when {
+                        candidates.isEmpty() -> null // gesture fallback
+                        candidates.any {
+                            it.performAction(
+                                AccessibilityNodeInfo.ACTION_CLICK,
+                            )
+                        } -> PerformResult(true, method = "ACTION_CLICK")
+                        else -> PerformResult(
+                            // Not refusedBeforeEffect: AUTO may still
+                            // gesture; SEMANTIC_CLICK converts this
+                            // to a clean no-effect failure upstream.
+                            false, method = "ACTION_CLICK",
+                            detail = "platform refused ACTION_CLICK on " +
+                                "node and clickable ancestor/descendant",
+                        )
+                    }
+                } finally {
+                    owned.forEach {
+                        @Suppress("DEPRECATION") it.recycle()
+                    }
                 }
             }
             ActionVerb.LONG_PRESS -> when {
@@ -385,6 +520,33 @@ class AccessibilityActionExecutor : ActionExecutor {
         return null
     }
 
+    /** First clickable descendant (bounded search), or null. */
+    private fun clickableDescendant(
+        node: AccessibilityNodeInfo,
+    ): AccessibilityNodeInfo? {
+        var visited = 0
+        fun walk(current: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? {
+            if (depth > 4 || visited > 40) return null
+            for (i in 0 until current.childCount) {
+                val child = current.getChild(i) ?: continue
+                visited++
+                if (child.isClickable && child.isVisibleToUser &&
+                    child.isEnabled && !child.isPassword
+                ) {
+                    return child
+                }
+                val found = walk(child, depth + 1)
+                if (found != null) {
+                    @Suppress("DEPRECATION") child.recycle()
+                    return found
+                }
+                @Suppress("DEPRECATION") child.recycle()
+            }
+            return null
+        }
+        return walk(node, 0)
+    }
+
     private fun scrollableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var current = node.parent
         var hops = 0
@@ -402,6 +564,7 @@ class AccessibilityActionExecutor : ActionExecutor {
         service: AccessibilityService,
         request: ActionRequest,
         bounds: NodeBounds,
+        point: Pair<Int, Int>,
     ): PerformResult {
         if (request.verb == ActionVerb.SET_TEXT) {
             return PerformResult(false, refusedBeforeEffect = true, method = "refused",
@@ -411,16 +574,18 @@ class AccessibilityActionExecutor : ActionExecutor {
         val durationMs: Long
         when (request.verb) {
             ActionVerb.TAP -> {
-                path.moveTo(bounds.centerX.toFloat(), bounds.centerY.toFloat())
+                // Ladder point: clamped visible centre or offset,
+                // never the raw centre of partly off-screen bounds.
+                path.moveTo(point.first.toFloat(), point.second.toFloat())
                 durationMs = 60
             }
             ActionVerb.LONG_PRESS -> {
-                path.moveTo(bounds.centerX.toFloat(), bounds.centerY.toFloat())
+                path.moveTo(point.first.toFloat(), point.second.toFloat())
                 durationMs = 650
             }
             ActionVerb.SWIPE, ActionVerb.SCROLL -> {
-                val x = bounds.centerX.toFloat()
-                val y = bounds.centerY.toFloat()
+                val x = point.first.toFloat()
+                val y = point.second.toFloat()
                 val dx = bounds.width * 0.35f
                 val dy = bounds.height * 0.35f
                 when (request.direction) {
