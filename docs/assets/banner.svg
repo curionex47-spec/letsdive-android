@@ -1,25 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-label="LETSDIVE banner">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0C2B33"/><stop offset="0.55" stop-color="#123B4A"/><stop offset="1" stop-color="#0E3A3F"/>
-    </linearGradient>
-    <linearGradient id="route" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#F7F5F0"/><stop offset="1" stop-color="#2DD4BF"/>
-    </linearGradient>
-  </defs>
-  <rect width="1280" height="360" fill="url(#bg)"/>
-  <circle cx="1120" cy="60" r="190" fill="#2DD4BF" opacity="0.10"/>
-  <circle cx="120" cy="330" r="150" fill="#8B5CF6" opacity="0.12"/>
-  <g transform="translate(96,72) scale(2)">
-    <rect width="108" height="108" rx="24" fill="#0A2229"/>
-    <path d="M38 40 L56 40 C66 40 66 50 66 58" fill="none" stroke="#F7F5F0" stroke-width="7" stroke-linecap="round"/>
-    <circle cx="38" cy="40" r="4.4" fill="#2DD4BF"/>
-    <circle cx="66" cy="69.5" r="8" fill="none" stroke="#2DD4BF" stroke-width="6.4"/>
-  </g>
-  <text x="372" y="168" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="84" font-weight="700" letter-spacing="10" fill="#F7F5F0">LETSDIVE</text>
-  <text x="376" y="222" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="30" fill="#BFE6EA">You give the assignment once. LETSDIVE owns the process.</text>
-  <text x="376" y="268" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="22" fill="#8FB8BE">Autonomous Android assistant · silent by default · bring your own free API key</text>
-  <path d="M96 322 C 420 322, 700 300, 980 322" fill="none" stroke="url(#route)" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
-  <circle cx="96" cy="322" r="6" fill="#2DD4BF"/>
-  <circle cx="1006" cy="322" r="11" fill="none" stroke="#2DD4BF" stroke-width="5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-label="LETSDIVE banner illustration"><defs>
+<radialGradient id="mesh1" cx="0.15" cy="0.1" r="0.9"><stop offset="0" stop-color="#0F302E"/><stop offset="1" stop-color="#07090D" stop-opacity="0"/></radialGradient>
+<radialGradient id="mesh2" cx="0.9" cy="0.9" r="0.9"><stop offset="0" stop-color="#1B2A36"/><stop offset="1" stop-color="#07090D" stop-opacity="0"/></radialGradient>
+<linearGradient id="acc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3EE6C4"/><stop offset="1" stop-color="#59E6CF"/></linearGradient>
+</defs><rect width="1280" height="360" fill="#07090D"/><rect width="1280" height="360" fill="url(#mesh1)"/><rect width="1280" height="360" fill="url(#mesh2)"/>
+<g transform="translate(96,64) scale(1.55)">
+<rect width="108" height="108" rx="28" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.20"/>
+<path d="M30 34 C48 34 52 48 58 60" fill="none" stroke="#F1F5F6" stroke-width="7" stroke-linecap="round"/>
+<circle cx="30" cy="34" r="5" fill="#3EE6C4"/>
+<circle cx="64" cy="72" r="13" fill="none" stroke="#3EE6C4" stroke-width="3" opacity="0.45"/>
+<circle cx="64" cy="72" r="7.5" fill="none" stroke="#3EE6C4" stroke-width="5"/>
+</g>
+<text x="292" y="140" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="76" font-weight="700" fill="#F1F5F6" text-anchor="start" letter-spacing="10">LETSDIVE</text>
+<text x="296" y="190" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="25" font-weight="500" fill="#B8C6C2" text-anchor="start" letter-spacing="0">You give the assignment once. LETSDIVE owns the process.</text>
+<text x="296" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="600" fill="#3EE6C4" text-anchor="start" letter-spacing="0">An autonomous assistant that operates your Android phone.</text>
+<rect x="110" y="292" width="200" height="40" rx="20" fill="#FFFFFF" fill-opacity="0.09" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="210" y="318" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#F1F5F6" text-anchor="middle" letter-spacing="0">v2.0.0</text><rect x="328" y="292" width="200" height="40" rx="20" fill="#FFFFFF" fill-opacity="0.09" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="428" y="318" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#F1F5F6" text-anchor="middle" letter-spacing="0">Glass design</text><rect x="546" y="292" width="200" height="40" rx="20" fill="#FFFFFF" fill-opacity="0.09" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="646" y="318" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#F1F5F6" text-anchor="middle" letter-spacing="0">Command mode</text><rect x="764" y="292" width="200" height="40" rx="20" fill="#FFFFFF" fill-opacity="0.09" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="864" y="318" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#F1F5F6" text-anchor="middle" letter-spacing="0">Task-complete call</text>
+<g transform="translate(1010,-38) scale(0.92)"><rect x="0" y="0" width="220" height="440" rx="34" fill="#0D1017" stroke="#FFFFFF" stroke-opacity="0.22"/><rect x="14" y="16" width="192" height="408" rx="24" fill="#FFFFFF" fill-opacity="0.04"/><rect x="28" y="44" width="164" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.1" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="44" y="66" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="500" fill="#B8C6C2" text-anchor="start" letter-spacing="0">Search</text><circle cx="168" cy="61" r="9" fill="none" stroke="#3EE6C4" stroke-width="3"/><line x1="175" y1="68" x2="182" y2="75" stroke="#3EE6C4" stroke-width="3" stroke-linecap="round"/><rect x="28" y="100" width="164" height="50" rx="14" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16"/><rect x="40" y="112" width="46" height="26" rx="7" fill="#3EE6C4" fill-opacity="0.25"/><rect x="96" y="114" width="80" height="8" rx="4" fill="#FFFFFF" fill-opacity="0.35"/><rect x="96" y="128" width="55" height="8" rx="4" fill="#FFFFFF" fill-opacity="0.18"/><rect x="28" y="162" width="164" height="50" rx="14" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16"/><rect x="40" y="174" width="46" height="26" rx="7" fill="#3EE6C4" fill-opacity="0.25"/><rect x="96" y="176" width="80" height="8" rx="4" fill="#FFFFFF" fill-opacity="0.35"/><rect x="96" y="190" width="55" height="8" rx="4" fill="#FFFFFF" fill-opacity="0.18"/><rect x="28" y="224" width="164" height="50" rx="14" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16"/><rect x="40" y="236" width="46" height="26" rx="7" fill="#3EE6C4" fill-opacity="0.25"/><rect x="96" y="238" width="80" height="8" rx="4" fill="#FFFFFF" fill-opacity="0.35"/><rect x="96" y="252" width="55" height="8" rx="4" fill="#FFFFFF" fill-opacity="0.18"/><rect x="28" y="322" width="164" height="40" rx="14" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="110.0" y="347" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#F1F5F6" text-anchor="middle" letter-spacing="0">Opening search…</text><rect x="34" y="374" width="152" height="42" rx="21" fill="#13211E" fill-opacity="0.92" stroke="#3EE6C4" stroke-opacity="0.5"/><circle cx="58" cy="395" r="6" fill="#3EE6C4"/><text x="72" y="401" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#F1F5F6" text-anchor="start" letter-spacing="0">Listening</text><text x="168" y="401" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FF8A80" text-anchor="end" letter-spacing="0">Stop</text></g>
+<text x="1246" y="344" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#B8C6C2" text-anchor="end" letter-spacing="2">ILLUSTRATION</text>
 </svg>

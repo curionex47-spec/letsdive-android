@@ -87,7 +87,7 @@ object DiveGradient {
     val Teal = Color(0xFF0F766E)   // white text on this ~5.5:1
     val Cyan = Color(0xFF59E6CF)
     val TealBright = Color(0xFF3EE6C4)
-    val VioletBright = Color(0xFF00D9B5) // legacy name: Qwen teal graft, no purple
+    val VioletBright = Color(0xFF00D9B5) // legacy name: teal accent, no purple
 
     /** Selected/filled accent carrying white text (both themes). */
     val signature: Brush = Brush.linearGradient(listOf(Teal, Violet))

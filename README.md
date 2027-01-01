@@ -8,6 +8,8 @@
   <img src="https://img.shields.io/badge/Kotlin-100%25-6D5DF6?style=flat-square" alt="Kotlin">
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square" alt="Jetpack Compose">
   <img src="https://img.shields.io/badge/unit%20tests-525%20passing-2E7D32?style=flat-square" alt="525 unit tests passing">
+  <img src="https://img.shields.io/badge/lint-0%20errors-2E7D32?style=flat-square" alt="Lint 0 errors">
+  <img src="https://img.shields.io/badge/zero--spend-always%20on-3EE6C4?style=flat-square" alt="Zero-spend always on">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-35B6C2?style=flat-square" alt="MIT licence"></a>
 </p>
 
@@ -45,7 +47,11 @@ quietly run up a bill: only verified-free models are auto-routed by default; any
 > screenshots. We would rather label them honestly than fake a capture.
 
 <p align="center">
-  <img src="docs/assets/demo.svg" alt="Animated illustration: cursor travels to a search result, bubble below it, listening pill" width="420">
+  <img src="docs/assets/demo.gif" alt="Animated illustration: say it once, LETSDIVE sees, acts, then calls you when done" width="720">
+</p>
+
+<p align="center">
+  <img src="docs/assets/demo.svg" alt="Demo storyboard illustration: say it, it sees, it acts, it calls you" width="100%">
 </p>
 
 <details>
@@ -53,7 +59,10 @@ quietly run up a bill: only verified-free models are auto-routed by default; any
 
 - [Why LETSDIVE](#why-letsdive)
 - [Features](#features)
+- [How it sees — 4 routes](#how-it-sees--4-routes)
+- [Modes](#modes)
 - [How it works](#how-it-works)
+- [Permissions checklist](#permissions-checklist)
 - [Install](#install)
 - [First-run setup](#first-run-setup)
 - [Usage examples](#usage-examples)
@@ -85,13 +94,15 @@ are never lost because an API said "429".
 | **Task-complete call** | When a task ends, LETSDIVE rings like an incoming call (full-screen where Android allows it, banner otherwise). Answer and talk about what it did and didn't do — grounded in the real task record, never invented. Decline or Snooze 5 minutes. Quiet mode: silent banner by default, changeable in Settings. |
 | **Command mode** | Commands route on the phone first: stop/pause/progress and clear open/search/play shapes act instantly with no AI wait; only open-ended work waits for a model. Routing time is measured and shown; the pill and Home show command-mode state. |
 | **Glass + motion** | Frosted-glass surfaces over a calm colour mesh, spring motion everywhere, reduced-motion respected, static fallback on low-RAM/older Android. Light theme equally polished. |
+| **4 seeing routes, auto-switching** | Normally the accessibility tree. When it actually needs to look, live vision on the background virtual screen switches on by itself; when the look is done it switches back to the tree — no interruption, no manual screen sharing. Optional helper route too. See [How it sees](#how-it-sees--4-routes). |
+| **Auto fallback + retry** | Provider, model role, voice, seeing route and tap method all fail over and retry automatically, continuing from the same step. |
 | **Shortcut arc** | Tap the mode word on the pill: Ask screen, Talk, Type, Progress, Hide fan out as frosted chips. |
 | **Steadier taps** | Screens are stamped by generation; stale, covered or ambiguous targets are refused or re-read instead of guess-tapped, and Stop invalidates queued taps. |
 | **Phone check + usage** | Self-check rows from live probes (overlay, mic, battery, accessibility) and a real Used-today ledger in Providers. |
 | **Deepgram voice** | Streaming listening with live words in the bubble and natural spoken replies when connected; credit ends or network fails and voice falls back to this phone automatically, same task. |
 | **Model team** | Enter any API key and LETSDIVE fetches its models, auto-chooses the best reasoning + vision pair (tested before switching), and syncs them on one shared task state. One stops, the next continues from the same step. |
 | **Fast by design** | Deterministic on-device matching first (including Hinglish), screen-tree reuse, millisecond latency budgets recorded per step — the model is the last resort, not the first. |
-| **Voice that listens first** | Tap the mic once and it stays open. It hears the *whole* command before acting — never jumps in on a half-finished sentence. Say "stop" and it stops immediately. |
+| **Voice that listens first** | Tap the mic once and it stays open — one listening session, no repeated mic-opening beeps. It hears the *whole* command before acting — never jumps in on a half-finished sentence. Say "stop" and it stops immediately. |
 | **Quiet or Voice** | Quiet (default): silent text bubble. Voice: natural spoken replies, sentence-streamed, interrupt any time by speaking or saying "stop". |
 | **Real grounding** | Targets are found in the accessibility tree first; if a screen is too thin to read (video feeds, splash screens), a consented screen frame goes to a vision model that returns exact coordinates. It taps the target centre (cursor travels there in Cursor mode), then re-observes to verify. Tap ladder: the button's own click, centre tap, offset tap, optional helper tap, then vision. |
 | **Human-like app opening** | It finds the app icon and taps it — like you would. Direct launch is only a fallback, and it says so. |
@@ -106,6 +117,36 @@ are never lost because an API said "429".
 | **Optional on-device AI** | Local intelligence is opt-in only: off by default, no automatic downloads, no wake word, no background microphone. |
 | **Attachments** | Attach text, Markdown, ZIPs, images or APKs (inspected, never installed) and ask about them. |
 
+## How it sees — 4 routes
+
+LETSDIVE normally works from the **accessibility tree** — fast,
+structured, no screenshots. The moment a step genuinely needs eyes,
+it switches by itself, looks, acts, and switches back. You never
+share your screen manually mid-task.
+
+| Route | When it is used | Notes |
+| --- | --- | --- |
+| **1. Accessibility tree** | Default, almost every step | Reads buttons, text and bounds; icon-only buttons resolve to their tappable parent |
+| **2. Live vision** | Tree is thin or ambiguous (feeds, images, icon-only screens) | Streaming frames, not one-off screenshots; returns exact coordinates, then the tap is verified |
+| **3. Virtual background screen** | When it needs a real look without disturbing you | A second virtual screen of your own phone; LETSDIVE sees it fully and taps/swipes/scrolls there while you keep using the main screen (needs the optional helper) |
+| **4. Optional helper (Shizuku)** | Faster, display-targeted input when you opt in | Fixed tap/swipe/hold/key/screenshot primitives only — no commands, never on password/code screens; off by default, graceful fallback |
+
+Switching is automatic and repeatable: tree → look → tree → look,
+without interrupting the task. If a route is unavailable on your
+phone, LETSDIVE says so plainly and continues on the next route.
+Password fields are redacted at capture and never acted on, on
+every route.
+
+## Modes
+
+| Mode | What you see |
+| --- | --- |
+| **No-Cursor (default)** | Seamless taps, swipes, scrolls and holds; a small pill, a short bubble, a ripple where it tapped. Freehand drawing only when it is explaining something. |
+| **Cursor** | A cursor travels to each target before the tap lands, bubble below it — watch exactly what it will touch. |
+| **Auto-borrow** | If a No-Cursor step fails, the cursor appears for that one retry, then switches back by itself. |
+| **Quiet / Voice** | Quiet (default): silent text bubble, zero voice spend. Voice: spoken replies, interrupt any time. |
+| **Command mode** | Stop/pause/progress and clear open/search/play commands act on the phone instantly; only open-ended work waits for a model. |
+
 ## How it works
 
 <p align="center">
@@ -117,7 +158,7 @@ flowchart LR
     A[Voice / text command] --> B[Intent + skill planner]
     B --> C[Todo DAG + checkpoints]
     C --> D[Provider chain<br/>your free keys]
-    D --> E[Perception<br/>accessibility tree, vision fallback]
+    D --> E[Seeing: tree → live vision →<br/>virtual screen → helper<br/>auto-switch]
     E --> F[Cursor action + verify]
     F -->|not done| E
     F -->|done| G[Activity History + memory]
@@ -157,6 +198,27 @@ OpenRouter) to power the agent.
    never leave the phone except to that provider.
 3. **Start autopilot.** One tap: allow screen sharing, and LETSDIVE
    minimises to its pill on your home screen.
+
+## Permissions checklist
+
+One guided checklist in the app, live-detected, each with a deep
+link to the right Android screen and one plain line on why.
+Only what a feature needs is asked; refusing degrades gracefully,
+never blocks the whole app.
+
+| Permission | Why | If you refuse |
+| --- | --- | --- |
+| Display over other apps | The pill, bubble and cursor over other apps | No floating control; in-app use still works |
+| Accessibility | Read the screen tree, tap/swipe/scroll/type | Automation refuses honestly; everything else works |
+| Microphone | Tap-once voice commands | Type instead; asked only when you first tap the mic |
+| Notifications | Ongoing controls + task-complete call banner | Pill Pause/Stop still work |
+| Screen capture (per session) | Live-vision route when the tree cannot ground a target | Tree-only operation; consent is asked every session, never restarted silently |
+| Full-screen notifications (Android 14+) | Task-complete call ringing full-screen | Banner instead; Answer still opens the conversation |
+| Default assistant (optional) | Assistant-role entry points | Everything else unchanged |
+| Battery exemption (optional) | Reliable auto-resume on aggressive skins | Resume may wait until you open the app |
+| Shizuku helper (optional, off by default) | Virtual background screen + display-targeted input | Main-screen routes continue as before |
+
+Full detail: [docs/ANDROID_PERMISSIONS.md](docs/ANDROID_PERMISSIONS.md).
 
 ## Usage examples
 
@@ -267,6 +329,11 @@ Honesty is a feature here, so, plainly:
   end-to-end; local engines are optional and off by default.
 - Executable plugins are deliberately not supported — there is no safe
   sandbox for arbitrary code yet, so plugins are declarative only.
+- **NOT RUN yet on the owner's phone for v2.0.0:** glass UI feel
+  and 60fps, virtual background screen, mic-beep fix, task-complete
+  call ringing on the lock screen, live Deepgram conversation, and
+  the YouTube Search retest. 525 passing unit tests and lint 0 are
+  evidence, not a device pass — the owner's device test is the gate.
 - It is an APK install, not a store listing; some Android skins are
   aggressive about background services and may need a battery-optimisation
   exemption for auto-resume.
@@ -330,7 +397,7 @@ gold.
 
 ## Acknowledgements
 
-LETSDIVE was designed and directed by Himesh Raj and built iteratively
-with AI assistance, with every phase device-tested and corrected from
-real screenshots and recordings. Reference projects were studied for
-concepts only; the implementation is original.
+LETSDIVE was designed and directed by Himesh Raj, built iteratively
+phase by phase, and corrected from real device screenshots and
+recordings. Reference projects were studied for concepts only, under
+their licences (see NOTICE); the implementation is original.

@@ -35,6 +35,16 @@ it calls you when it's done, so you can ask what happened.
 - **Phone check + Used today.** Live checks for the permissions
   LETSDIVE needs, and a real usage ledger for today — reported
   and estimated numbers labelled, cost never invented.
+- **4 seeing routes, auto-switching.** Accessibility tree normally;
+  when a step needs a real look, live vision on the background
+  virtual screen turns on by itself, then back to the tree — no
+  manual screen sharing, no interruption, repeatable. Optional
+  Shizuku helper powers the virtual screen; auto fallback + retry
+  across provider, voice, seeing route and tap method.
+- **Mic: tap once.** Listening stays open for the whole command,
+  with the repeated mic-opening beep fixed.
+- **Permissions checklist.** Guided, live-detected, deep-linked,
+  plain words, graceful if you refuse any row.
 - Everything from v1.7.0 stays: seamless tap ladder, No-Cursor /
   Cursor modes, optional Shizuku helper (off by default), model
   team, Deepgram Quiet/Voice, no request limiter, zero-spend.
@@ -50,6 +60,6 @@ it you still get a banner.
 
 ## Verification
 
-525 unit tests passing, lint 0 errors, signed release APK (2,048,908 bytes, SHA-256 `1300844b788f4537770cd0c51fde5ef639bb107c09dd3d8b776ffabd4cf60532`, certificate `c7e67f52…f8` — same permanent key, updates in place). Device behaviour — including the task-complete call ringing, the glass UI feel, and the YouTube Search retest — is validated by the owner on real hardware; please report issues.
+525 unit tests passing, lint 0 errors, signed release APK (2,048,908 bytes, SHA-256 `1300844b788f4537770cd0c51fde5ef639bb107c09dd3d8b776ffabd4cf60532`, certificate `c7e67f52…f8` — same permanent key, updates in place). Device behaviour — including the task-complete call ringing, the glass UI feel, and the YouTube Search retest, virtual background screen and mic fix — is NOT RUN yet and is validated by the owner on real hardware; please report issues.
 
 MIT licensed. Third-party attribution is in NOTICE.
